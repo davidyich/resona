@@ -197,6 +197,7 @@ export function Access({ s, done }: { s: AccessState; done?: () => void }) {
           const verified = id === 'keys' ? s.permissions.hook : s.signal[id]
           const silent = id !== 'keys' && s.verified[id] && !s.signal[id]
           const allowed = id === 'keys' ? s.permissions.keys : s.permissions[id] === 'granted'
+          const unavailable = !s.mac && id !== 'keys' && checked && !s.verified[id]
           return (
             <div key={id} className="permission-item">
               <div className="permission row">
@@ -205,7 +206,7 @@ export function Access({ s, done }: { s: AccessState; done?: () => void }) {
                 </span>
                 <span>
                   <strong>{label}</strong>
-                  <small>{hint}</small>
+                  <small>{unavailable ? t('Недоступно', 'Unavailable') : hint}</small>
                 </span>
                 <div className="permission-actions">
                   {id === 'keys' && s.prefs.listen === false ? (
@@ -225,10 +226,14 @@ export function Access({ s, done }: { s: AccessState; done?: () => void }) {
                           : t('Слышно', 'Audio detected')
                         : t('Доступ есть', 'Allowed')}
                     </span>
+                  ) : unavailable ? (
+                    <button className="secondary" disabled={pending} onClick={() => void allow(id)}>
+                      {id === 'mic'
+                        ? t('Доступ к микрофону', 'Microphone access')
+                        : t('Настройки звука', 'Sound settings')}
+                    </button>
                   ) : !s.mac && id !== 'keys' ? (
-                    <span className="muted">
-                      {checked ? t('Недоступно', 'Unavailable') : t('Не проверено', 'Not checked')}
-                    </span>
+                    <span className="muted">{t('Не проверено', 'Not checked')}</span>
                   ) : (
                     <button
                       className="secondary"
@@ -242,13 +247,6 @@ export function Access({ s, done }: { s: AccessState; done?: () => void }) {
                           : t('Настроить', 'Set up')}
                     </button>
                   )}
-                  {!s.mac && id !== 'keys' && checked && !s.verified[id] && (
-                    <button className="secondary" disabled={pending} onClick={() => void allow(id)}>
-                      {id === 'mic'
-                        ? t('Доступ к микрофону', 'Microphone access')
-                        : t('Настройки звука', 'Sound settings')}
-                    </button>
-                  )}
                 </div>
               </div>
             </div>
@@ -260,8 +258,8 @@ export function Access({ s, done }: { s: AccessState; done?: () => void }) {
           {checked && !checking
             ? !s.verified.mic || !s.verified.system
               ? t(
-                  'Не удалось открыть один из источников. Проверьте доступ к микрофону и устройство вывода в настройках звука.',
-                  'Could not open an audio source. Check microphone access and the output device in Sound settings.',
+                  'Проверьте настройки недоступных устройств.',
+                  'Check the settings for unavailable devices.',
                 )
               : s.signal.mic && s.signal.system
                 ? t('Оба источника слышны.', 'Both sources are audible.')
