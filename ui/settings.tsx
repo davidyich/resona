@@ -1,0 +1,1186 @@
+import { GitHubSettings } from './sync-setup'
+import { AccessGuide, type AccessKind } from './access-guide'
+import './access-permissions.css'
+import { Appearance } from './appearance'
+import { SectionOrder } from './section-order'
+import { Vocabulary } from './vocabulary'
+import {
+  isDefaultSummaryPrompt,
+  t,
+  uiLanguage,
+  locale,
+  summaryPromptFor,
+  translateMessage,
+} from '../desktop/i18n'
+import { DictationShortcut, lockLabel, shortcutConflictHint, shortcutLabel, Shortcut } from './shortcut'
+import { Select } from './controls'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import {
+  Check,
+  X,
+  Mic,
+  Volume2,
+  VolumeX,
+  Keyboard,
+  Download,
+  RefreshCw,
+  LoaderCircle,
+  Trash2,
+  RotateCcw,
+  CircleAlert,
+  AudioLines,
+  Link2,
+} from 'lucide-react'
+import { defaults } from '../desktop/domain'
+import { mergeProviderPreferences } from '../desktop/provider-settings'
+import type { AccessState, Probe, ProbeResult } from '../desktop/domain'
+import type { Snapshot, Preferences, Secrets, Provider, Model } from '../desktop/domain'
+import { ModelDownloadProgress } from './model-download-progress'
+import { IconButton, Modal, Toggle, act, call, toast, modelNames, modelSize, providers } from './common'
+export const settingsTabs = {
+  get access() {
+    return t('Доступ', 'Access')
+  },
+  get appearance() {
+    return t('Интерфейс', 'Interface')
+  },
+  get sections() {
+    return t('Разделы', 'Sections')
+  },
+  get voice() {
+    return t('Голос', 'Voice')
+  },
+  get vocabulary() {
+    return t('Словарь', 'Dictionary')
+  },
+  get shortcuts() {
+    return t('Клавиши', 'Shortcuts')
+  },
+  get ai() {
+    return t('ИИ', 'AI')
+  },
+  get github() {
+    return t('Синхронизация', 'Sync')
+  },
+}
+export type SettingsTab = keyof typeof settingsTabs
+function Row({ title, sub, children }: { title: string; sub?: ReactNode; children: ReactNode }) {
+  return (
+    <div className="row">
+      <span>
+        <strong>{title}</strong>
+        {sub && <small>{sub}</small>}
+      </span>
+      {children}
+    </div>
+  )
+}
+export function AppLocation({ disabled = false }: { disabled?: boolean }) {
+  const [moving, setMoving] = useState(false)
+  async function move() {
+    setMoving(true)
+    if (!(await call<boolean>({ op: 'moveToApplications' }))) {
+      setMoving(false)
+      toast(
+        t(
+          'Перенесите Resona.app в «Программы» через Finder и откройте оттуда.',
+          'Move Resona.app to Applications in Finder and open it there.',
+        ),
+      )
+    }
+  }
+  return (
+    <div className="app-location row">
+      <span>
+        <strong>{t('Перенести в «Программы»?', 'Move to Applications?')}</strong>
+        <small>
+          {t(
+            'После переноса Resona перезапустится. Затем настройте доступы.',
+            'Resona will reopen there. Then set up permissions.',
+          )}
+        </small>
+      </span>
+      <button className="secondary" disabled={moving || disabled} onClick={move}>
+        {t('Перенести', 'Move')}
+      </button>
+    </div>
+  )
+}
+export function Access({ s, done }: { s: AccessState; done?: () => void }) {
+  const first = !!done
+  const locked = 'phase' in s && s.phase === 'locked'
+  const [checking, set] = useState(false),
+    [checked, finish] = useState(false)
+  const [guide, showGuide] = useState(false)
+  const [requesting, setRequesting] = useState(false)
+  const pending = checking || requesting
+  async function allow(what: AccessKind) {
+    setRequesting(true)
+    try {
+      await call({ op: 'access', what })
+    } finally {
+      setRequesting(false)
+    }
+  }
+  const help = !first && s.mac && (
+    <button className="quiet" disabled={pending} onClick={() => showGuide(true)}>
+      {t('Помощь с доступом', 'Permission help')}
+    </button>
+  )
+  const fields = [
+    {
+      id: 'mic',
+      label: t('Микрофон', 'Microphone'),
+      hint: s.mac
+        ? t('Ваш голос', 'Your voice')
+        : t(
+            'Включите доступ к микрофону и классическим приложениям. Разрешение общее для всех классических приложений. Resona может отсутствовать в списке.',
+            'Enable microphone access for desktop apps. This permission covers all desktop apps. Resona may not appear in the list.',
+          ),
+      Icon: Mic,
+    },
+    {
+      id: 'system',
+      label: t('Системный звук', 'System audio'),
+      hint: s.mac
+        ? t('Звук приложений и собеседников', 'App audio and other voices')
+        : t(
+            'Записывает звук выбранного в Windows устройства вывода. Выберите его в настройках звука и включите музыку для проверки.',
+            'Records audio from the Windows output device. Choose it in Sound settings and play music to test.',
+          ),
+      Icon: Volume2,
+    },
+    {
+      id: 'keys',
+      label: locked ? t('Вставка текста', 'Text insertion') : t('Диктовка', 'Dictation'),
+      hint:
+        s.prefs.listen === false
+          ? t('Включите диктовку во вкладке «Клавиши»', 'Enable dictation in Shortcuts')
+          : s.permissions.issue === 'input'
+            ? t('Нужен мониторинг ввода', 'Allow Input Monitoring')
+            : s.permissions.issue === 'failed'
+              ? t('Не удалось запустить обработчик клавиш', 'The shortcut listener could not start')
+              : s.mac && !s.permissions.keys
+                ? t('Нужен универсальный доступ', 'Allow Accessibility')
+                : locked
+                  ? t('Для диктовки', 'For dictation')
+                  : (s.mac
+                      ? t('Вставка текста · ', 'Insert text · ')
+                      : t(
+                          'Нажмите для начала и ещё раз для завершения · ',
+                          'Press to start and again to finish · ',
+                        )) + shortcutLabel(s.prefs.hotkey, s.mac),
+      Icon: Keyboard,
+    },
+  ] as const
+  async function check(onError?: (message: string) => void) {
+    set(true)
+    finish(false)
+    await call({ op: 'check' }, onError)
+    set(false)
+    finish(true)
+  }
+  return (
+    <div className={first ? 'welcome access-permissions' : 'permissions access-permissions'}>
+      {first && (
+        <>
+          <h1>{t('Разрешения', 'Permissions')}</h1>
+          <p>
+            {t(
+              'Проверка звука необязательна. Перезапустите Resona, если система попросит.',
+              'The audio test is optional. Restart Resona if prompted.',
+            )}
+          </p>
+        </>
+      )}
+      <div className="group">
+        {s.outsideApplications && <AppLocation />}
+        {fields.map(({ id, label, hint, Icon }) => {
+          const verified = id === 'keys' ? s.permissions.hook : s.signal[id]
+          const silent = id !== 'keys' && s.verified[id] && !s.signal[id]
+          const allowed = id === 'keys' ? s.permissions.keys : s.permissions[id] === 'granted'
+          return (
+            <div key={id} className="permission-item">
+              <div className="permission row">
+                <span className="icon-chip" aria-hidden>
+                  <Icon size={20} />
+                </span>
+                <span>
+                  <strong>{label}</strong>
+                  <small>{hint}</small>
+                </span>
+                <div className="permission-actions">
+                  {id === 'keys' && s.prefs.listen === false ? (
+                    <span className="muted">{t('Выключена', 'Off')}</span>
+                  ) : silent ? (
+                    <span className="good silent">
+                      <VolumeX size={15} /> {t('Тишина', 'Silent')}
+                    </span>
+                  ) : verified || (allowed && id !== 'keys') ? (
+                    <span className="good">
+                      <Check size={15} />
+                      {verified
+                        ? id === 'keys'
+                          ? locked
+                            ? t('Доступ есть', 'Allowed')
+                            : t('Работает', 'Working')
+                          : t('Слышно', 'Audio detected')
+                        : t('Доступ есть', 'Allowed')}
+                    </span>
+                  ) : !s.mac && id !== 'keys' ? (
+                    <span className="muted">
+                      {checked ? t('Недоступно', 'Unavailable') : t('Не проверено', 'Not checked')}
+                    </span>
+                  ) : (
+                    <button
+                      className="secondary"
+                      disabled={pending || s.outsideApplications}
+                      onClick={() => void allow(id)}
+                    >
+                      {id === 'keys' && (allowed || s.permissions.issue === 'failed')
+                        ? t('Проверить', 'Check')
+                        : s.mac
+                          ? t('Разрешить', 'Allow')
+                          : t('Настроить', 'Set up')}
+                    </button>
+                  )}
+                  {!s.mac && id !== 'keys' && (
+                    <button className="secondary" disabled={pending} onClick={() => void allow(id)}>
+                      {id === 'mic'
+                        ? t('Доступ к микрофону', 'Microphone access')
+                        : t('Настройки звука', 'Sound settings')}
+                    </button>
+                  )}
+                </div>
+              </div>
+              {id === 'keys' && first && !locked && (
+                <div className="permission-shortcut">
+                  <DictationShortcut
+                    value={s.prefs.hotkey}
+                    mac={s.mac}
+                    native={s.permissions.keys}
+                    disabled={pending || s.outsideApplications}
+                    change={(value) => void call({ op: 'dictationShortcut', value })}
+                  />
+                  {shortcutConflictHint(s.prefs.hotkey, s.mac) && (
+                    <small>{shortcutConflictHint(s.prefs.hotkey, s.mac)}</small>
+                  )}
+                </div>
+              )}
+            </div>
+          )
+        })}
+      </div>
+      {guide && <AccessGuide s={s} check={check} checking={checking} close={() => showGuide(false)} />}
+      <div className="sound-test">
+        <p role="status">
+          {checked && !checking
+            ? !s.verified.mic || !s.verified.system
+              ? t(
+                  'Не удалось открыть один из источников. Проверьте доступ к микрофону и устройство вывода в настройках звука.',
+                  'Could not open an audio source. Check microphone access and the output device in Sound settings.',
+                )
+              : s.signal.mic && s.signal.system
+                ? t('Оба источника слышны.', 'Both sources are audible.')
+                : !s.signal.system
+                  ? t(
+                      'Звук приложений не обнаружен. Включите музыку или видео.',
+                      'No app audio detected. Play music or a video.',
+                    )
+                  : t(
+                      'Голос не обнаружен. Скажите пару слов при проверке.',
+                      'No voice detected. Speak during the test.',
+                    )
+            : t(
+                'Скажите пару слов и включите музыку для проверки.',
+                'Say a few words and play music to test.',
+              )}
+        </p>
+        <button className="secondary" onClick={() => check()} disabled={pending}>
+          <RefreshCw className={checking ? 'spin' : ''} />
+          {checking ? t('Проверяем', 'Checking') : t('Проверить звук', 'Check audio')}
+        </button>
+      </div>
+      {first ? (
+        <button className="primary big" onClick={done}>
+          {t('Продолжить', 'Continue')}
+        </button>
+      ) : (
+        help && <div className="actions access-controls">{help}</div>
+      )}
+    </div>
+  )
+}
+export function Settings({
+  s,
+  tab,
+  select,
+}: {
+  s: Snapshot
+  tab: SettingsTab
+  select: (t: SettingsTab) => void
+}) {
+  const [draft, set] = useState(s.prefs),
+    [keys, change] = useState<Partial<Secrets>>({})
+  const [testing, test] = useState<Probe>()
+  const [removing, askRemoval] = useState<Model>()
+  useEffect(() => {
+    // A microphone choice from the recorder applies immediately, even with other edits pending.
+    set((draft) => (draft.micId === s.prefs.micId ? draft : { ...draft, micId: s.prefs.micId }))
+  }, [s.prefs.micId])
+  const [outcome, show] = useState<ProbeResult & { target: Probe }>()
+  const generation = useRef(0)
+  const tabs = useRef<HTMLDivElement>(null)
+  const language = uiLanguage()
+  useEffect(() => {
+    const strip = tabs.current
+    if (!strip) return
+
+    const revealActive = () => {
+      strip
+        .querySelector('[aria-pressed="true"]')
+        ?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    }
+
+    revealActive()
+    const resize = new ResizeObserver(revealActive)
+    resize.observe(strip)
+    return () => resize.disconnect()
+  }, [tab, language])
+  useEffect(() => {
+    const strip = tabs.current
+    if (!strip) return
+
+    const scrollTabs = (event: WheelEvent) => {
+      if (event.ctrlKey || event.shiftKey || event.deltaX || !event.deltaY) return
+      const max = strip.scrollWidth - strip.clientWidth
+      if (event.deltaY < 0 ? strip.scrollLeft <= 0 : strip.scrollLeft >= max - 1) return
+      const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? strip.clientWidth : 1
+      event.preventDefault()
+      strip.scrollLeft += event.deltaY * unit
+    }
+
+    strip.addEventListener('wheel', scrollTabs, { passive: false })
+    return () => strip.removeEventListener('wheel', scrollTabs)
+  }, [])
+  const defaultPrompt = summaryPromptFor(uiLanguage())
+  const standardPrompt = isDefaultSummaryPrompt
+  const prompt = standardPrompt(draft.summaryPrompt) ? defaultPrompt : draft.summaryPrompt
+  function editable(prefs: Preferences) {
+    const {
+      uiLanguage: language,
+      theme,
+      style,
+      dense,
+      accent,
+      glass,
+      pinned,
+      repo,
+      autoSync,
+      audio,
+      encrypted,
+      ...rest
+    } = prefs
+    return {
+      ...rest,
+      summaryPrompt: standardPrompt(rest.summaryPrompt) ? defaultPrompt : rest.summaryPrompt,
+    }
+  }
+  function invalidate() {
+    generation.current++
+    show(undefined)
+  }
+  function changeKey(id: keyof Secrets, value: string) {
+    invalidate()
+    change({ ...keys, [id]: value })
+  }
+  async function probe(target: Probe) {
+    const version = generation.current
+    test(target)
+    show(undefined)
+    try {
+      const answer = await call<ProbeResult>({
+        op: 'probe',
+        target,
+        prefs: { ...draft, uiLanguage: uiLanguage(), summaryPrompt: prompt },
+        keys,
+      })
+      if (answer && version === generation.current) show({ ...answer, target })
+    } finally {
+      test(undefined)
+    }
+  }
+  function probeButton(target: Probe) {
+    const running = testing === target
+    const service = target === 'provider' || target === 'assistant' || target === 'github'
+    const Icon = running ? LoaderCircle : service ? Link2 : AudioLines
+    const label =
+      target === 'github'
+        ? t('Проверить подключение', 'Test connection')
+        : target === 'provider'
+          ? t('Проверить модель анализа', 'Test analysis model')
+          : target === 'assistant'
+            ? t('Проверить модель чата', 'Test chat model')
+            : t('Проверить ', 'Test ') + modelNames[target]
+    return (
+      <button
+        aria-label={label}
+        data-hint={
+          target === 'provider' || target === 'assistant'
+            ? t('Короткий запрос без ваших записей', 'Sends a short request without your recordings')
+            : service
+              ? undefined
+              : target === 'openai'
+                ? t('Отправить тестовую фразу в OpenAI', 'Send a sample phrase to OpenAI')
+                : t('Проверить на тестовой записи', 'Test with a sample recording')
+        }
+        className="secondary probe"
+        disabled={!!testing || (target === 'github' && s.syncing)}
+        onClick={() => probe(target)}
+      >
+        <Icon size={15} className={running ? 'spin' : ''} />
+        {running ? t('Проверяем…', 'Testing…') : target === 'github' ? label : t('Проверить', 'Test')}
+      </button>
+    )
+  }
+  function report(target: Probe) {
+    const visible = outcome?.target === target
+    return (
+      <div className={'unfold' + (visible ? ' opened' : '')} role="status">
+        <div>
+          {visible && (
+            <p className={'check-result ' + (outcome.ok ? 'passed' : 'failed')}>
+              {outcome.ok ? <Check size={16} /> : <CircleAlert size={16} />}
+              {translateMessage(outcome.message)}
+            </p>
+          )}
+        </div>
+      </div>
+    )
+  }
+  const [saving, setSaving] = useState(false)
+  const [devices, setDevices] = useState<{ name: string; id: string }[]>([])
+  useEffect(() => {
+    if (tab !== 'voice') return
+    function refresh() {
+      void call<typeof devices>({ op: 'microphones' }).then((d) => {
+        if (d) setDevices(d)
+      })
+    }
+    refresh()
+    window.addEventListener('focus', refresh)
+    return () => window.removeEventListener('focus', refresh)
+  }, [tab])
+  const patch = (p: Partial<Preferences>) => {
+    invalidate()
+    set({ ...draft, ...p })
+  }
+  const changed =
+    Object.keys(keys).length > 0 ||
+    JSON.stringify(editable(s.prefs)) !== JSON.stringify(editable(draft))
+  async function save() {
+    setSaving(true)
+    const success = await call<boolean>({ op: 'settings', prefs: editable(draft), keys })
+    if (success) {
+      change({})
+      toast(t('Настройки сохранены', 'Settings saved'))
+    }
+    setSaving(false)
+  }
+  function secret(id: keyof Secrets, label: string) {
+    const exists = s.keys[id] && keys[id] === undefined
+    return (
+      <label className="field">
+        {label}
+        <span className="secret">
+          <input
+            type="password"
+            autoComplete="new-password"
+            placeholder={
+              exists
+                ? t('Сохранён · введите для замены', 'Saved · enter a replacement')
+                : t('Не задан', 'Not set')
+            }
+            value={keys[id] ?? ''}
+            aria-label={label}
+            onChange={(e) => changeKey(id, e.target.value)}
+          />
+          {s.keys[id] && (
+            <IconButton
+              label={t('Удалить при сохранении', 'Remove on save')}
+              onClick={() => changeKey(id, '')}
+            >
+              <Trash2 />
+            </IconButton>
+          )}
+        </span>
+      </label>
+    )
+  }
+  function model(id: Model, description: string) {
+    const info = s.models.find((x) => x.id === id),
+      progress = s.downloads[id]
+    const selected =
+      draft.meeting === id ||
+      draft.dictation === id ||
+      (id === 'sortformer' && draft.separate) ||
+      (id === 'silero' && draft.silence)
+    function choose() {
+      if (id === 'sortformer') patch({ separate: true })
+      else if (id === 'silero') patch({ silence: true })
+      else if (id === 'gigaam' || id === 'gigaam4' || id === 'parakeet')
+        patch({
+          dictation: id,
+          ...(id === 'gigaam' && draft.language === 'en' ? { language: 'auto' } : {}),
+        })
+      else patch({ meeting: id })
+    }
+    return (
+      <div className="model-entry">
+        <Row
+          title={modelNames[id]}
+          sub={description + (info?.bytes ? ' · ' + modelSize(info.bytes) : '')}
+        >
+          <div className="model-tools">
+            {info?.installed && progress == null && (id !== 'openai' || selected) && probeButton(id)}
+            {progress != null ? (
+              <ModelDownloadProgress
+                compact
+                fraction={progress}
+                speed={s.downloadSpeeds?.[id]}
+                label={modelNames[id]}
+                cancel={act({ op: 'cancelInstall', id })}
+              />
+            ) : !info?.installed ? (
+              <button className="secondary" onClick={act({ op: 'install', id })}>
+                <Download />
+                {t('Скачать', 'Download')}
+              </button>
+            ) : selected ? (
+              <span className="good">
+                <Check size={15} />
+                {t('Выбрано', 'Selected')}
+              </span>
+            ) : (
+              <button className="secondary" onClick={choose}>
+                {t('Выбрать', 'Select')}
+              </button>
+            )}
+            {id !== 'openai' && info?.installed && progress == null && (
+              <IconButton
+                label={t('Удалить с устройства ', 'Remove from device · ') + modelNames[id]}
+                disabled={!!testing || !!s.active || !!s.queue.length}
+                onClick={() => askRemoval(id)}
+              >
+                <Trash2 size={15} />
+              </IconButton>
+            )}
+          </div>
+        </Row>
+        {report(id)}
+      </div>
+    )
+  }
+  function modelHint(provider: Provider) {
+    return (
+      <p className="model-id-hint">
+        {t('В каталоге моделей ', 'In the ')}
+        {providers[provider]}
+        {t(
+          ' скопируйте API ID чат-модели, например ',
+          ' model catalog, copy a chat model’s API ID, e.g. ',
+        )}
+        <code>{defaults.models[provider]}</code>.
+      </p>
+    )
+  }
+  function voiceModel(id: 'silero' | 'sortformer', title: string, description: string) {
+    const installed = !!s.models.find((item) => item.id === id)?.installed
+    const progress = s.downloads[id]
+    const checked = id === 'silero' ? draft.silence : draft.separate
+    return (
+      <div className="voice-model">
+        <Row title={title} sub={description}>
+          <div className="voice-model-controls">
+            {progress != null ? (
+              <ModelDownloadProgress
+                compact
+                fraction={progress}
+                speed={s.downloadSpeeds?.[id]}
+                label={modelNames[id]}
+                cancel={act({ op: 'cancelInstall', id })}
+              />
+            ) : installed ? (
+              probeButton(id)
+            ) : (
+              <button className="secondary" onClick={act({ op: 'install', id })}>
+                <Download /> {t('Скачать', 'Download')}
+              </button>
+            )}
+            <Toggle
+              label={title}
+              checked={checked}
+              disabled={!installed}
+              onChange={(value) => patch(id === 'silero' ? { silence: value } : { separate: value })}
+            />
+            {installed && progress == null && (
+              <IconButton
+                label={t('Удалить с устройства ', 'Remove from device · ') + modelNames[id]}
+                disabled={!!testing || !!s.active || !!s.queue.length}
+                onClick={() => askRemoval(id)}
+              >
+                <Trash2 size={15} />
+              </IconButton>
+            )}
+          </div>
+        </Row>
+        {report(id)}
+      </div>
+    )
+  }
+
+  return (
+    <div className="settings">
+      {removing && (
+        <Modal
+          title={t('Переместить модель в корзину?', 'Move model to trash?')}
+          close={() => askRemoval(undefined)}
+        >
+          <p className="hint">
+            {modelNames[removing]} · {modelSize(s.models.find((m) => m.id === removing)!.bytes)}
+            <br />
+            {t(
+              'Записи и тексты сохранятся. Модель можно скачать снова.',
+              'Recordings and transcripts will stay here. You can download the model again.',
+            )}
+          </p>
+          <div className="actions">
+            <button onClick={() => askRemoval(undefined)}>{t('Отменить', 'Cancel')}</button>
+            <button
+              className="primary"
+              onClick={async () => {
+                const id = removing
+                askRemoval(undefined)
+                if (await call<boolean>({ op: 'removeModel', id })) {
+                  invalidate()
+                  toast(t('Модель перемещена в корзину', 'Model moved to trash'))
+                }
+              }}
+            >
+              {t('В корзину', 'Move to trash')}
+            </button>
+          </div>
+        </Modal>
+      )}
+      <div ref={tabs} className="tabs">
+        {(Object.keys(settingsTabs) as SettingsTab[]).map((t) => (
+          <button key={t} aria-pressed={tab === t} onClick={() => select(t)}>
+            {settingsTabs[t]}
+          </button>
+        ))}
+      </div>
+      <section key={tab} className="settings-scroll settings-layout" data-settings-tab={tab}>
+        {tab === 'access' && (
+          <>
+            <h2>{t('Разрешения системы', 'System permissions')}</h2>
+            <Access s={s} />
+            <p className="hint">
+              {t(
+                'Звук проверки не сохраняется. Перезапустите Resona, если система попросит.',
+                'Test audio is discarded. Restart Resona if prompted.',
+              )}
+            </p>
+          </>
+        )}
+        {tab === 'appearance' && (
+          <Appearance prefs={s.prefs} change={(patch) => void call({ op: 'settings', prefs: patch })} />
+        )}
+        {tab === 'vocabulary' && (
+          <Vocabulary s={s} value={draft.vocabulary} onChange={(vocabulary) => patch({ vocabulary })} />
+        )}
+        {tab === 'sections' && (
+          <>
+            <SectionOrder prefs={draft} patch={patch} />
+            <p className="hint">
+              {t(
+                'Выбор действует на этом устройстве. ИИ пропускает отключённые задачи и объекты. Сохранённые данные останутся в библиотеке.',
+                'These settings apply on this device. AI skips disabled tasks and objects. Existing data stays in your library.',
+              )}
+            </p>
+            {(draft.showCalendar || draft.showTasks || draft.showObjects) && (
+              <button
+                className="secondary"
+                onClick={() =>
+                  patch({
+                    showCalendar: false,
+                    showTasks: false,
+                    showObjects: false,
+                  })
+                }
+              >
+                {t('Оставить только записи', 'Show recordings only')}
+              </button>
+            )}
+          </>
+        )}
+        {tab === 'shortcuts' && (
+          <>
+            <h2>{t('Диктовка', 'Dictation')}</h2>
+            <div className="group">
+              <Row title={t('Диктовка в любом приложении', 'Dictation in any app')}>
+                <Toggle
+                  checked={draft.listen}
+                  onChange={(listen) => patch({ listen })}
+                  label={t('Диктовка', 'Dictation')}
+                />
+              </Row>
+              <Row
+                title={
+                  s.mac
+                    ? t('Удерживать для диктовки', 'Hold to dictate')
+                    : t('Нажать для диктовки', 'Press to dictate')
+                }
+                sub={
+                  <>
+                    {t(
+                      'Нажмите на кнопку справа и введите сочетание.',
+                      'Click the button and press your shortcut.',
+                    )}
+                    {shortcutConflictHint(draft.hotkey, s.mac) && (
+                      <> {shortcutConflictHint(draft.hotkey, s.mac)}</>
+                    )}
+                  </>
+                }
+              >
+                <DictationShortcut
+                  value={draft.hotkey}
+                  mac={s.mac}
+                  native={s.permissions.keys}
+                  disabled={s.active?.kind === 'dictation'}
+                  change={(hotkey) => patch({ hotkey })}
+                />
+              </Row>
+              <Row
+                title={t('Без рук', 'Hands-free')}
+                sub={
+                  s.mac
+                    ? t(
+                        'Для остановки снова нажмите клавишу диктовки.',
+                        'Press the dictation shortcut again to stop.',
+                      )
+                    : t(
+                        'Нажмите и отпустите сочетание, говорите. Для завершения нажмите его снова.',
+                        'Press and release the shortcut, then speak. Press it again to finish.',
+                      )
+                }
+              >
+                <span className="shortcut-input">
+                  <span
+                    className="key-entry lock-shortcut"
+                    aria-disabled="true"
+                    aria-label={t('Сочетание без рук', 'Hands-free shortcut')}
+                  >
+                    <kbd>{shortcutLabel(draft.hotkey, s.mac)}</kbd>
+                    {s.mac && (
+                      <>
+                        {' '}
+                        + <kbd>{lockLabel(draft.hotkey)}</kbd>
+                      </>
+                    )}
+                  </span>
+                </span>
+              </Row>
+            </div>
+            {s.mac && (
+              <div className="fn-advice hint">
+                <span>
+                  {t(
+                    'Для Fn откройте «Клавиатура» → «Нажатие клавиши Fn» или клавиши с глобусом и выберите «Действие не требуется».',
+                    'In Keyboard, set “Press fn key to” or the Globe key to “Do Nothing”.',
+                  )}
+                </span>
+                <button className="secondary" onClick={act({ op: 'keyboardSettings' })}>
+                  <Keyboard size={15} />
+                  {t('Клавиатура', 'Keyboard')}
+                </button>
+              </div>
+            )}
+            <h2>{t('Встречи', 'Meetings')}</h2>
+            <div className="group">
+              {(
+                [
+                  ['start', t('Начать запись', 'Start recording')],
+                  ['pause', t('Пауза и продолжение', 'Pause or resume')],
+                  ['stop', t('Завершить и сохранить', 'Stop and save')],
+                ] as const
+              ).map(([action, label]) => (
+                <Row key={action} title={label}>
+                  <Shortcut
+                    label={label}
+                    mac={s.mac}
+                    value={draft.meetingKeys[action]}
+                    change={(key) => patch({ meetingKeys: { ...draft.meetingKeys, [action]: key } })}
+                  />
+                </Row>
+              ))}
+            </div>
+            <p className="hint">
+              {t(
+                'Сочетания работают в других приложениях. Для старта используются выбранные на панели источники звука.',
+                'These shortcuts work in other apps. Recording starts with the audio sources selected on the recording bar.',
+              )}
+            </p>
+          </>
+        )}
+        {tab === 'voice' && (
+          <>
+            <h2>{t('Ввод и язык', 'Input and language')}</h2>
+            <div className="group">
+              <Row
+                title={t('Микрофон', 'Microphone')}
+                sub={t('Для встреч, заметок и диктовки', 'For meetings, notes, and dictation')}
+              >
+                <Select
+                  aria-label={t('Микрофон', 'Microphone')}
+                  value={draft.micId}
+                  onChange={(e) => patch({ micId: e.target.value })}
+                >
+                  <option value="">{t('Системный по умолчанию', 'System default')}</option>
+                  {draft.micId && !devices.some((d) => d.id === draft.micId) && (
+                    <option value={draft.micId} disabled>
+                      {t('Устройство недоступно', 'Device unavailable')}
+                    </option>
+                  )}
+                  {devices.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name}
+                    </option>
+                  ))}
+                </Select>
+              </Row>
+              <Row title={t('Язык речи', 'Speech language')}>
+                <Select
+                  aria-label={t('Язык речи', 'Speech language')}
+                  value={draft.language}
+                  onChange={(e) =>
+                    patch({
+                      language: e.target.value as Preferences['language'],
+                      ...(e.target.value === 'en' && draft.dictation === 'gigaam'
+                        ? { dictation: 'parakeet' }
+                        : {}),
+                    })
+                  }
+                >
+                  <option value="auto">{t('Автоопределение', 'Auto-detect')}</option>
+                  <option value="ru">{t('Русский', 'Russian')}</option>
+                  <option value="en">English</option>
+                </Select>
+              </Row>
+            </div>
+            <h2>{t('Паузы и тишина', 'Pauses and silence')}</h2>
+            <div className="group">
+              {voiceModel(
+                'silero',
+                t('Пропускать тишину', 'Skip silence'),
+                t('Silero VAD разделяет речь по паузам.', 'Silero VAD splits speech at pauses.'),
+              )}
+              <Row
+                title={t('Напоминание о тишине', 'Silence reminder')}
+                sub={t(
+                  'Во время встречи, если на обеих дорожках тихо.',
+                  'During a meeting, when both tracks are quiet.',
+                )}
+              >
+                <Select
+                  aria-label={t('Напоминание о тишине', 'Silence reminder')}
+                  value={draft.quietMinutes}
+                  onChange={(e) => patch({ quietMinutes: +e.target.value })}
+                >
+                  <option value={0}>{t('Выключено', 'Off')}</option>
+                  {[2, 5, 10, 15].map((minutes) => (
+                    <option key={minutes} value={minutes}>
+                      {t(`Через ${minutes} мин`, `After ${minutes} min`)}
+                    </option>
+                  ))}
+                </Select>
+              </Row>
+            </div>
+            <h2>{t('Модель диктовки', 'Dictation model')}</h2>
+            <div className="group">
+              {model(
+                'parakeet',
+                t('Русский, английский и другие языки', 'Russian, English, and other languages'),
+              )}
+              {model('gigaam4', t('Русский и английский', 'Russian and English'))}
+              {model('gigaam', t('Для русской речи', 'For Russian speech'))}
+            </div>
+            <h2>{t('Встречи и заметки', 'Meetings and notes')}</h2>
+            <div className="group">
+              <Row
+                title={t('Авторасшифровка', 'Automatic transcription')}
+                sub={t(
+                  'После записи или импорта. Вручную можно запустить из карточки.',
+                  'After recording or import. You can also start it from the recording.',
+                )}
+              >
+                <Toggle
+                  label={t('Авторасшифровка', 'Automatic transcription')}
+                  checked={draft.autoTranscribe}
+                  onChange={(autoTranscribe) => patch({ autoTranscribe })}
+                />
+              </Row>
+              {model('whisper', t('На устройстве · Q8', 'On-device · Q8'))}
+              {model('openai', t('Аудио отправляется в OpenAI', 'Audio is sent to OpenAI'))}
+              {draft.meeting === 'openai' && (
+                <>
+                  <Row title={t('Модель OpenAI', 'OpenAI model')}>
+                    <Select
+                      aria-label={t('Модель OpenAI', 'OpenAI model')}
+                      value={draft.cloudModel}
+                      onChange={(e) =>
+                        patch({ cloudModel: e.target.value as Preferences['cloudModel'] })
+                      }
+                    >
+                      <option value="whisper-1">whisper-1</option>
+                      <option value="gpt-transcribe">gpt-transcribe</option>
+                    </Select>
+                  </Row>
+                  {secret('openai', t('Ключ OpenAI', 'OpenAI API key'))}
+                </>
+              )}
+            </div>
+            <h2>{t('Голоса участников', 'Speaker separation')}</h2>
+            <div className="group">
+              {voiceModel(
+                'sortformer',
+                t('Разделять собеседников', 'Separate speakers'),
+                t(
+                  'Sortformer различает до четырёх голосов в системе и файлах.',
+                  'Sortformer identifies up to four voices in system audio or files.',
+                ),
+              )}
+            </div>
+          </>
+        )}
+        {tab === 'ai' && (
+          <>
+            <h2>{t('ИИ для анализа записей', 'AI for recording analysis')}</h2>
+            <div className="group ai-connection">
+              <div className="ai-pair">
+                <div className="field">
+                  {t('Провайдер анализа', 'Analysis provider')}
+                  <Select
+                    aria-label={t('Провайдер анализа', 'Analysis provider')}
+                    value={draft.provider}
+                    onChange={(e) => patch({ provider: e.target.value as Provider })}
+                  >
+                    {Object.entries(providers).map(([v, n]) => (
+                      <option value={v} key={v}>
+                        {n}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+                <label className="field">
+                  {t('Модель анализа · API ID', 'Analysis model · API ID')}
+                  <input
+                    aria-label={t('Модель анализа · API ID', 'Analysis model · API ID')}
+                    maxLength={200}
+                    spellCheck={false}
+                    value={draft.models[draft.provider]}
+                    onChange={(e) =>
+                      patch({ models: { ...draft.models, [draft.provider]: e.target.value } })
+                    }
+                  />
+                </label>
+              </div>
+              {modelHint(draft.provider)}
+              <div className="ai-auth">
+                {secret(draft.provider, t('Ключ ', 'API key for ') + providers[draft.provider])}
+                {probeButton('provider')}
+              </div>
+              {report('provider')}
+            </div>
+            <h2>{t('Ассистент в библиотеке', 'Library assistant')}</h2>
+            <div className="group ai-connection">
+              <Row
+                title={t('Чат рядом с поиском', 'Chat alongside search')}
+                sub={t(
+                  'Обычный поиск работает на устройстве. В чате провайдер получит вопрос, недавнюю переписку и до восьми фрагментов из библиотеки, включая видимые диктовки.',
+                  'Search stays on this device. Chat sends your question, recent messages and up to eight library excerpts, including visible dictations, to the provider.',
+                )}
+              >
+                <Toggle
+                  label={t('Чат рядом с поиском', 'Chat alongside search')}
+                  checked={draft.assistantEnabled}
+                  onChange={(assistantEnabled) => patch({ assistantEnabled })}
+                />
+              </Row>
+              {draft.assistantEnabled && (
+                <>
+                  <div className="ai-pair">
+                    <div className="field">
+                      {t('Провайдер чата', 'Chat provider')}
+                      <Select
+                        aria-label={t('Провайдер чата', 'Chat provider')}
+                        value={draft.assistantProvider}
+                        onChange={(e) => {
+                          const assistantProvider = e.target.value as Provider
+                          const next = mergeProviderPreferences(draft, { assistantProvider })
+                          patch({
+                            assistantProvider,
+                            assistantModel: next.assistantModel,
+                            assistantModels: next.assistantModels,
+                          })
+                        }}
+                      >
+                        {Object.entries(providers).map(([v, n]) => (
+                          <option key={v} value={v}>
+                            {n}
+                          </option>
+                        ))}
+                      </Select>
+                    </div>
+                    <label className="field">
+                      {t('Модель чата · API ID', 'Chat model · API ID')}
+                      <input
+                        aria-label={t('Модель чата · API ID', 'Chat model · API ID')}
+                        maxLength={200}
+                        spellCheck={false}
+                        value={draft.assistantModel}
+                        onChange={(e) =>
+                          patch({
+                            assistantModel: e.target.value,
+                            assistantModels: {
+                              ...draft.assistantModels,
+                              [draft.assistantProvider]: e.target.value,
+                            },
+                          })
+                        }
+                      />
+                    </label>
+                  </div>
+                  {modelHint(draft.assistantProvider)}
+                  {draft.assistantProvider !== draft.provider ? (
+                    <div className="ai-auth">
+                      {secret(
+                        draft.assistantProvider,
+                        t('Ключ ', 'API key for ') + providers[draft.assistantProvider],
+                      )}
+                      {probeButton('assistant')}
+                    </div>
+                  ) : (
+                    <div className="ai-auth">
+                      <p className="hint">
+                        {t(
+                          'Один ключ провайдера используется для анализа и чата. Модели выбираются отдельно.',
+                          'Analysis and chat share the provider key. Their models are selected separately.',
+                        )}
+                      </p>
+                      {probeButton('assistant')}
+                    </div>
+                  )}
+                  {report('assistant')}
+                </>
+              )}
+            </div>
+            <h2>{t('Анализ записей', 'Recording analysis')}</h2>
+            <div className="group">
+              <Row
+                title={t('Автоматический анализ', 'Automatic analysis')}
+                sub={t(
+                  'Отправлять провайдеру текст новых встреч и заметок для выжимки. Задачи и объекты настраиваются во вкладке «Разделы».',
+                  'Send new meeting and note transcripts to your provider for summaries. Choose whether to extract tasks and objects in Sections.',
+                )}
+              >
+                <Toggle
+                  label={t('Автоматический анализ', 'Automatic analysis')}
+                  checked={draft.autoIndex}
+                  onChange={(autoIndex) => patch({ autoIndex })}
+                />
+              </Row>
+              <Row
+                title={t('Задачи и объекты', 'Tasks and objects')}
+                sub={t(
+                  'При анализе извлекаются только типы из включённых разделов. Перед добавлением Resona проверит дубли. В чате создание всегда требует подтверждения.',
+                  'Only enabled types are extracted during analysis. Resona checks for duplicates first. Chat always asks before creating an item.',
+                )}
+              >
+                <Select
+                  aria-label={t('Задачи и объекты', 'Tasks and objects')}
+                  value={draft.objectMode}
+                  onChange={(e) => patch({ objectMode: e.target.value as Preferences['objectMode'] })}
+                >
+                  <option value="off">{t('Не извлекать', 'Off')}</option>
+                  <option value="review">{t('С подтверждением', 'Review first')}</option>
+                  <option value="automatic">{t('Автоматически', 'Automatic')}</option>
+                </Select>
+              </Row>
+            </div>
+            <h2>{t('Выжимка с ИИ', 'AI summary')}</h2>
+            <div className="group">
+              <label className="field">
+                {t('Системный промпт', 'System prompt')}
+                <textarea
+                  className="prompt"
+                  rows={5}
+                  maxLength={6000}
+                  spellCheck={false}
+                  value={prompt}
+                  onChange={(e) => patch({ summaryPrompt: e.target.value })}
+                />
+              </label>
+              <div className="check-inline">
+                <small>
+                  {t(
+                    'Для встреч, заметок и итогов дня. Объекты и связи появятся в разделе «Объекты» со ссылками на запись.',
+                    'For meetings, notes and daily summaries. Find linked objects and their sources in Objects.',
+                  )}
+                </small>
+                <button
+                  className="secondary"
+                  disabled={prompt === defaultPrompt}
+                  onClick={() => patch({ summaryPrompt: defaultPrompt })}
+                >
+                  <RotateCcw size={15} />
+                  {t('Вернуть исходный', 'Restore default')}
+                </button>
+              </div>
+            </div>
+            <h2>{t('Локальные агенты', 'Local agents')}</h2>
+            <Row
+              title={t('Доступ через CLI', 'CLI access')}
+              sub={t(
+                'Во время работы Resona локальные программы вашей учётной записи смогут искать и читать тексты видимых разделов. Только чтение, без аудио и ключей. Команды приведены в INSTALL.md.',
+                'While Resona is running, local programs under your account can search and read text in visible sections. Read-only, no audio or keys. See INSTALL.md for commands.',
+              )}
+            >
+              <Toggle
+                label={t('Доступ через CLI', 'CLI access')}
+                checked={draft.cliEnabled}
+                onChange={(cliEnabled) => patch({ cliEnabled })}
+              />
+            </Row>
+          </>
+        )}
+        {tab === 'github' && <GitHubSettings key={s.prefs.repo + String(s.keys.token)} s={s} />}
+      </section>
+      {changed && tab !== 'github' && (
+        <div className="actions save">
+          <button
+            onClick={() => {
+              invalidate()
+              change({})
+              set(s.prefs)
+            }}
+          >
+            {t('Отменить', 'Cancel')}
+          </button>
+          <button className="primary" disabled={saving} onClick={() => save()}>
+            {t('Сохранить', 'Save')}
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}

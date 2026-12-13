@@ -1,0 +1,55 @@
+.access-permissions .permission.row > .icon-chip {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  color: var(--accent-ink);
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
+}
+.access-permissions .permission.row > span.muted {
+  flex: none;
+}
+.setup .access-permissions .group {
+  background: transparent;
+  padding: 0;
+}
+.access-permissions .permission-item + .permission-item {
+  border-top: 1px solid var(--line);
+}
+.access-permissions .permission-item > .permission {
+  border: 0;
+}
+.access-permissions .permission-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex: none;
+  max-width: 46%;
+}
+.access-permissions .permission-shortcut {
+  display: flex;
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 16px 16px 60px;
+}
+.access-permissions .permission-shortcut small {
+  color: var(--muted);
+  line-height: 1.5;
+}
+.access-permissions .permission-shortcut .key-entry {
+  min-height: 44px;
+}
+@media (max-width: 560px) {
+  .access-permissions .permission.row {
+    flex-wrap: wrap;
+  }
+  .access-permissions .permission-actions {
+    max-width: none;
+    width: 100%;
+    justify-content: flex-start;
+    padding-left: 44px;
+  }
+}

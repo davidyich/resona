@@ -1,0 +1,79 @@
+/* Explicit labels keep date and recurrence controls readable in both languages. */
+.calendar-editor {
+  gap: 12px;
+}
+dialog:has(.calendar-editor) {
+  width: 540px;
+  border: none;
+  box-shadow: 0 12px 54px #18192525;
+}
+.calendar-editor > label,
+.calendar-editor .calendar-editor-field,
+.calendar-editor-times > div,
+.calendar-editor .calendar-inline-field {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+}
+.calendar-editor > label,
+.calendar-editor-field > label,
+.calendar-editor-times > div > label,
+.calendar-inline-field > span {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+}
+.calendar-editor > label > input,
+.calendar-editor .calendar-inline-field > input,
+.calendar-editor .rs-select > .rs-trigger,
+.calendar-editor .rs-datetime {
+  box-sizing: border-box;
+  height: 36px;
+  min-height: 36px;
+  margin-block: 0;
+  font-size: 13px;
+}
+.calendar-editor > label > input,
+.calendar-editor .calendar-inline-field > input {
+  width: 100%;
+  background: var(--panel);
+}
+.calendar-editor > label > input {
+  color: var(--ink);
+  font-size: 14px;
+}
+.calendar-editor .calendar-inline-field > input,
+.calendar-editor .rs-datetime-text {
+  font-variant-numeric: tabular-nums;
+}
+.calendar-editor .calendar-repeat-row > :only-child {
+  grid-column: 1 / -1;
+}
+.calendar-editor .calendar-repeat-days > div {
+  gap: 4px;
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--panel);
+}
+.calendar-editor .calendar-repeat-days button {
+  height: 30px;
+  min-height: 30px;
+  border-radius: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.calendar-editor .calendar-repeat-days button[aria-pressed='true'] {
+  background: var(--bg);
+}
+.calendar-editor .calendar-repeat-days button:focus-visible {
+  background: var(--hover);
+  color: var(--ink);
+}
+.calendar-editor .calendar-month-days > div {
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+.calendar-month-hint {
+  margin: 5px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}

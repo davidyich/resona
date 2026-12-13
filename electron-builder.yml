@@ -1,0 +1,48 @@
+appId: run.devos.resona
+productName: Resona
+copyright: Resona
+directories:
+  output: release
+files:
+  - dist/**
+  - package.json
+extraResources:
+  - from: native/bin
+    to: bin
+    filter:
+      - capture
+      - keys
+      - capture.exe
+      - keys.exe
+      - ffmpeg
+      - ffmpeg.exe
+      - libresona_audio.dylib
+      - resona_audio.dll
+asar: false
+npmRebuild: false
+mac:
+  category: public.app-category.productivity
+  minimumSystemVersion: '13.0.0'
+  icon: dist/icon.png
+  target:
+    - target: zip
+      arch: [arm64]
+  # The default build keeps its existing local ad-hoc signing hook.
+  # Use scripts/sign-config.cjs to opt in to an existing Developer ID certificate.
+  identity: null
+  notarize: false
+  extendInfo:
+    NSMicrophoneUsageDescription: Для записи вашего голоса на встречах, в заметках и при диктовке.
+    NSAudioCaptureUsageDescription: Для отдельной дорожки со звуком компьютера или выбранной программы.
+    NSScreenCaptureUsageDescription: Для системного звука на встречах. Изображение экрана не сохраняется.
+win:
+  # Opt-in release signing is configured in scripts/sign-config.cjs.
+  signExecutable: false
+  icon: dist/icon.ico
+  target:
+    - target: nsis
+      arch: [x64]
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+afterPack: scripts/sign.cjs

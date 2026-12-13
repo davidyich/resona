@@ -1,0 +1,48 @@
+.import-queue {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 10px;
+  margin: 8px calc(clamp(16px, 3.8cqw, 42px) + 7px) 2px;
+  padding: 6px 7px 6px 14px;
+  border-radius: 15px;
+  background: var(--control-fill);
+  box-shadow: var(--hairline);
+  font-size: 13px;
+  transition: translate 180ms var(--ease);
+  @starting-style {
+    translate: 0 -4px;
+  }
+}
+.import-queue > :not(.import-summary) {
+  flex: none;
+}
+.import-summary {
+  flex: 1;
+  display: grid;
+  align-items: baseline;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 10px;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.import-summary span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--muted);
+}
+@container main (width < 700px) {
+  .import-summary {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+  .import-summary span {
+    font-size: 12px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .import-queue {
+    transition: none;
+  }
+}

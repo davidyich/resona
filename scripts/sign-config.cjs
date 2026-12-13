@@ -1,0 +1,83 @@
+const path = require('node:path')
+
+// Explicit release overlay. Requiring/validating this file never signs or contacts a service.
+module.exports = () => {
+  const enabled = (name) => {
+    const value = process.env[name]
+    if (value && value !== '0' && value !== '1') throw new Error(`${name} must be 0 or 1`)
+    return value === '1'
+  }
+  const mac = enabled('RESONA_SIGN_MAC')
+  const win = enabled('RESONA_SIGN_WIN')
+  const notarize = enabled('RESONA_NOTARIZE')
+  if (notarize && !mac) throw new Error('RESONA_NOTARIZE requires RESONA_SIGN_MAC=1')
+  const config = { extends: path.resolve(__dirname, '../electron-builder.yml') }
+  if (mac) {
+    const identity = process.env.CSC_NAME?.trim()
+    if (!identity || identity === '-') {
+      throw new Error(
+        'RESONA_SIGN_MAC requires CSC_NAME for an existing Developer ID Application certificate',
+      )
+    }
+    if (identity.startsWith('Developer ID Application:')) {
+      throw new Error(
+        'CSC_NAME must omit the "Developer ID Application:" prefix (electron-builder selects that certificate type)',
+      )
+    }
+    if (notarize) {
+      // Match the credential priority of the installed electron-builder.
+      if (process.env.APPLE_ID || process.env.APPLE_APP_SPECIFIC_PASSWORD) {
+        if (
+          !process.env.APPLE_ID ||
+          !process.env.APPLE_APP_SPECIFIC_PASSWORD ||
+          !process.env.APPLE_TEAM_ID
+        )
+          throw new Error(
+            'Notarization requires APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD and APPLE_TEAM_ID',
+          )
+      } else if (
+        process.env.APPLE_API_KEY ||
+        process.env.APPLE_API_KEY_ID ||
+        process.env.APPLE_API_ISSUER
+      ) {
+        if (
+          !process.env.APPLE_API_KEY ||
+          !process.env.APPLE_API_KEY_ID ||
+          !process.env.APPLE_API_ISSUER
+        )
+          throw new Error('Notarization requires APPLE_API_KEY, APPLE_API_KEY_ID and APPLE_API_ISSUER')
+      } else if (!process.env.APPLE_KEYCHAIN_PROFILE) {
+        throw new Error(
+          'Notarization requires an existing APPLE_KEYCHAIN_PROFILE or complete Apple credentials',
+        )
+      }
+    }
+    config.mac = {
+      identity,
+      type: 'distribution',
+      forceCodeSigning: true,
+      hardenedRuntime: true,
+      entitlements: 'assets/entitlements.plist',
+      entitlementsInherit: 'assets/entitlements.plist',
+      binaries: ['capture', 'keys', 'ffmpeg', 'libresona_audio.dylib'].map(
+        (name) => `Contents/Resources/bin/${name}`,
+      ),
+      notarize,
+    }
+  }
+  if (win) {
+    if (!process.env.WIN_CSC_LINK)
+      throw new Error('RESONA_SIGN_WIN requires WIN_CSC_LINK for an existing PFX certificate')
+    if (process.env.WIN_CSC_KEY_PASSWORD === undefined)
+      throw new Error(
+        'RESONA_SIGN_WIN requires WIN_CSC_KEY_PASSWORD (set it to an empty string only for an unprotected PFX)',
+      )
+    config.win = {
+      signExecutable: true,
+      forceCodeSigning: true,
+      signExts: ['.dll', '.node'],
+      signtoolOptions: { signingHashAlgorithms: ['sha256'] },
+    }
+  }
+  return config
+}

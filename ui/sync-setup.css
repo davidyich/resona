@@ -1,0 +1,122 @@
+.settings .group.sync-block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--settings-gap);
+  margin-bottom: 12px;
+}
+.sync-block .segments {
+  width: min(100%, 360px);
+  align-self: flex-start;
+  background: var(--control-hover);
+}
+.sync-block .segments .segment-thumb {
+  background: light-dark(#fff, rgb(255 255 255 / 0.19));
+}
+.settings .sync-input,
+.sync-line,
+.sync-guide-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--ink);
+  font-size: 13px;
+}
+.settings .sync-input {
+  border-radius: var(--settings-control-radius);
+  background: var(--control-fill);
+  min-height: 38px;
+  padding: 3px 6px 3px 12px;
+  font-weight: 550;
+}
+.sync-input:focus-within {
+  box-shadow: inset 0 0 0 1px var(--control-hover);
+}
+.settings .group .sync-input input:not([type='checkbox']) {
+  flex: 1;
+  background: transparent;
+  margin: 0;
+  min-width: 0;
+  height: 32px;
+  min-height: 0;
+  padding: 0 6px 0 0;
+  text-align: right;
+  font-weight: 440;
+  font-size: 13px;
+}
+.sync-input button.icon,
+.sync-help {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+  color: var(--muted);
+  border-radius: 8px;
+}
+.sync-help {
+  margin-inline: -5px;
+}
+.sync-help:hover {
+  background: var(--control-hover);
+  color: var(--ink);
+}
+.sync-block .sync-line {
+  min-height: 30px;
+}
+.sync-line {
+  justify-content: space-between;
+}
+.sync-line > :last-child {
+  margin-left: auto;
+  flex: none;
+}
+.sync-block small,
+.sync-submit small {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.sync-submit small.failed {
+  color: var(--red);
+}
+.sync-submit small.good {
+  color: var(--accent-ink);
+}
+.sync-guide-toggle {
+  margin: 14px 0 8px;
+  padding: 8px 12px;
+  justify-content: space-between;
+  width: 100%;
+  text-align: left;
+  white-space: normal;
+}
+.sync-guide-toggle svg {
+  transition: transform 150ms var(--ease);
+}
+.sync-guide-toggle[aria-expanded='true'] svg {
+  transform: scaleY(-1);
+}
+.sync-guide p {
+  user-select: text;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.sync-guide .secondary {
+  align-self: flex-start;
+}
+@container main (width < 560px) {
+  .sync-submit {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .sync-submit > :last-child {
+    margin: 0;
+  }
+  .sync-block .segments {
+    width: min(100%, 360px);
+    width: 100%;
+  }
+}

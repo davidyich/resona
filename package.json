@@ -1,0 +1,43 @@
+{
+  "name": "resona",
+  "productName": "Resona",
+  "version": "0.1.15",
+  "private": true,
+  "type": "module",
+  "description": "Локальные записи встреч, заметки и диктовка",
+  "main": "dist/main.cjs",
+  "scripts": {
+    "native": "node scripts/ffmpeg.mjs && node native/audio/build.mjs && node native/capture/build.mjs && node native/keys/build.mjs",
+    "bundle": "vite build && node scripts/bundle.mjs && node scripts/icons.mjs",
+    "build": "npm run native && npm run bundle",
+    "check": "tsc --noEmit",
+    "start": "npm run bundle && electron .",
+    "test": "node --import tsx --test tests/*.test.ts sync/*.test.ts",
+    "pack": "npm run build && electron-builder --dir --publish never",
+    "dist": "npm run build && electron-builder --publish never"
+  },
+  "dependencies": {
+    "koffi": "3.5.0",
+    "transcribe-cpp": "0.6.0"
+  },
+  "devDependencies": {
+    "@resvg/resvg-js": "^2.6.2",
+    "@types/node": "^24.10.1",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "electron": "45.7.0",
+    "electron-builder": "26.18.0",
+    "esbuild": "^0.27.0",
+    "lucide-react": "^0.562.0",
+    "playwright": "^1.59.0",
+    "png-to-ico": "^3.0.2",
+    "prettier": "^3.8.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "resedit": "1.7.2",
+    "tsx": "^4.21.0",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.0"
+  },
+  "license": "UNLICENSED"
+}

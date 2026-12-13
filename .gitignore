@@ -1,0 +1,9 @@
+node_modules/
+dist/
+release/
+native/bin/
+.artifacts/
+.DS_Store
+*.log
+.env*
+native/audio/target/

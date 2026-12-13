@@ -1,0 +1,90 @@
+:root {
+  --hairline: inset 0 0 0 0.5px light-dark(rgb(0 0 0 / 0.09), rgb(255 255 255 / 0.12));
+  --floating-solid: color-mix(in oklab, var(--bg) 30%, light-dark(#fff, #252525));
+  --floating-fill: var(--floating-solid);
+  --floating-filter: none;
+  --floating-edge:
+    inset 0 0 0 0.5px light-dark(rgb(0 0 0 / 0.17), rgb(255 255 255 / 0.2)),
+    0 2px 6px light-dark(rgb(0 0 0 / 0.09), rgb(0 0 0 / 0.3)),
+    0 10px 32px light-dark(rgb(0 0 0 / 0.14), rgb(0 0 0 / 0.4));
+}
+
+@supports (backdrop-filter: blur(1px)) {
+  @media (prefers-reduced-transparency: no-preference) {
+    :root[data-glass='true'] {
+      --floating-fill: light-dark(rgb(255 255 255 / 0.86), rgb(40 40 40 / 0.86));
+      --floating-filter: blur(24px) saturate(0.55);
+    }
+  }
+}
+
+:root
+  :is(
+    .rs-control .rs-popover,
+    .audio-sources,
+    .calendar-view .calendar-picker,
+    .hint-bubble,
+    dialog:modal
+  ) {
+  background: var(--floating-fill);
+  backdrop-filter: var(--floating-filter);
+  box-shadow: var(--floating-edge);
+  color: var(--ink);
+  /* A mask on the scroller also masks the surface and its shadow. */
+  mask-image: none;
+  animation: none;
+}
+
+:root :is(.rs-popover, .audio-sources, .hint-bubble)::backdrop {
+  background: transparent;
+  backdrop-filter: none;
+  pointer-events: none;
+}
+
+:root dialog:modal::backdrop {
+  position: fixed;
+  inset: 0;
+  color-scheme: inherit;
+  background: light-dark(rgb(0 0 0 / 0.2), rgb(0 0 0 / 0.37));
+  backdrop-filter: blur(8px);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root dialog:modal::backdrop {
+    background: light-dark(rgb(0 0 0 / 0.32), rgb(0 0 0 / 0.55));
+    backdrop-filter: none;
+  }
+}
+
+/* The calendar grid owns scrolling. Leave room for the previous-date button
+   between the query container's edge and the inline picker's anchor. */
+.scroll:has(.calendar-view) {
+  scrollbar-gutter: auto;
+}
+.scroll:has(.calendar-picker) {
+  overflow: visible;
+}
+.calendar-view .calendar-date-anchor .calendar-picker {
+  width: min(292px, calc(100cqi - 34px));
+}
+.appear:has(.calendar-picker),
+.row-tools:has(:popover-open) {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root
+    :is(
+      .rs-popover:popover-open,
+      .audio-sources:popover-open,
+      .calendar-picker,
+      .hint-bubble:popover-open,
+      dialog:modal
+    ) {
+    translate: 0 0;
+    transition: translate 140ms var(--ease);
+    @starting-style {
+      translate: 0 var(--floating-entry-offset, -3px);
+    }
+  }
+}

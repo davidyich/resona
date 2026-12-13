@@ -1,0 +1,221 @@
+.suggestions {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 640px;
+  min-width: 0;
+}
+.suggestions-tools {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.suggestions-list {
+  max-height: min(52vh, 500px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.suggestion-row {
+  flex-shrink: 0;
+  min-height: 60px;
+  padding: 12px;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 12px;
+  text-align: left;
+  white-space: normal;
+}
+.suggestion-row[aria-checked='true'] {
+  background: var(--active);
+}
+.suggestion-check {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 22px;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+.suggestion-row[aria-checked='true'] .suggestion-check {
+  color: var(--ink);
+}
+.suggestion-content {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.suggestion-content strong {
+  font-weight: 500;
+}
+.suggestion-content > span,
+.suggestion-content q,
+.suggestions-hint {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+.suggestion-content q {
+  display: block;
+  margin-top: 4px;
+}
+.suggestions-error {
+  color: var(--red);
+}
+.suggestions footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+dialog:has(.suggestions) {
+  width: min(520px, calc(100vw - 32px));
+}
+.suggestions footer button {
+  height: 36px;
+  font-size: 13px;
+}
+.suggestions footer button:first-child {
+  margin-right: auto;
+}
+.suggestions .suggestion-row {
+  background: var(--panel);
+}
+.suggestions .suggestion-row[aria-checked='true'] {
+  background: var(--active);
+}
+.suggestions .suggestion-row[aria-checked='true']:hover:enabled {
+  background: color-mix(in srgb, var(--active) 95%, var(--ink));
+}
+.suggestions-list {
+  max-height: clamp(90px, calc(100dvh - 299px), 410px);
+}
+.suggestion-content strong {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.suggestion-content strong span {
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 400;
+}
+.suggestion-check {
+  background: var(--bg);
+  border-radius: 6px;
+  height: 20px;
+}
+.suggestion-row[aria-checked='true'] .suggestion-check {
+  color: var(--bg);
+  background: var(--ink);
+}
+.suggestions small {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.suggestions {
+  gap: 12px;
+}
+dialog:has(.suggestions) {
+  width: min(660px, calc(100vw - 32px));
+}
+.suggestions-tools {
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+.suggestions-tools .rs-select {
+  max-width: 100%;
+  margin-right: auto;
+}
+.suggestions-tools .rs-trigger {
+  min-height: 34px;
+  font-size: 12px;
+}
+.suggestions-tools > button {
+  padding: 4px 8px;
+  min-height: 34px;
+}
+.suggestions-list {
+  padding: 2px 12px 2px 2px;
+  scrollbar-gutter: stable;
+  overflow-x: hidden;
+  max-height: clamp(90px, calc(100dvh - 300px), 510px);
+  user-select: none;
+  -webkit-user-select: none;
+}
+.suggestion-row {
+  touch-action: pan-y;
+  max-width: 100%;
+}
+.suggestion-row:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+}
+.suggestion-content {
+  width: 100%;
+}
+.suggestions-hint {
+  margin: 0;
+  font-size: 12px;
+}
+.suggestions footer {
+  gap: 6px;
+}
+.suggestions footer button {
+  white-space: normal;
+}
+@property --suggestions-fade-top {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@property --suggestions-fade-bottom {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@keyframes suggestions-fade-top {
+  from {
+    --suggestions-fade-top: 0px;
+  }
+  to {
+    --suggestions-fade-top: 20px;
+  }
+}
+@keyframes suggestions-fade-bottom {
+  from {
+    --suggestions-fade-bottom: 20px;
+  }
+  to {
+    --suggestions-fade-bottom: 0px;
+  }
+}
+@supports (animation-timeline: scroll()) {
+  .suggestions-list {
+    mask-image: linear-gradient(
+      to bottom,
+      transparent,
+      black var(--suggestions-fade-top),
+      black calc(100% - var(--suggestions-fade-bottom)),
+      transparent
+    );
+    animation:
+      suggestions-fade-top 1ms linear both,
+      suggestions-fade-bottom 1ms linear both;
+    animation-range:
+      0 24px,
+      calc(100% - 24px) 100%;
+    animation-timeline: scroll(self y);
+  }
+}
+.suggestion-row:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--ink);
+}

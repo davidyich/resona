@@ -1,0 +1,460 @@
+.toolbar .section-title {
+  color: var(--ink);
+  font: 610 16px/1.3 var(--font-sans);
+  margin: 0;
+  letter-spacing: -0.24px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+main .content {
+  padding-top: 12px;
+  padding-inline: clamp(16px, 3.8cqw, 42px);
+}
+main .settings {
+  max-width: 720px;
+}
+.settings .tabs {
+  margin-bottom: 16px;
+  flex-wrap: nowrap;
+  overflow: auto;
+  scrollbar-width: none;
+}
+.settings h2 {
+  margin: 20px 2px 9px;
+}
+.settings section > h2:first-child {
+  margin-top: 0;
+}
+.content > .search {
+  margin: 0 0 16px;
+}
+.content > .search input {
+  min-width: 0;
+}
+.settings .ai-connection {
+  padding: 18px;
+}
+.ai-pair,
+.ai-auth {
+  display: grid;
+  align-items: end;
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+  gap: 12px;
+}
+.ai-auth {
+  grid-template-columns: minmax(0, 1fr) auto;
+  margin-top: 12px;
+}
+.settings .ai-connection .field {
+  gap: 5px;
+  margin: 0;
+  min-width: 0;
+  font-size: 13px;
+}
+.ai-connection .rs-control {
+  width: 100%;
+  max-width: none;
+}
+.ai-connection .field input,
+.ai-connection .rs-control .rs-trigger,
+.settings .ai-connection .probe {
+  height: 34px;
+  font-size: 14px;
+  min-width: 0;
+}
+.ai-connection .field .secret {
+  min-width: 0;
+}
+.ai-connection .check-result {
+  margin: 10px 0 0;
+}
+.settings .group .prompt {
+  min-height: 122px;
+}
+.settings .lock-shortcut {
+  font-size: 13px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+.fn-advice {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.fn-advice span {
+  flex: 1;
+}
+.recording-filters {
+  display: flex;
+  margin-bottom: 16px;
+}
+.recording-filters .segments {
+  max-width: 100%;
+}
+.recording-filters .segments > button {
+  padding-inline: clamp(5px, 1.75cqw, 16px);
+}
+@container main (width < 380px) {
+  .recording-filters .segments {
+    width: 100%;
+    font-size: 12px;
+  }
+  .recording-filters .segments > button {
+    padding-inline: 1px;
+  }
+}
+.dictation-tools {
+  margin-bottom: 20px;
+}
+.dictation-actions,
+.dictation-help,
+.dictation-fixes {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.dictation-actions {
+  justify-content: space-between;
+}
+.dictation-help {
+  gap: 4px 16px;
+  padding: 7px 8px;
+  margin-left: -8px;
+  color: var(--muted);
+  font-size: 13px;
+  justify-content: flex-start;
+  white-space: normal;
+}
+.dictation-help kbd {
+  background: var(--panel);
+  padding: 3px 7px;
+  border-radius: 6px;
+  display: inline-flex;
+  color: var(--ink);
+  font-weight: 550;
+}
+.dictation-help:hover kbd {
+  background: var(--bg);
+}
+.dictation-fixes {
+  margin-top: 10px;
+}
+.dictation-fixes button {
+  font-size: 13px;
+}
+@container main (width < 560px) {
+  .toolbar .section-title {
+    font-size: 14px;
+  }
+  .settings .tabs button {
+    font-size: 13px;
+    padding-inline: 8px;
+  }
+  .ai-pair,
+  .ai-auth {
+    gap: 8px;
+  }
+  .dictation-help {
+    gap: 8px;
+  }
+  .fn-advice {
+    flex-wrap: wrap;
+  }
+}
+
+aside .aside-end {
+  padding-top: 8px;
+}
+.shell:not(.setup) main {
+  --status-height: 30px;
+}
+.status-bar {
+  flex: 0 0 var(--status-height);
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 12px 4px 20px;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.status-bar .job-state,
+.status-bar .job-progress,
+.status-bar .import-queue {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.status-bar .job-state {
+  flex: 1;
+}
+.status-bar .job-progress span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.status-bar .job-progress svg {
+  flex: none;
+}
+.status-bar .import-queue {
+  flex: 0 1 auto;
+  font: inherit;
+  background: none;
+  box-shadow: none;
+  padding: 0;
+  margin: 0;
+}
+.status-bar .import-summary {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  overflow: hidden;
+}
+.status-bar .import-summary strong {
+  font-weight: 550;
+}
+.status-bar .import-summary span {
+  min-width: 0;
+}
+.status-bar :is(button.icon, button.secondary, button.sync-open) {
+  height: 24px;
+  min-height: 24px;
+  min-width: 24px;
+  border-radius: 7px;
+  font: inherit;
+  padding: 0 6px;
+  color: inherit;
+}
+.status-bar button.icon {
+  width: 24px;
+  padding: 0;
+}
+.status-bar button.icon svg {
+  width: 14px;
+  height: 14px;
+}
+.status-bar button:hover:enabled {
+  color: var(--ink);
+  background: var(--control-hover);
+}
+.status-bar .sync-state {
+  gap: 6px;
+}
+.status-bar .sync-state::before {
+  inset: -3px -4px;
+}
+.status-bar .sync-label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  line-height: 16px;
+}
+.status-bar button.sync-open {
+  max-width: 45%;
+  flex: none;
+}
+@container main (width < 700px) {
+  .status-bar .sync-label small,
+  .status-bar .import-summary span {
+    display: none;
+  }
+  .status-bar {
+    padding-inline: 10px;
+  }
+  .content:has(.rd-workbench) {
+    padding-bottom: 128px;
+  }
+}
+@container main (width < 600px) {
+  .status-bar:has(.import-queue) .sync-label {
+    display: none;
+  }
+}
+.sync-label small {
+  font-size: 11px;
+  font-weight: 450;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: pre;
+}
+.sync-label > span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sync-glyph {
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.content:has(> .empty, > .rd-objects-page > .objects-empty) {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  padding-bottom: 84px;
+}
+.content.no-dock:has(.empty) {
+  padding-bottom: 12px;
+}
+.rd-objects-page:has(.objects-empty) {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  padding-bottom: 0;
+}
+.empty .wave {
+  flex: none;
+}
+.empty .wave i {
+  width: 2.5px;
+}
+.empty h2 {
+  font-weight: 600;
+  letter-spacing: -0.2px;
+}
+.empty p {
+  font-size: 13px;
+  max-width: 350px;
+}
+@media (max-width: 1010px) {
+  body:has(.bar-zone) .toast {
+    bottom: 84px;
+  }
+}
+
+.setup-help {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  column-gap: 12px;
+}
+dialog:has(.access-guide) {
+  width: 504px;
+  text-align: left;
+}
+dialog:has(.access-guide) .modal header h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 620;
+}
+.access-guide {
+  display: grid;
+  gap: 18px;
+  margin-top: 12px;
+}
+.access-guide .segments {
+  height: 38px;
+}
+.access-guide section {
+  min-height: 106px;
+  overflow-wrap: anywhere;
+}
+.access-guide h3 {
+  font-size: 15px;
+  font-weight: 600;
+  margin: 0 0 5px;
+}
+.access-guide p {
+  color: var(--muted);
+  font-size: 13px;
+  text-align: left;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+.access-guide .guide-check,
+.access-guide .guide-success {
+  color: var(--green);
+}
+.guide-success {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.access-guide .actions {
+  margin-top: 0;
+  justify-content: space-between;
+}
+.access-guide .actions button {
+  min-height: 34px;
+  margin-top: 0;
+}
+.access-guide button.quiet {
+  margin-left: -8px;
+  padding-inline: 8px;
+}
+.access-guide .guide-repair {
+  margin-top: 6px;
+  gap: 2px;
+  color: var(--ink);
+  white-space: normal;
+  text-align: left;
+}
+.access-guide .quiet:hover:enabled {
+  color: var(--ink);
+}
+@media (max-width: 500px) {
+  .access-guide .segments svg {
+    display: none;
+  }
+  .access-guide .segments button {
+    padding: 0;
+    font-size: 12px;
+  }
+}
+@media (max-width: 390px) {
+  .access-guide .segments {
+    overflow-x: auto;
+    grid-auto-columns: minmax(84px, 1fr);
+  }
+}
+.guide-result {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 0;
+  font-size: 13px;
+}
+.guide-result b {
+  font-weight: 550;
+}
+.guide-result + p {
+  margin-top: 7px;
+}
+.permissions .access-controls {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.permission .good {
+  white-space: nowrap;
+}
+
+.access-guide .guide-error {
+  color: var(--red);
+  margin-top: 6px;
+}
+@media (max-height: 520px) {
+  dialog:has(.access-guide) .modal {
+    padding: 10px 16px 14px;
+  }
+  .access-guide {
+    gap: 8px;
+  }
+  .access-guide h3 {
+    margin-bottom: 4px;
+  }
+  .access-guide p {
+    line-height: 1.4;
+  }
+  .access-guide .guide-repair {
+    margin-top: 2px;
+  }
+  .guide-result {
+    padding-block: 2px;
+  }
+}

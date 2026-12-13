@@ -1,0 +1,276 @@
+.recorder .source-trigger {
+  flex-shrink: 0;
+  background: var(--panel);
+  color: var(--ink);
+}
+
+.recorder .source-trigger[aria-expanded='true'] {
+  background: var(--active);
+  color: var(--ink);
+}
+
+.audio-sources {
+  position: fixed;
+  inset: auto;
+  width: min(304px, calc(100vw - 18px));
+  margin: 0;
+  padding: 6px;
+  overflow: auto;
+  color: var(--ink);
+  background: var(--bg);
+  border: 0;
+  border-radius: 16px;
+  box-shadow:
+    0 6px 26px #191d2919,
+    0 1px 5px #191d2910;
+  pointer-events: auto;
+  -webkit-app-region: no-drag;
+}
+
+.audio-sources:popover-open {
+  display: flex;
+  flex-direction: column;
+}
+
+.audio-sources h2 {
+  flex: none;
+  margin: 5px 8px 7px;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.audio-sources-system {
+  display: flex;
+  flex-direction: column;
+  min-height: 82px;
+}
+
+.audio-source-option {
+  justify-content: flex-start;
+  flex: none;
+  width: 100%;
+  min-height: 32px;
+  padding: 0 8px;
+  border-radius: 9px;
+}
+
+.audio-source-option span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.audio-source-option > svg {
+  flex: none;
+}
+
+.audio-source-option > svg:first-child,
+.audio-source-mic > svg,
+.audio-source-option small {
+  color: var(--muted);
+}
+
+.audio-source-option[aria-pressed='true'] {
+  background: var(--panel);
+}
+
+.audio-sources-heading,
+.audio-sources-status {
+  flex: none;
+  padding: 7px 8px 3px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.audio-sources-heading {
+  font-weight: 550;
+}
+
+.audio-sources-apps {
+  min-height: 0;
+  max-height: 132px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.audio-source-checkbox {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+
+.audio-source-option[aria-checked='true'] .audio-source-checkbox {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--bg);
+}
+
+.audio-sources-footer {
+  display: flex;
+  flex: none;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  padding: 7px 2px 2px;
+}
+
+.audio-source-mic {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding-inline-start: 6px;
+}
+
+.audio-source-mic .toggle {
+  flex: none;
+}
+
+.recorder .source-trigger:focus-visible,
+.audio-sources .audio-source-option:focus-visible {
+  background: var(--active);
+  color: var(--ink);
+}
+
+.audio-sources .primary:focus-visible {
+  background: var(--accent);
+}
+
+.audio-sources .toggle i,
+.audio-sources .toggle:active:enabled i {
+  background: #fff;
+  box-shadow: none;
+}
+
+.audio-sources .toggle:focus-visible {
+  background-color: var(--muted);
+}
+
+.audio-sources .toggle[aria-checked='true']:focus-visible {
+  background-color: color-mix(in srgb, var(--accent) 82%, var(--ink));
+}
+
+aside > .aside-recorder .recorder.dock {
+  --bar-control: 34px;
+  min-height: 0;
+  gap: var(--island-inset);
+  padding: 0;
+}
+
+aside > .aside-recorder .recorder.dock .surface {
+  display: none;
+}
+
+aside > .aside-recorder .recorder.dock :is(.segments, .record, .stop, button.icon),
+aside > .aside-recorder .recorder.dock.silence-alert button {
+  border-radius: var(--rail-control-radius);
+}
+
+aside > .aside-recorder .recorder.dock .segments :is(button, .segment-thumb) {
+  border-radius: calc(var(--rail-control-radius) - 3px);
+}
+
+aside > .aside-recorder .recorder.dock .source-trigger {
+  background: transparent;
+  color: var(--muted);
+}
+
+aside
+  > .aside-recorder
+  .recorder.dock
+  .source-trigger:is(:hover, :focus-visible, [aria-expanded='true']) {
+  background: var(--active);
+  color: var(--ink);
+}
+
+aside > .aside-recorder .recorder.dock .processing {
+  order: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.recorder .stop,
+.recorder.floating .record {
+  background: #f04450;
+}
+.recorder .stop:hover:enabled,
+.recorder.floating .record:hover:enabled {
+  background: #de2736;
+}
+.recorder .stop {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  line-height: 0;
+}
+.recorder .stop svg {
+  display: block;
+  margin: 0;
+  flex: none;
+}
+.recorder .record span {
+  background: #f04450;
+}
+.recorder.floating .record span {
+  background: white;
+}
+.recorder .recording-wave i {
+  height: 25px;
+  transition: none;
+}
+.recorder .recording-wave {
+  width: 106px;
+  justify-content: flex-end;
+  overflow: hidden;
+}
+.recorder.floating .recording-wave {
+  width: 100%;
+}
+.recorder .current > div {
+  min-width: 0;
+}
+.recorder input.recording-title {
+  width: 190px;
+  min-width: 0;
+  min-height: 23px;
+  height: 23px;
+  margin: 0;
+  padding: 0 3px;
+  border-radius: 4px;
+  color: var(--ink);
+  background: transparent;
+  font-size: 12px;
+  font-weight: 550;
+  text-overflow: ellipsis;
+  box-shadow: none;
+}
+.recorder input.recording-title::placeholder {
+  color: var(--ink);
+  opacity: 1;
+}
+.recorder input.recording-title:focus {
+  background: var(--panel);
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.recorder.thinking .surface::before,
+.recorder.thinking .surface::after {
+  display: none;
+  animation: none;
+}
+aside > .aside-recorder .recorder.dock .stop {
+  border-radius: 50%;
+}
+aside > .aside-recorder .recorder.dock .current {
+  flex: 1 0 100%;
+  min-width: 0;
+}
+aside > .aside-recorder .recorder.dock input.recording-title {
+  width: 100%;
+  max-width: 190px;
+}

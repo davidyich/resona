@@ -1,0 +1,132 @@
+.model-download {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 5px 6px 5px 13px;
+  overflow: hidden;
+  border-radius: 12px;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--ink) 9%, var(--bg));
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.model-download-fill {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: color-mix(in srgb, var(--accent) 25%, var(--bg));
+  transform-origin: left;
+  transition: transform 140ms linear;
+}
+.model-download-reading {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  gap: 7px;
+}
+.model-download-reading > svg {
+  flex: none;
+}
+.model-download-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.model-download-speed {
+  flex: none;
+  margin-inline-start: auto;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.model-download .icon {
+  flex: none;
+  width: 30px;
+  min-width: 30px;
+  height: 30px;
+  min-height: 30px;
+  border-radius: 7px;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--bg) 70%, transparent);
+}
+.model-download .icon:hover:enabled,
+.model-download .icon:focus-visible {
+  background: var(--bg);
+}
+.model-download-compact {
+  width: max-content;
+  max-width: 100%;
+  min-height: 34px;
+  padding: 2px 3px 2px 8px;
+  border-radius: 9px;
+}
+.model-download-compact .model-download-reading {
+  flex-wrap: wrap;
+  gap: 3px 7px;
+}
+.model-download-compact .model-download-speed {
+  margin-inline-start: 0;
+}
+.model-setup .group {
+  background: var(--panel);
+  border-radius: 18px;
+  padding: 5px 16px;
+}
+.model-setup .row {
+  gap: 18px;
+}
+.model-setup .row > span {
+  min-width: 0;
+  padding-inline-end: 8px;
+}
+.model-setup .row .toggle,
+.model-setup .row .rs-select {
+  flex-shrink: 0;
+}
+.model-setup .rs-select .rs-trigger {
+  background: var(--bg);
+  color: var(--ink);
+  box-shadow: var(--hairline);
+}
+.model-setup .on-device {
+  color: var(--ink);
+}
+.settings .model-tools,
+.settings .voice-model-controls {
+  gap: 8px;
+}
+.settings .voice-model-controls > .toggle {
+  margin-inline: 5px;
+}
+.settings .voice-model-controls > .icon:last-child {
+  margin-inline-start: 2px;
+}
+.settings .model-tools .good {
+  color: var(--accent-ink);
+}
+.settings .section-choice > span {
+  min-width: 0;
+  padding-inline-end: 20px;
+}
+.settings .section-choice .toggle,
+.settings .section-choice .section-fixed {
+  flex: none;
+  margin-inline-start: 8px;
+}
+@container main (width < 460px) {
+  .settings .voice-model-controls {
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .model-setup .group {
+    padding-inline: 12px;
+  }
+  .model-setup .row {
+    gap: 12px;
+  }
+}

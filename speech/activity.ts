@@ -1,0 +1,226 @@
+import type { DiarizeSession, TranscribeModel, VadSession } from 'transcribe-cpp'
+import { resolveModel } from './models'
+import { SAMPLE_RATE } from './types'
+
+export type Region = { first: number; end: number; speaker?: number }
+type Turn = Region & { speaker: number }
+const samplesPerMs = SAMPLE_RATE / 1000
+
+export function samplesFromPCM(pcm: Buffer) {
+  const view = new DataView(pcm.buffer, pcm.byteOffset, pcm.length)
+  const samples = new Float32Array(pcm.length / 2)
+  for (let i = 0; i < samples.length; i++) samples[i] = view.getInt16(i * 2, true) / 32768
+  return samples
+}
+
+function overlap(left: Region, right: Region) {
+  return Math.max(0, Math.min(left.end, right.end) - Math.max(left.first, right.first))
+}
+
+export function partition(voice: Region[], turns: Turn[]): Region[] {
+  const speakers = new Map<number, { turns: Turn[]; cursor: number }>()
+  for (const turn of turns) {
+    let speaker = speakers.get(turn.speaker)
+    if (!speaker) speakers.set(turn.speaker, (speaker = { turns: [], cursor: 0 }))
+    speaker.turns.push(turn)
+  }
+  for (const speaker of speakers.values()) speaker.turns.sort((a, b) => a.first - b.first)
+  return voice.flatMap((region) => {
+    const candidates: Turn[] = []
+    const covered = new Map<number, number>()
+    for (const speaker of speakers.values()) {
+      while (speaker.cursor < speaker.turns.length && speaker.turns[speaker.cursor].end <= region.first)
+        speaker.cursor++
+      for (
+        let i = speaker.cursor;
+        i < speaker.turns.length && speaker.turns[i].first < region.end;
+        i++
+      ) {
+        const turn = speaker.turns[i]
+        const shared = overlap(turn, region)
+        if (!shared) continue
+        candidates.push(turn)
+        covered.set(turn.speaker, (covered.get(turn.speaker) ?? 0) + shared)
+      }
+    }
+    if (!candidates.length) return [region]
+    candidates.sort((a, b) => a.first - b.first)
+    const output: Region[] = []
+    let cursor = region.first,
+      previous = candidates[0]
+    for (let i = 1; i < candidates.length; i++) {
+      const turn = candidates[i]
+      const middle = Math.round((previous.end + turn.first) / 2)
+      if (turn.speaker === previous.speaker) {
+        if (turn.end > previous.end) previous = turn
+      } else if (
+        previous.end <= turn.first + 2400 &&
+        middle - cursor > 5600 &&
+        region.end - middle > 5600
+      ) {
+        output.push({ first: cursor, end: middle, speaker: previous.speaker })
+        cursor = middle
+        previous = turn
+      }
+    }
+    if (!output.length) {
+      let best = previous.speaker
+      for (const [speaker, duration] of covered) if (duration > covered.get(best)!) best = speaker
+      return [{ ...region, speaker: best }]
+    }
+    output.push({ first: cursor, end: region.end, speaker: previous.speaker })
+    return output
+  })
+}
+
+// Native slot numbers are local to each run. Match only speakers who share real
+// observed speech in the overlap, assigning a new identity when the evidence is absent.
+function identify(earlier: Turn[], later: Turn[], allocate: () => number): Turn[] {
+  function grouped(turns: Turn[]) {
+    const groups = new Map<number, Turn[]>()
+    for (const turn of turns) {
+      const group = groups.get(turn.speaker)
+      if (group) group.push(turn)
+      else groups.set(turn.speaker, [turn])
+    }
+    for (const group of groups.values()) group.sort((a, b) => a.first - b.first)
+    return groups
+  }
+  const pairs: { local: number; speaker: number; shared: number }[] = []
+  const before = grouped(earlier)
+  const after = grouped(later)
+  for (const [speaker, left] of before) {
+    for (const [local, right] of after) {
+      let i = 0,
+        j = 0,
+        shared = 0
+      while (i < left.length && j < right.length) {
+        shared += overlap(left[i], right[j])
+        if (left[i].end < right[j].end) i++
+        else j++
+      }
+      if (shared) pairs.push({ local, speaker, shared })
+    }
+  }
+  pairs.sort((a, b) => b.shared - a.shared)
+  const map = new Map<number, number>(),
+    used = new Set<number>()
+  for (const { local, speaker, shared } of pairs) {
+    if (shared < 1600 || map.has(local) || used.has(speaker)) continue
+    map.set(local, speaker)
+    used.add(speaker)
+  }
+  return later.map((turn) => {
+    if (!map.has(turn.speaker)) map.set(turn.speaker, allocate())
+    return { ...turn, speaker: map.get(turn.speaker)! }
+  })
+}
+
+export class Activity {
+  private vadModel?: TranscribeModel
+  private vad?: VadSession
+  private diarModel?: TranscribeModel
+  private diar?: DiarizeSession
+  private inputTooLong?: typeof import('transcribe-cpp').InputTooLong
+  private previous: Turn[] = []
+  private nextSpeaker = 1
+
+  async open(dir: string, silence: boolean, separate: boolean) {
+    const { TranscribeModel, InputTooLong } = await import('transcribe-cpp')
+    this.inputTooLong = InputTooLong
+    const vadPath = silence && (await resolveModel(dir, 'silero'))
+    if (vadPath) {
+      this.vadModel = await TranscribeModel.load(vadPath, { backend: 'cpu' })
+      this.vad = this.vadModel.createVadSession({ nThreads: 1 })
+    }
+    const path = separate && (await resolveModel(dir, 'sortformer'))
+    if (path) {
+      this.diarModel = await TranscribeModel.load(path, { backend: 'cpu' })
+      this.diar = this.diarModel.createDiarizeSession({ nThreads: 4 })
+    }
+  }
+
+  async detect(samples: Float32Array, offset: number): Promise<Region[]> {
+    if (!this.vad) return [{ first: offset, end: offset + samples.length }]
+    const { segments } = await this.vad.run(samples, {
+      threshold: 0.42,
+      minSpeechMs: 140,
+      minSilenceMs: 580,
+      speechPadMs: 240,
+    })
+    return segments.map((segment) => ({
+      first: offset + segment.startSample,
+      end: offset + Math.min(segment.endSample, samples.length),
+    }))
+  }
+
+  async separate(
+    samples: Float32Array,
+    offset: number,
+    voice: Region[],
+    retainFrom: number,
+  ): Promise<Region[]> {
+    if (!this.diar) return voice
+    if (!voice.length) {
+      this.previous = this.previous.filter((turn) => turn.end > retainFrom)
+      return voice
+    }
+    const pad = SAMPLE_RATE / 2
+    const first = Math.max(0, voice[0].first - offset - pad)
+    const end = Math.min(samples.length, voice[voice.length - 1].end - offset + pad)
+    const nativeTurns = await this.runTurns(samples.subarray(first, end), offset + first)
+    const overlapEnd = this.previous.reduce((end, turn) => Math.max(end, turn.end), 0)
+    const shared = nativeTurns.filter((turn) => turn.first < overlapEnd)
+    const mapping = identify(this.previous, shared, () => this.nextSpeaker++)
+    const assigned = new Map(shared.map((turn, i) => [turn.speaker, mapping[i].speaker]))
+    const turns = nativeTurns.map((turn) => {
+      if (!assigned.has(turn.speaker)) assigned.set(turn.speaker, this.nextSpeaker++)
+      return { ...turn, speaker: assigned.get(turn.speaker)! }
+    })
+    this.previous = turns
+      .filter((turn) => turn.end > retainFrom)
+      .map((turn) => ({ ...turn, first: Math.max(turn.first, retainFrom) }))
+    return partition(voice, turns)
+  }
+
+  // Streaming feed/flush returns the complete history and has an internal length
+  // ceiling. Offline runs retain only a bounded window. If a native release
+  // imposes a shorter limit, retry on joined subwindows instead of dropping audio.
+  private async runTurns(samples: Float32Array, offset: number): Promise<Turn[]> {
+    try {
+      return (await this.diar!.run(samples)).flatMap((turn) => {
+        const first = Math.min(samples.length, Math.max(0, Math.round(turn.t0Ms * samplesPerMs)))
+        const end = Math.min(samples.length, Math.max(0, Math.round(turn.t1Ms * samplesPerMs)))
+        return end > first
+          ? [{ first: offset + first, end: offset + end, speaker: turn.speakerId }]
+          : []
+      })
+    } catch (error) {
+      if (!this.inputTooLong || !(error instanceof this.inputTooLong)) throw error
+      if (samples.length <= 4 * SAMPLE_RATE) return []
+      const middle = Math.floor(samples.length / 2)
+      const context = Math.min(SAMPLE_RATE, Math.floor(samples.length / 8))
+      const left = await this.runTurns(samples.subarray(0, middle + context), offset)
+      const right = await this.runTurns(samples.subarray(middle - context), offset + middle - context)
+      const tail = left.filter((turn) => turn.end > offset + middle - context)
+      let next = left.reduce((id, turn) => Math.max(id, turn.speaker + 1), 1)
+      const joined = identify(tail, right, () => next++)
+      const boundary = offset + middle
+      return [
+        ...left
+          .filter((turn) => turn.first < boundary)
+          .map((turn) => ({ ...turn, end: Math.min(turn.end, boundary) })),
+        ...joined
+          .filter((turn) => turn.end > boundary)
+          .map((turn) => ({ ...turn, first: Math.max(turn.first, boundary) })),
+      ]
+    }
+  }
+
+  close() {
+    this.diar?.dispose()
+    this.diarModel?.dispose()
+    this.vad?.dispose()
+    this.vadModel?.dispose()
+  }
+}

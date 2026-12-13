@@ -1,0 +1,258 @@
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { Link2, Plus, Search, X } from 'lucide-react'
+import type { Topic, TopicType } from '../desktop/domain'
+import { objectLabels } from '../desktop/domain'
+import { maxTopicLinks, maxTopicTitle, normalizeTopicText, topicTypeKey } from '../desktop/objects'
+import { t } from '../desktop/i18n'
+import { Select } from './controls'
+import './objects.css'
+
+export function ObjectRelations({
+  objects,
+  value,
+  onChange,
+  onCreate,
+  customTypes,
+  disabled,
+}: {
+  objects: Topic[]
+  value: string[]
+  onChange: (ids: string[]) => void
+  onCreate: (title: string, type: TopicType, customType?: string) => void
+  customTypes: string[]
+  disabled?: boolean
+}) {
+  const id = useId()
+  const field = useRef<HTMLInputElement>(null)
+  const popup = useRef<HTMLDivElement>(null)
+  const group = useRef<HTMLDivElement>(null)
+  const [query, search] = useState('')
+  const [open, expand] = useState(false)
+  const [active, activate] = useState(0)
+  const [type, setType] = useState('all')
+  const needle = normalizeTopicText(query)
+  const selected = new Set(value)
+  const types = [
+    { key: 'all', label: t('Все типы', 'All types') },
+    ...(['project', 'person', 'term', 'task'] as const).map((key) => ({
+      key,
+      label: objectLabels[key],
+    })),
+    ...customTypes.map((name) => ({ key: 'custom:' + normalizeTopicText(name), label: name })),
+  ]
+  const matches = objects.filter(
+    (object) =>
+      !selected.has(object.id) &&
+      (type === 'all' || topicTypeKey(object) === type) &&
+      (!needle ||
+        normalizeTopicText(
+          object.title + ' ' + (object.customType ?? objectLabels[object.type]),
+        ).includes(needle)),
+  )
+  const choices = matches.slice(0, 30)
+  const exact = objects.some(
+    (object) =>
+      normalizeTopicText(object.title) === needle && (type === 'all' || topicTypeKey(object) === type),
+  )
+  const canCreate = !!needle && !exact && value.length < maxTopicLinks
+  const total = choices.length + (canCreate ? 1 : 0)
+  const activeIndex = Math.min(active, Math.max(0, total - 1))
+  useLayoutEffect(() => {
+    const panel = popup.current
+    const anchor = group.current
+    if (!open || !panel || !anchor) return
+    function place() {
+      if (!panel || !anchor) return
+      const rect = anchor.getBoundingClientRect()
+      const availableBelow = window.innerHeight - rect.bottom - 16
+      const availableAbove = rect.top - 16
+      const upward = availableBelow < 180 && availableAbove > availableBelow
+      const available = Math.max(70, Math.min(260, upward ? availableAbove : availableBelow))
+      panel.style.width = `${Math.min(rect.width, window.innerWidth - 24)}px`
+      panel.style.maxHeight = `${available}px`
+      panel.style.left = `${Math.max(12, Math.min(rect.left, window.innerWidth - rect.width - 12))}px`
+      panel.style.top = `${upward ? rect.top - Math.min(panel.scrollHeight, available) - 5 : rect.bottom + 5}px`
+    }
+    panel.showPopover()
+    place()
+    window.addEventListener('resize', place)
+    window.addEventListener('scroll', place, true)
+    return () => {
+      window.removeEventListener('resize', place)
+      window.removeEventListener('scroll', place, true)
+      if (panel.isConnected && panel.matches(':popover-open')) panel.hidePopover()
+    }
+  }, [open, query, type, value.length])
+  useEffect(() => {
+    if (open) document.getElementById(id + '-' + activeIndex)?.scrollIntoView({ block: 'nearest' })
+  }, [open, activeIndex, query, type, id])
+  const label = (object: Topic) => object.customType ?? objectLabels[object.type]
+  function choose(index: number) {
+    const object = choices[index]
+    if (object) onChange([...value, object.id])
+    else if (canCreate) {
+      const customType = customTypes.find((name) => 'custom:' + normalizeTopicText(name) === type)
+      onCreate(
+        query.trim(),
+        customType ? 'custom' : type === 'all' ? 'project' : (type as TopicType),
+        customType,
+      )
+    }
+    search('')
+    activate(0)
+    field.current?.focus()
+  }
+  return (
+    <section className="object-relations" aria-label={t('Связи', 'Relations')}>
+      <div className="object-field-label">
+        <Link2 size={14} />
+        <span>{t('Проекты и связи', 'Projects and relations')}</span>
+      </div>
+      {!!value.length && (
+        <ul className="object-relation-chips">
+          {value.map((key) => {
+            const object = objects.find((object) => object.id === key)
+            return (
+              <li key={key}>
+                <span>{object?.title ?? t('Недоступный объект', 'Unavailable object')}</span>
+                <button
+                  type="button"
+                  disabled={disabled}
+                  aria-label={t('Убрать связь: ', 'Remove relation: ') + (object?.title ?? key)}
+                  onClick={() => onChange(value.filter((id) => id !== key))}
+                >
+                  <X size={13} />
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      <div
+        ref={group}
+        className="object-combobox"
+        onKeyDown={(event) => {
+          if (event.key === 'Escape' && open) {
+            event.preventDefault()
+            event.stopPropagation()
+            expand(false)
+            field.current?.focus()
+          }
+        }}
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) expand(false)
+        }}
+      >
+        <div className="object-combobox-input">
+          <Search size={15} />
+          <input
+            ref={field}
+            role="combobox"
+            aria-expanded={open}
+            aria-controls={id}
+            aria-autocomplete="list"
+            aria-activedescendant={open && total ? id + '-' + activeIndex : undefined}
+            aria-label={t('Найти или создать связанный объект', 'Find or create a related object')}
+            disabled={disabled || value.length >= maxTopicLinks}
+            value={query}
+            maxLength={maxTopicTitle}
+            placeholder={t('Найти или создать…', 'Find or create…')}
+            onFocus={() => expand(true)}
+            onChange={(event) => {
+              search(event.target.value)
+              activate(0)
+              expand(true)
+            }}
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing) return
+              if (event.key === 'Escape' && open) {
+                event.preventDefault()
+                event.stopPropagation()
+                expand(false)
+              } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                event.preventDefault()
+                expand(true)
+                activate(
+                  (activeIndex + (event.key === 'ArrowDown' ? 1 : -1) + Math.max(1, total)) %
+                    Math.max(1, total),
+                )
+              } else if (event.key === 'Enter' && open) {
+                event.preventDefault()
+                if (total) choose(activeIndex)
+              }
+            }}
+          />
+          <Select
+            aria-label={t('Тип связанного объекта', 'Related object type')}
+            value={type}
+            disabled={disabled}
+            onChange={(event) => {
+              setType(event.target.value)
+              activate(0)
+              expand(true)
+            }}
+          >
+            {types.map((type) => (
+              <option key={type.key} value={type.key}>
+                {type.label}
+              </option>
+            ))}
+          </Select>
+        </div>
+        {open && (
+          <div
+            ref={popup}
+            popover="manual"
+            className="object-combobox-results"
+            id={id}
+            role="listbox"
+            aria-label={t('Объекты', 'Objects')}
+          >
+            {choices.map((object, index) => (
+              <button
+                type="button"
+                role="option"
+                id={id + '-' + index}
+                aria-selected={index === activeIndex}
+                key={object.id}
+                onPointerDown={(event) => event.preventDefault()}
+                onClick={() => choose(index)}
+              >
+                <span>
+                  {object.title}
+                  <small>{label(object)}</small>
+                </span>
+                <Plus size={14} />
+              </button>
+            ))}
+            {canCreate && (
+              <button
+                type="button"
+                role="option"
+                id={id + '-' + choices.length}
+                aria-selected={activeIndex === choices.length}
+                onPointerDown={(event) => event.preventDefault()}
+                onClick={() => choose(choices.length)}
+              >
+                <Plus size={15} />
+                <span>
+                  {t('Создать «', 'Create “') + query.trim() + t('»', '”')}
+                  <small>
+                    {type === 'all'
+                      ? objectLabels.project
+                      : types.find((item) => item.key === type)?.label}
+                  </small>
+                </span>
+              </button>
+            )}
+            {!total && <p>{t('Нет доступных объектов', 'No available objects')}</p>}
+            {matches.length > choices.length && <p>{t('Уточните поиск', 'Refine your search')}</p>}
+          </div>
+        )}
+      </div>
+      {value.length >= maxTopicLinks && (
+        <small>{t('Достигнут предел связей', 'Relation limit reached')}</small>
+      )}
+    </section>
+  )
+}

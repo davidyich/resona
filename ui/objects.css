@@ -1,0 +1,396 @@
+.object-editor-fields {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.object-editor-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+
+.object-editor .object-task-check {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 44px;
+  position: relative;
+  flex: none;
+}
+.object-task-check input {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  margin: 0;
+}
+.object-task-check > span {
+  display: grid;
+  place-items: center;
+  border: 1.5px solid var(--muted);
+  border-radius: 6px;
+  width: 20px;
+  height: 20px;
+}
+.object-task-check:has(:checked) > span {
+  background: var(--green);
+  color: var(--bg);
+  border-color: transparent;
+}
+.object-task-check:has(:focus-visible) > span {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+.object-editor-fields > textarea {
+  resize: vertical;
+  min-height: 82px;
+  max-width: 100%;
+}
+.object-editor-fields > .rs-select {
+  justify-self: start;
+  max-width: 100%;
+}
+.object-custom-type {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.object-custom-type > span,
+.object-field-label {
+  color: var(--muted);
+  font-size: 12px;
+}
+.object-custom-type small,
+.object-relations > small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.object-relations {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.object-field-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.object-relation-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.object-relation-chips li {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 3px 2px 9px;
+  background: var(--panel);
+  border-radius: 8px;
+  min-width: 0;
+  max-width: 100%;
+  font-size: 13px;
+}
+.object-relation-chips li > span {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.object-relation-chips button {
+  padding: 0;
+  min-width: 28px;
+  min-height: 28px;
+  color: var(--muted);
+  flex: none;
+}
+.object-combobox {
+  min-width: 0;
+  border-radius: 10px;
+  background: var(--panel);
+}
+.object-combobox-input {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 3px 6px 3px 10px;
+  color: var(--muted);
+}
+.modal .object-combobox input {
+  min-width: 0;
+  width: 100%;
+  height: 36px;
+  padding: 0 3px;
+  background: transparent;
+}
+.object-combobox-input > svg {
+  flex: none;
+}
+.object-combobox-input > .rs-select {
+  flex: 0 1 144px;
+  min-width: 94px;
+}
+.object-combobox .rs-trigger {
+  background: var(--bg);
+  min-height: 30px;
+  height: auto;
+  font-size: 12px;
+}
+.object-combobox-results {
+  display: grid;
+  gap: 2px;
+  max-height: 210px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  padding: 3px 6px 6px;
+  scrollbar-gutter: stable;
+}
+.object-combobox-results > button {
+  justify-content: flex-start;
+  text-align: left;
+  min-height: 44px;
+  padding: 7px 8px;
+  white-space: normal;
+  gap: 8px;
+  width: 100%;
+}
+.object-combobox-results > button[aria-selected='true'] {
+  background: var(--active);
+}
+.object-combobox-results > button > span {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.object-combobox-results small,
+.object-combobox-results p {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+.object-combobox-results > button > svg {
+  flex: none;
+}
+.object-source-preview {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--panel);
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+.object-source-preview small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.object-source-preview strong {
+  font-weight: 500;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.object-source-preview p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 160px;
+  overflow-y: auto;
+}
+/* Object details use a broad sheet while preserving native dialog focus and Escape. */
+dialog:has(.object-detail-sheet) {
+  width: min(840px, calc(100vw - 48px));
+  max-width: calc(100vw - 32px);
+}
+.object-detail-sheet {
+  min-width: 0;
+  display: grid;
+  gap: 24px;
+}
+.object-detail-sheet .rd-object-meta {
+  flex-wrap: wrap;
+}
+.object-detail-sheet .rd-object-meta > span:nth-child(2) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.object-detail-sheet .rd-source-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  gap: 16px;
+}
+.object-detail-sheet .rd-source-list > li {
+  border: 0;
+  padding: 0;
+  min-width: 0;
+}
+.object-detail-sheet .rd-source-title {
+  min-width: 0;
+}
+.object-detail-sheet .rd-source-title > button {
+  flex: 1;
+  justify-content: flex-start;
+  padding-left: 0;
+}
+.object-detail-sheet .rd-source-title > button > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.object-detail-sheet .rd-evidence {
+  padding: 6px 0;
+  gap: 10px;
+}
+.object-detail-nav {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.object-detail-nav button {
+  font-size: 13px;
+  min-height: 34px;
+}
+.object-detail-nav span {
+  color: var(--muted);
+  font-size: 12px;
+  margin-left: auto;
+}
+.object-linked-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: 6px;
+}
+.object-linked-grid > button {
+  min-width: 0;
+  justify-content: flex-start;
+  text-align: left;
+  white-space: normal;
+  padding: 10px;
+  background: var(--panel);
+  gap: 8px;
+}
+.object-linked-grid > button > span:last-child {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+  overflow-wrap: anywhere;
+}
+.object-linked-grid small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.rd-objects-page,
+.rd-objects-page > *,
+.rd-objects-page .rd-filters {
+  min-width: 0;
+}
+.rd-objects-page .rd-graph-node {
+  max-width: 28%;
+  min-width: 0;
+}
+.rd-objects-page .rd-graph-node strong {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-height: 4.2em;
+  overflow: hidden;
+}
+.rd-objects-page .rd-graph-node small {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.rd-objects-page .rd-topic-text > * {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 520px) {
+  dialog:has(.object-detail-sheet) {
+    width: calc(100vw - 24px);
+    max-width: calc(100vw - 24px);
+  }
+  .object-combobox-input {
+    flex-wrap: wrap;
+  }
+  .object-combobox-input > input {
+    flex: 1;
+  }
+  .object-combobox-input > .rs-select {
+    flex: 1 0 100%;
+  }
+}
+.object-graph-sources {
+  display: grid;
+  gap: 3px;
+  margin-top: 16px;
+}
+.object-graph-sources h3 {
+  margin: 0 0 3px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.object-graph-sources > button {
+  justify-content: flex-start;
+  text-align: left;
+  min-width: 0;
+  white-space: normal;
+  gap: 6px;
+}
+.object-graph-sources > button > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+dialog:has(.object-editor) {
+  width: min(620px, calc(100vw - 32px));
+}
+
+.object-combobox-results[popover] {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 5px;
+  background: var(--bg);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 8px 28px #0002;
+}
+.object-combobox-results[popover]:popover-open {
+  display: grid;
+}
+.object-relations :is(input, button):focus-visible,
+.object-detail-sheet button:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--ink);
+}
+.modal .rd-form.object-editor .object-editor-heading > textarea {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  max-height: 160px;
+  padding: 8px 0;
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 1.4;
+  background: transparent;
+  resize: none;
+  overflow-x: hidden;
+  overflow-wrap: anywhere;
+}
+dialog:has(.object-detail-sheet) .modal > header h2 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+dialog:has(.object-detail-sheet) .modal > header .icon {
+  flex: none;
+}

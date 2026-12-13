@@ -1,0 +1,9 @@
+Licensed by NVIDIA Corporation under the NVIDIA Open Model License
+
+Modifications: handy-computer converted
+https://huggingface.co/nvidia/diar_streaming_sortformer_4spk-v2.1 at commit
+fafaab5 to GGUF for transcribe.cpp
+(https://github.com/handy-computer/transcribe.cpp). Conversion repackages the
+weights, renaming and re-laying-out tensors; the quantized files (Q8_0) also
+store them at reduced numeric precision. The weights were not retrained or
+fine-tuned.

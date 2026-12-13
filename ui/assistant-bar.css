@@ -1,0 +1,305 @@
+.library-bar {
+  position: absolute;
+  bottom: calc(var(--status-height, 0px) + 12px);
+  inset-inline: 0;
+  margin-inline: auto;
+  width: min(500px, calc(100% - 32px));
+  z-index: 3;
+}
+.library-input,
+.library-results {
+  background: var(--panel);
+}
+.library-input {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  border-radius: 22px;
+  padding: 4px 6px 4px 14px;
+  color: var(--muted);
+  transition: background-color 140ms var(--ease);
+}
+.library-input:focus-within {
+  background: color-mix(in srgb, var(--panel) 55%, var(--hover));
+}
+.library-input:has(.segments) {
+  padding-inline-start: 5px;
+}
+.library-input .segments {
+  flex: none;
+  border-radius: 17px;
+  height: 34px;
+  font-size: 12px;
+  background: var(--hover);
+}
+.library-input .segments :is(button, .segment-thumb) {
+  border-radius: 14px;
+}
+.library-input .segments .segment-thumb {
+  background: var(--bg);
+  box-shadow: none;
+}
+.library-input .segments button {
+  gap: 4px;
+  padding-inline: 7px;
+}
+.library-input .segments svg {
+  width: 14px;
+  height: 14px;
+}
+.library-input > svg {
+  flex: none;
+}
+.library-input > input,
+.library-input > input:hover,
+.library-input > input:focus {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--ink);
+  height: 36px;
+  box-shadow: none;
+}
+.library-input:has(> kbd) {
+  padding-inline-end: 12px;
+}
+.library-input kbd {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+  border-radius: 6px;
+  min-width: 32px;
+  padding: 0 7px;
+  font-size: 11px;
+  text-align: center;
+  white-space: nowrap;
+}
+.library-input .icon {
+  border-radius: 50%;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  transition: transform 100ms ease-out;
+}
+.library-input .icon:active:enabled {
+  transform: scale(0.97);
+}
+.library-bar .icon:focus-visible,
+.library-bar .library-hit:focus-visible {
+  background: var(--hover);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.library-input .send {
+  background: var(--ink);
+  color: var(--bg);
+}
+.library-input .send:enabled:is(:hover, :focus-visible) {
+  background: var(--accent);
+  color: var(--bg);
+}
+.library-results {
+  position: absolute;
+  inset-inline: 0;
+  bottom: calc(100% + 6px);
+  max-height: min(440px, 60dvh, calc(100dvh - 112px));
+  display: flex;
+  flex-direction: column;
+  padding: 6px;
+  border-radius: 18px;
+  opacity: 0;
+  transform: translateY(4px);
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity 140ms var(--ease),
+    transform 160ms var(--ease),
+    visibility 160ms;
+}
+.library-results[data-open='true'] {
+  opacity: 1;
+  transform: translateY(0);
+  visibility: visible;
+  pointer-events: auto;
+  transition-delay: 0s;
+}
+@media (prefers-reduced-transparency: no-preference) {
+  .shell.glass .library-input {
+    background: var(--frost);
+    backdrop-filter: blur(20px);
+    --muted: color-mix(in srgb, var(--ink) 84%, var(--bg));
+  }
+  .shell.glass .library-input kbd,
+  .shell.glass .library-input .segments {
+    background: var(--control-hover);
+  }
+
+  .shell.glass .library-input:is(:hover, :focus-within) {
+    background: var(--frost-hover);
+  }
+}
+.library-matches {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.library-results p {
+  margin: 8px 10px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.library-hit {
+  padding: 9px 10px;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  white-space: normal;
+  justify-content: start;
+}
+.library-hit > span,
+.assistant-heading span,
+.proposal span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.library-hit strong,
+.library-hit small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.library-hit strong {
+  font-size: 14px;
+  font-weight: 550;
+}
+.library-hit small {
+  color: var(--muted);
+  font-size: 13px;
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.library-hit time {
+  margin-left: auto;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.library-hit :is(svg, b, time) {
+  flex: none;
+  color: var(--muted);
+  margin-top: 2px;
+  font-weight: 500;
+}
+.assistant-heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-left: 9px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.assistant-heading span {
+  margin-right: auto;
+}
+.assistant-turn {
+  padding: 8px 10px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.assistant-question {
+  margin: 0 0 10px auto;
+  width: fit-content;
+  max-width: 90%;
+  padding: 7px 12px;
+  border-radius: 16px;
+  background: var(--panel);
+}
+.assistant-turn .library-hit {
+  font-size: 12px;
+  padding: 4px 8px;
+  align-items: center;
+}
+.assistant-turn .library-hit strong {
+  font-size: 13px;
+  font-weight: 450;
+}
+.assistant-turn .proposal {
+  margin-top: 8px;
+  max-width: 100%;
+}
+@container main (width < 490px) {
+  .library-input .segments svg,
+  .library-input:has(.segments) kbd {
+    display: none;
+  }
+}
+@container main (width < 330px) {
+  .library-bar {
+    width: calc(100% - 20px);
+  }
+  .library-input .segments button {
+    font-size: 0;
+    gap: 0;
+  }
+  .library-input .segments svg {
+    display: block;
+  }
+}
+@media (max-height: 490px) {
+  .library-bar {
+    bottom: calc(var(--status-height, 0px) + 8px);
+  }
+}
+.assistant-turn {
+  user-select: text;
+}
+
+.library-bar-inline {
+  position: relative;
+  bottom: auto;
+  inset-inline: auto;
+  margin: 0;
+  width: auto;
+  flex: 1 1 320px;
+  min-width: 180px;
+  max-width: 500px;
+}
+.library-input:has(.library-modes) {
+  padding-inline-start: 5px;
+}
+.library-modes {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 1px;
+  padding: 1px;
+  border-radius: 18px;
+  background: var(--hover);
+}
+.library-modes .icon {
+  width: 32px;
+  height: 32px;
+  color: var(--muted);
+}
+.library-modes .icon[aria-pressed='true'] {
+  color: var(--ink);
+  background: var(--bg);
+}
+.library-input .library-modes .icon:is(:hover, :focus-visible) {
+  color: var(--ink);
+  background: var(--active);
+}
+@container main (width < 490px) {
+  .library-input:has(.library-modes) kbd {
+    display: none;
+  }
+}

@@ -1,0 +1,92 @@
+name: Desktop
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Target platform
+        type: choice
+        options: [windows-2025, macos-15]
+        default: windows-2025
+      speech:
+        description: Check local ASR in the packaged app (downloads about 2.8 GB)
+        type: boolean
+        default: false
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ${{ inputs.platform }}
+    # Downloading the optional model weights can take longer than building the app.
+    timeout-minutes: ${{ inputs.speech && 45 || 20 }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - run: rustup default stable
+      - run: npm ci
+      - run: npm run check
+      - run: npm run build
+      - run: npm test
+      - run: npx --no-install electron-builder --dir --publish never
+      - run: node tests/packaged.mjs
+        env:
+          RESONA_TEST_SPEECH: ${{ inputs.speech }}
+      - if: runner.os == 'Windows'
+        run: npx --no-install electron-builder --prepackaged release/win-unpacked --win nsis --x64 --publish never
+      - if: runner.os == 'Windows'
+        name: Package portable app with the same tested native helpers
+        shell: pwsh
+        run: |
+          Rename-Item release/win-unpacked Resona
+          [System.IO.Compression.ZipFile]::CreateFromDirectory((Resolve-Path 'release/Resona').Path, (Join-Path $PWD 'release/Resona-win-x64.zip'), [System.IO.Compression.CompressionLevel]::Fastest, $true)
+      - if: runner.os == 'macOS'
+        run: |
+          ditto -c -k --keepParent release/mac-arm64/Resona.app release/Resona-mac-arm64.zip
+          node scripts/mac-dmg.mjs
+      - name: Use release filenames before signing provenance
+        shell: bash
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            mv "release/Resona Setup $version.exe" "release/Resona-Setup-$version-win-x64.exe"
+            mv release/Resona-win-x64.zip "release/Resona-$version-win-x64.zip"
+          else
+            mv release/Resona-mac-arm64.zip "release/Resona-$version-mac-arm64.zip"
+          fi
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Resona-${{ runner.os }}
+          if-no-files-found: error
+          path: |
+            release/*.zip
+            release/*.dmg
+            release/*.exe
+
+  attest:
+    if: github.event.repository.private == false
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        with:
+          path: release
+          merge-multiple: true
+      - name: Attest the exact desktop packages
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-path: 'release/*'
+          create-storage-record: false

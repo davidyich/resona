@@ -1,0 +1,83 @@
+import type { Indicator, OverlayCommand } from '../desktop/dictation-overlay'
+
+declare global {
+  interface Window {
+    indicator: {
+      subscribe: (fn: (s: Indicator) => void) => void
+      control: (session: number, cmd: OverlayCommand) => void
+    }
+  }
+}
+const el = (id: string) => document.getElementById(id)!
+const pill = el('pill'),
+  timer = el('timer'),
+  pause = el('pause') as HTMLButtonElement,
+  stop = el('stop'),
+  message = el('message')
+const bars = Array.from({ length: 17 }, () => el('wave').appendChild(document.createElement('i')))
+const levels = new Float32Array(bars.length)
+let session = 0
+let phase: Indicator['phase'] | undefined
+
+function time(ms: number) {
+  const seconds = Math.floor(ms / 1000)
+  return [Math.floor(seconds / 60), seconds % 60].map((n) => String(n).padStart(2, '0')).join(':')
+}
+pause.onclick = () => window.indicator.control(session, 'pause')
+stop.onclick = () => window.indicator.control(session, 'stop')
+window.indicator.subscribe((s) => {
+  const en = s.language === 'en'
+  if (session !== s.session) {
+    session = s.session
+    document.documentElement.lang = s.language
+    levels.fill(0)
+    phase = undefined
+    pill.hidden = false
+    stop.ariaLabel = stop.title = en ? 'Finish dictation' : 'Завершить диктовку'
+  }
+  const paused = s.phase === 'paused'
+  if (phase !== s.phase) {
+    phase = s.phase
+    pill.dataset.phase = phase
+    pause.disabled = phase === 'starting'
+    pause.ariaLabel = pause.title = paused ? (en ? 'Resume' : 'Продолжить') : en ? 'Pause' : 'Пауза'
+    if (phase === 'done') message.textContent = en ? '✓  Saved' : '✓  Сохранено'
+    if (phase === 'failed') message.textContent = en ? 'Check dictations' : 'Проверьте диктовки'
+  }
+  if (phase === 'processing') {
+    message.textContent =
+      (en ? 'Transcribing' : 'Расшифровка') + (s.percent ? ' · ' + s.percent + '%' : '…')
+    return
+  }
+  if (phase === 'failed' || phase === 'done') return
+  const label = time(s.elapsed)
+  if (timer.textContent !== label) timer.textContent = label
+  const desc = paused
+    ? en
+      ? 'Paused'
+      : 'Пауза'
+    : phase === 'starting'
+      ? en
+        ? 'Starting microphone'
+        : 'Включаем микрофон'
+      : s.handsFree
+        ? en
+          ? 'Hands-free dictation'
+          : 'Диктовка без удержания'
+        : en
+          ? 'Dictating'
+          : 'Идёт диктовка'
+  pill.title = desc
+  pill.ariaLabel = desc
+  if (paused) return
+  // One sample per existing 100 ms meter tick. Silence settles to a dotted baseline.
+  levels.copyWithin(0, 1)
+  levels[levels.length - 1] = Math.sqrt(Math.max(0, s.mic - 0.012))
+  bars.forEach((bar, i) => {
+    const scale = 1 + Math.round(9 * levels[i])
+    if (bar.dataset.level !== String(scale)) {
+      bar.style.transform = 'scaleY(' + scale + ')'
+      bar.dataset.level = String(scale)
+    }
+  })
+})

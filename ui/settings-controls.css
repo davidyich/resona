@@ -1,0 +1,352 @@
+.permissions .access-controls > button {
+  min-height: 34px;
+  height: 34px;
+  margin: 0;
+}
+
+.settings .row > .shortcut-input {
+  flex: 0 0 auto;
+}
+
+.settings .lock-shortcut {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: 9px;
+  color: var(--muted);
+}
+
+.voice-model-controls {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex: 0 0 auto;
+  gap: 8px;
+}
+
+.voice-model-controls .toggle {
+  flex: 0 0 42px;
+}
+
+@container main (width < 460px) {
+  .settings .voice-model .row {
+    flex-wrap: nowrap;
+  }
+  .voice-model-controls {
+    gap: 4px;
+  }
+  .settings .voice-model-controls .secondary {
+    padding-inline: 7px;
+  }
+}
+.settings .group .row .lock-shortcut[aria-disabled='true'] {
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+  color: var(--muted);
+  cursor: default;
+}
+.settings .lock-shortcut[aria-disabled='true'] kbd {
+  color: inherit;
+}
+
+.settings .tabs {
+  flex-wrap: nowrap;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scroll-padding-inline: 14px;
+  padding-inline: 8px;
+  margin-inline: -8px;
+}
+
+.settings .tabs button {
+  flex: none;
+  padding-inline: 9px;
+  font-size: 13px;
+  white-space: nowrap;
+  scroll-margin-block: 0;
+  height: 34px;
+  min-height: 34px;
+}
+.settings .tabs button[aria-pressed='true'] {
+  background: var(--glass-field, var(--control-hover));
+}
+.settings .tabs button:hover:enabled:not([aria-pressed='true']) {
+  background: var(--control-fill);
+}
+.settings .group .row .secondary,
+.settings .group .probe,
+.settings .group .rs-trigger,
+.settings .group .field input,
+.sound-test > button,
+.settings .group .model-tools button:not(.icon) {
+  height: 34px;
+  min-height: 34px;
+  padding-block: 0;
+}
+.settings-scroll.settings-layout {
+  --settings-inset: 12px;
+  --settings-gap: 12px;
+  --settings-control-radius: 8px;
+  --settings-group-surface: var(--subtle);
+  --settings-field-surface: light-dark(#fff, color-mix(in srgb, var(--ink) 11%, var(--bg)));
+  --settings-field-hover: light-dark(#fff, color-mix(in srgb, var(--ink) 16%, var(--bg)));
+  --settings-lift:
+    0 1px 3px light-dark(rgb(0 0 0 / 0.095), transparent),
+    0 0 2px light-dark(rgb(0 0 0 / 0.08), transparent);
+  --settings-lift-hover:
+    0 2px 6px light-dark(rgb(0 0 0 / 0.14), transparent),
+    0 0 2px light-dark(rgb(0 0 0 / 0.14), transparent);
+  --control-hover: var(--hover);
+}
+
+:root :is(.settings-scroll.settings-layout, .settings-scroll.settings-layout > .appearance) > .group {
+  --field-surface: var(--settings-field-surface);
+  padding: var(--settings-inset);
+  border-radius: calc(var(--settings-control-radius) + var(--settings-inset));
+  background: var(--settings-group-surface);
+  box-shadow: var(--hairline);
+}
+
+.settings-scroll.settings-layout .permissions > .group {
+  padding: 0;
+  overflow: visible;
+  background: transparent;
+  border-radius: 0;
+  --field-surface: var(--panel);
+}
+.settings .permissions .group button.secondary:enabled {
+  background: var(--panel);
+}
+.settings .permissions .group button.secondary:enabled:hover {
+  background: var(--hover);
+}
+.settings-scroll.settings-layout .appearance {
+  display: grid;
+  container: appearance / inline-size;
+  gap: var(--settings-gap);
+}
+
+.settings-scroll.settings-layout .appearance > .group {
+  overflow: visible;
+}
+
+.settings-scroll.settings-layout .appearance > .appearance-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(0, max-content);
+  gap: var(--settings-gap);
+  align-items: start;
+}
+
+.settings .appearance-options .rs-select {
+  width: 100%;
+  max-width: none;
+}
+
+.settings .appearance-swatches label {
+  height: 34px;
+}
+
+.settings .appearance .row > .rs-select {
+  flex: 0 0 min(140px, 52%);
+}
+
+@container appearance (width < 460px) {
+  .settings-scroll.settings-layout .appearance > .appearance-options {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .appearance-accent {
+    grid-column: 1 / -1;
+  }
+}
+
+@container appearance (width < 280px) {
+  .settings-scroll.settings-layout .appearance > .appearance-options {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+:root .settings-scroll.settings-layout :is(.group, .appearance) .row,
+:root .settings-scroll[data-settings-tab='ai'] > .row {
+  padding-block: 0;
+}
+
+.settings-scroll.settings-layout
+  :is(.group, .appearance)
+  > :is(
+    .row + .row,
+    .row + .field,
+    .row + .model-entry,
+    .model-entry + .row,
+    .voice-model + .row,
+    .settings-pair + .row,
+    .row + .ai-pair,
+    .field + .check-inline,
+    .settings-pair + .check-inline,
+    .model-entry + .model-entry
+  ),
+.settings-scroll[data-settings-tab='github'] .unfold.opened .field + .check-inline {
+  margin-top: var(--settings-gap);
+}
+
+.settings-scroll.settings-layout > .group .field,
+.settings-scroll.settings-layout > .appearance .group .field {
+  min-width: 0;
+  gap: 5px;
+  margin-block: 0;
+  font-size: 13px;
+}
+
+.settings-scroll.settings-layout > .group .field :is(input, textarea) {
+  min-width: 0;
+  background: var(--field-surface);
+}
+
+:root
+  .settings-scroll.settings-layout
+  :is(.group, .appearance)
+  :is(.rs-trigger, .field input, .field textarea) {
+  border-radius: var(--settings-control-radius);
+}
+
+/* White controls lift off pale groups. Dark controls use a brighter fill only. */
+:is(.settings-scroll.settings-layout, .settings-scroll.settings-layout > .appearance)
+  > .group
+  :is(
+    .rs-trigger:enabled,
+    .field input:enabled,
+    .field textarea:enabled,
+    button.secondary:enabled,
+    .key-entry:enabled:not([aria-pressed='true'])
+  ) {
+  background: var(--settings-field-surface);
+  box-shadow: var(--settings-lift);
+  transition:
+    background-color 140ms ease,
+    box-shadow 140ms ease;
+}
+:is(.settings-scroll.settings-layout, .settings-scroll.settings-layout > .appearance)
+  > .group
+  :is(
+    .rs-trigger:enabled,
+    .field input:enabled,
+    .field textarea:enabled,
+    button.secondary:enabled,
+    .key-entry:enabled:not([aria-pressed='true'])
+  ):is(:hover, :focus-visible, [aria-expanded='true']) {
+  background: var(--settings-field-hover);
+  box-shadow: var(--settings-lift-hover);
+}
+@media (prefers-reduced-transparency: no-preference) {
+  .shell.glass .settings-scroll.settings-layout {
+    --settings-field-surface: var(--glass-field);
+    --settings-field-hover: var(--glass-hover);
+    --settings-lift: none;
+    --settings-lift-hover: none;
+  }
+}
+.settings .settings-pair {
+  display: grid;
+  align-items: end;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--settings-gap);
+}
+
+.settings :is(.settings-pair, .ai-pair) .rs-select {
+  width: 100%;
+  max-width: none;
+}
+
+.settings .ai-auth > .field:only-child {
+  grid-column: 1 / -1;
+}
+
+.settings .ai-connection .model-id-hint {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.settings .ai-connection .model-id-hint code {
+  color: var(--ink);
+  font-size: 12px;
+  user-select: text;
+}
+.settings .ai-connection .hint:last-child,
+.settings-scroll[data-settings-tab='github'] .unfold.opened .field:first-child,
+.settings-scroll.settings-layout > .group .check-result {
+  margin: var(--settings-gap) 0 0;
+}
+.settings-scroll.settings-layout > .group :is(.check-inline, .check-result) {
+  padding-bottom: 0;
+}
+
+.settings-scroll[data-settings-tab='github'] > .guide-toggle {
+  margin: 8px 0 0;
+}
+.settings-scroll[data-settings-tab='github'] .guide {
+  padding-bottom: 0;
+}
+
+@container main (width < 430px) {
+  .settings :is(.settings-pair, .ai-pair, .ai-auth) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .settings .ai-auth .probe {
+    justify-self: start;
+  }
+}
+
+@container main (width < 675px) {
+  .settings .tabs {
+    gap: 1px;
+  }
+  .settings .tabs button {
+    font-size: 12px;
+    padding-inline: 6px;
+  }
+}
+.settings .section-choice {
+  position: relative;
+  gap: 10px;
+}
+.settings .section-hint {
+  margin: 0 2px 12px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.section-grip {
+  display: grid;
+  place-items: center;
+  align-self: stretch;
+  width: 24px;
+  flex: none;
+  color: var(--muted);
+  cursor: grab;
+}
+.section-grip:hover {
+  color: var(--ink);
+}
+.section-grip svg {
+  pointer-events: none;
+}
+.section-fixed {
+  width: 42px;
+}
+.section-choice[data-dragging='true'] {
+  opacity: 0.55;
+}
+.section-choice[data-drop]::after {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  pointer-events: none;
+  top: -6px;
+  height: 2px;
+  background: var(--accent);
+  border-radius: 2px;
+}
+.section-choice[data-drop='after']::after {
+  top: auto;
+  bottom: -6px;
+}

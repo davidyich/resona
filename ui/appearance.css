@@ -1,0 +1,419 @@
+@import './floating-surfaces.css';
+
+:root {
+  --ink: light-dark(#202227, #f3f4f6);
+  --green: var(--accent-ink);
+  --muted: light-dark(#5d616b, #b8bcc6);
+  --line: light-dark(#dfe2e7, #3e424b);
+  --hover: light-dark(#e9ebef, #33363f);
+  --panel: light-dark(#f2f3f6, #282b32);
+  --bg: light-dark(#ffffff, #17191f);
+  --side: light-dark(#f6f7fa, #2b2e36);
+  --active: light-dark(#e2e5eb, #3a3e48);
+  --accent: var(--accent-tone, #13d477);
+  --accent-ink: var(--accent-text, light-dark(#00733e, #44ea98));
+  --on-accent: #14201b;
+  --selected-fill: light-dark(#ffffff, #494c55);
+  --tab-selected: light-dark(#f1f2f5, #30333b);
+  --tab-hover: light-dark(#f5f6f8, #2e3037);
+  --subtle: color-mix(in srgb, var(--ink) 2.5%, transparent);
+  --control-fill: color-mix(in srgb, var(--ink) 5%, transparent);
+  --control-hover: color-mix(in srgb, var(--ink) 8%, transparent);
+  --surface-main: var(--bg);
+  --surface-side: light-dark(
+    color-mix(in srgb, var(--ink) 4%, transparent),
+    color-mix(in srgb, var(--ink) 6%, transparent)
+  );
+  --surface-popup: var(--bg);
+  --surface-filter: none;
+  --surface-edge: 0 3px 16px light-dark(rgb(10 14 25 / 0.1), rgb(0 0 0 / 0.24));
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}
+
+[data-accent='green'] {
+  --accent-tone: #13d477;
+  --accent-text: light-dark(#00733e, #44ea98);
+}
+[data-accent='blue'] {
+  --accent-tone: #1685ff;
+  --accent-text: light-dark(#005ed4, #72b7ff);
+  --on-accent: #071829;
+}
+[data-accent='pink'] {
+  --accent-tone: #ff3888;
+  --accent-text: light-dark(#c20b5c, #ff82b7);
+  --on-accent: #27091a;
+}
+[data-accent='purple'] {
+  --accent-tone: #9354ff;
+  --accent-text: light-dark(#6931d4, #c09dff);
+  --on-accent: #ffffff;
+}
+[data-accent='orange'] {
+  --accent-tone: #ff931f;
+  --accent-text: light-dark(#9a4300, #ffb66c);
+  --on-accent: #2b1603;
+}
+[data-accent='red'] {
+  --accent-tone: #ff6263;
+  --accent-text: light-dark(#b72134, #ff9897);
+  --on-accent: #2b0d12;
+}
+
+:root[data-style='clean'] {
+  --ink: light-dark(#111, #fff);
+  --muted: light-dark(#515151, #c2c2c2);
+  --line: light-dark(#ddd, #363636);
+  --hover: light-dark(#ebebeb, #272727);
+  --panel: light-dark(#f4f4f4, #181818);
+  --bg: light-dark(#fff, #000);
+  --side: light-dark(#f7f7f7, #202020);
+  --active: light-dark(#e4e4e4, #343434);
+  --selected-fill: light-dark(#fff, #404040);
+  --tab-selected: light-dark(#ebebeb, #292929);
+  --tab-hover: light-dark(#f4f4f4, #1d1d1d);
+  --surface-edge: 0 3px 16px light-dark(rgb(0 0 0 / 0.1), rgb(0 0 0 / 0.35));
+}
+
+/* Density changes spacing, never the palette or the hit area of a control. */
+:root[data-dense='true'] .shell {
+  --title-height: 46px;
+}
+:root[data-dense='true'] .shell aside nav button {
+  min-height: 32px;
+}
+:root[data-dense='true'] .shell aside nav {
+  gap: 1px;
+}
+:root[data-dense='true'] .settings .tabs {
+  margin-bottom: 10px;
+}
+:root[data-dense='true'] main .content {
+  padding-top: 6px;
+}
+:root[data-dense='true'] .settings-scroll.settings-layout {
+  --settings-gap: 9px;
+  --settings-inset: 10px;
+}
+:root[data-dense='true'] .settings section > h2:not(:first-child) {
+  margin-top: 14px;
+}
+
+@media (prefers-reduced-transparency: no-preference) {
+  :root[data-glass='true'] {
+    /* macOS vibrancy and Windows acrylic already provide a tinted, blurred backing. */
+    --surface-main: light-dark(
+      color-mix(in srgb, var(--bg) 56%, transparent),
+      color-mix(in srgb, var(--bg) 78%, transparent)
+    );
+    --surface-popup: color-mix(in srgb, var(--bg) 81%, transparent);
+    --surface-filter: blur(18px);
+    --glass-field: light-dark(rgb(0 0 0 / 0.075), rgb(255 255 255 / 0.12));
+    --glass-hover: light-dark(rgb(0 0 0 / 0.12), rgb(255 255 255 / 0.18));
+    --field-surface: var(--glass-field);
+    --frost: light-dark(rgb(255 255 255 / 0.76), rgb(255 255 255 / 0.13));
+    --frost-hover: light-dark(rgb(255 255 255 / 0.94), rgb(255 255 255 / 0.19));
+    --selected-fill: light-dark(rgb(255 255 255 / 0.91), rgb(255 255 255 / 0.16));
+    --tab-selected: light-dark(var(--control-hover), var(--frost));
+    --tab-hover: light-dark(var(--control-fill), rgb(255 255 255 / 0.07));
+  }
+  .shell.glass aside {
+    --control-hover: var(--tab-selected);
+    --muted: color-mix(in srgb, var(--ink) 84%, var(--side));
+    --active: var(--control-hover);
+    --hover: var(--control-fill);
+  }
+  .shell.windows.glass main {
+    background: light-dark(rgb(255 255 255 / 0.94), color-mix(in srgb, var(--bg) 84%, transparent));
+  }
+  .shell.windows.glass:not(.drawer) aside {
+    background: light-dark(rgb(255 255 255 / 0.83), color-mix(in srgb, var(--bg) 81%, transparent));
+  }
+  :root[data-style='clean'] .shell.windows.glass main {
+    background: light-dark(rgb(255 255 255 / 0.98), rgb(0 0 0 / 0.93));
+  }
+  :root[data-style='clean'] .shell.windows.glass:not(.drawer) aside {
+    background: light-dark(rgb(255 255 255 / 0.9), rgb(0 0 0 / 0.87));
+  }
+  :root[data-glass='true']
+    :is(
+      button.secondary:enabled,
+      .rs-control .rs-trigger:enabled,
+      .rs-control.rs-datetime,
+      .field input:enabled,
+      .field textarea:enabled,
+      .vocabulary-fields :is(input, textarea),
+      .modal :is(input, textarea):not([type='checkbox'], [type='radio'], [type='range']),
+      .key-entry:enabled:not([aria-pressed='true'])
+    ):not(.toolbar-language *) {
+    background: var(--glass-field);
+    box-shadow: none;
+    &:is(:hover, :focus-visible, [aria-expanded='true']) {
+      background: var(--glass-hover);
+    }
+  }
+  .shell.glass .aside-recorder .record {
+    background: color-mix(in srgb, var(--ink) 86%, transparent);
+  }
+  .shell.glass .aside-recorder .record:hover:enabled {
+    background: color-mix(in srgb, var(--ink) 97%, transparent);
+  }
+}
+
+:root[data-glass='false']:not(.mini) {
+  background: var(--bg);
+}
+
+.shell.glass main {
+  background: var(--surface-main);
+}
+/* Use one continuous material under both panes, with a small relative tint on the rail. */
+.shell aside {
+  --window-radius: 16px;
+  --rail-inset: 4px;
+  --island-inset: 6px;
+  --island-radius: calc(var(--window-radius) - var(--rail-inset));
+  --rail-control-radius: 11px;
+  background: var(--surface-main);
+  padding: var(--rail-inset);
+  gap: var(--rail-inset);
+}
+.mac .chrome .frame-buttons {
+  padding-left: calc(16px - var(--rail-inset) - var(--island-inset));
+}
+.aside-nav,
+.aside-recorder {
+  position: relative;
+  padding: var(--island-inset);
+  border-radius: var(--island-radius);
+  background: var(--surface-side);
+  box-shadow: var(--hairline);
+}
+.aside-nav {
+  padding-top: 0;
+}
+.aside-nav :is(nav, .aside-end, .chrome) button {
+  border-radius: var(--rail-control-radius);
+}
+@media (max-width: 780px) {
+  /* The drawer covers text. Keep its backing opaque even with glass enabled. */
+  .shell.drawer aside {
+    background: var(--bg);
+  }
+}
+
+.shell aside nav button[aria-pressed='true'],
+.shell .aside-end button[aria-pressed='true'],
+.settings .tabs button[aria-pressed='true'],
+.rd-workbench .rd-tabs button[aria-pressed='true'] {
+  background: var(--tab-selected);
+  color: var(--ink);
+  font-weight: 600;
+}
+.shell aside nav button[aria-pressed='true'],
+.shell .aside-end button[aria-pressed='true'] {
+  background: var(--control-hover);
+}
+.shell aside nav button:hover:enabled:not([aria-pressed='true']) {
+  background: var(--control-fill);
+}
+.settings .tabs button:hover:enabled:not([aria-pressed='true']),
+.rd-workbench .rd-tabs button:hover:enabled:not([aria-pressed='true']) {
+  background: var(--tab-hover);
+}
+
+.recorder .surface,
+.aside-recorder .surface {
+  background: var(--surface-popup);
+  box-shadow: none;
+}
+.mini[data-glass='true'] .recorder .surface {
+  backdrop-filter: var(--surface-filter);
+}
+
+.segments,
+.aside-recorder .dock .segments,
+.calendar-view .calendar-switch,
+.calendar-editor-scope {
+  background: var(--control-fill);
+}
+.segments .segment-thumb,
+.library-input .segments .segment-thumb,
+.calendar-view .calendar-switch button[aria-pressed='true'],
+.calendar-editor-scope button[aria-pressed='true'] {
+  background: var(--selected-fill);
+  box-shadow: none;
+}
+
+.rs-control .rs-trigger,
+.rs-control .rs-trigger:hover:enabled,
+.rs-control .rs-trigger[aria-expanded='true'],
+.rs-control.rs-datetime {
+  background: var(--field-surface, var(--panel));
+  box-shadow: none;
+}
+.rs-control .rs-trigger:hover:enabled,
+.rs-control .rs-trigger[aria-expanded='true'] {
+  background: var(--control-hover);
+}
+.toolbar-language.rs-control .rs-trigger:not(:hover, [aria-expanded='true']) {
+  background: transparent;
+}
+
+:root .library-results {
+  background: var(--floating-fill);
+  backdrop-filter: var(--floating-filter);
+  box-shadow: var(--floating-edge);
+}
+:root .library-input,
+:root .library-input:focus-within {
+  box-shadow: var(--hairline), var(--surface-edge);
+}
+:root .shell:not(.glass) .library-input:has(:focus-visible) {
+  background-color: color-mix(in srgb, var(--hover) 94%, var(--bg));
+}
+
+.toggle {
+  background: color-mix(in srgb, var(--muted) 69%, var(--bg));
+}
+.toggle:hover:enabled {
+  background: color-mix(in srgb, var(--muted) 82%, var(--bg));
+}
+.toggle[aria-checked='true'],
+.toggle[aria-checked='true']:hover:enabled {
+  background: var(--accent);
+}
+.toggle[aria-checked='true']:hover:enabled {
+  background: color-mix(in srgb, var(--accent) 82%, var(--ink));
+}
+.toggle i,
+.toggle:active:enabled i {
+  background: #fff;
+  box-shadow: none;
+}
+
+:root :is(.rs-control .rs-trigger, .rs-control .rs-date-trigger, button.toggle):focus-visible {
+  background-color: var(--control-hover);
+}
+:root :is(.rs-control .rs-trigger, .rs-control .rs-date-trigger):focus-visible {
+  background: var(--control-hover);
+}
+:root .toggle[aria-checked='true']:focus-visible {
+  background: color-mix(in srgb, var(--accent) 80%, var(--ink));
+}
+
+.appearance-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  max-width: 100%;
+}
+.appearance-swatches label {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 29px;
+  height: 32px;
+  cursor: pointer;
+}
+.appearance-swatches input[type='radio'] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.appearance-swatches label > span {
+  position: relative;
+  pointer-events: none;
+  display: block;
+  width: 20px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--accent-tone);
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.1);
+}
+.appearance-swatches :checked + span {
+  box-shadow:
+    0 0 0 2px white,
+    0 0 0 4px var(--accent-tone);
+}
+.appearance-swatches :focus-visible + span {
+  transform: scale(1.09);
+}
+.appearance-swatches label:active > span {
+  scale: 0.97;
+}
+.appearance-swatches label:hover > span {
+  filter: brightness(1.08);
+}
+
+.audio-sources .toggle[aria-checked='true'] i,
+.audio-sources .primary:focus-visible,
+.library-input .send:enabled:is(:hover, :focus-visible) {
+  color: var(--on-accent);
+}
+.audio-sources .toggle[aria-checked='true'] i {
+  background: #fff;
+}
+
+.shell.windows aside {
+  --island-radius: 17px;
+}
+.shell.windows .chrome .wordmark,
+.windows.setup .wordmark {
+  padding: 0;
+  color: var(--ink);
+  font-size: 15px;
+  gap: 7px;
+  margin-right: auto;
+}
+.shell.windows .chrome .wordmark {
+  padding-inline-start: 10px;
+}
+.windows .wordmark .brand {
+  width: 22px;
+  height: 22px;
+}
+.windows.setup .toolbar {
+  padding-inline: calc((var(--title-height) - 22px) / 2) calc((var(--title-height) - 32px) / 2);
+}
+.windows .frame-buttons {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.windows .frame-buttons .icon {
+  height: 32px;
+  width: 32px;
+}
+.windows .toolbar .section-title {
+  line-height: 22px;
+  margin-block: 0;
+}
+:root:has(.windows) {
+  -webkit-font-smoothing: auto;
+  text-rendering: auto;
+  --hairline: inset 0 0 0 1px light-dark(rgb(0 0 0 / 0.055), rgb(255 255 255 / 0.08));
+}
+@media (max-resolution: 1.5dppx) {
+  :root:has(.windows) {
+    --font-sans: 'Segoe UI Variable Text', 'Segoe UI', 'Medeo Sans', sans-serif;
+  }
+}
+button.primary:enabled {
+  background: var(--accent-ink);
+  color: var(--bg);
+}
+button.primary:hover:enabled {
+  background: color-mix(in srgb, var(--accent-ink) 88%, var(--ink));
+}

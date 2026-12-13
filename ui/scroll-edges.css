@@ -1,0 +1,83 @@
+/* Scroll timelines stay inactive for a container that fits. No scroll listeners or polling. */
+@property --fade-start {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@property --fade-end {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@keyframes reveal-start {
+  from {
+    --fade-start: 0px;
+  }
+  to {
+    --fade-start: 14px;
+  }
+}
+@keyframes reveal-end {
+  from {
+    --fade-end: 14px;
+  }
+  to {
+    --fade-end: 0px;
+  }
+}
+@supports (animation-timeline: scroll(self block)) {
+  :where(
+    .scroll:not(:has(.calendar-view, .settings)),
+    .settings-scroll,
+    aside nav,
+    .calendar-grid-scroll,
+    .calendar-picker,
+    .task-drawer,
+    .library-matches,
+    .audio-sources-apps,
+    .suggestions-list,
+    .release-notes,
+    .rd-preview section div,
+    .rs-popover,
+    .audio-sources,
+    .mini .toast,
+    dialog[open] > .modal,
+    textarea
+  ) {
+    --sticky: 0px;
+    mask-image: linear-gradient(
+      to bottom,
+      black 0 var(--sticky),
+      transparent var(--sticky),
+      black calc(var(--sticky) + var(--fade-start)),
+      black calc(100% - var(--fade-end)),
+      transparent 100%
+    );
+    animation:
+      reveal-start linear both,
+      reveal-end linear both;
+    animation-timeline: scroll(self block);
+    animation-range:
+      0px 14px,
+      calc(100% - 14px) 100%;
+  }
+  .calendar-grid-scroll[data-view='week'] {
+    --sticky: 43px;
+  }
+  .settings .tabs {
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      black var(--fade-start),
+      black calc(100% - var(--fade-end)),
+      transparent
+    );
+    animation:
+      reveal-start linear both,
+      reveal-end linear both;
+    animation-timeline: scroll(self inline);
+    animation-range:
+      0px 14px,
+      calc(100% - 14px) 100%;
+  }
+}
