@@ -24,6 +24,10 @@ export function SectionOrder({
       t('Диктовки', 'Dictations'),
       t('Горячие клавиши работают и без вкладки.', 'Shortcuts work even when hidden.'),
     ],
+    vocabulary: [
+      t('Словарь', 'Dictionary'),
+      t('Написание имён и терминов.', 'Preferred spelling for names and terms.'),
+    ],
     calendar: [
       t('Календарь', 'Calendar'),
       t(
@@ -126,13 +130,15 @@ export function SectionOrder({
   }
   return (
     <>
-      <h2>{t('В боковом меню', 'In the sidebar')}</h2>
-      {visible.length > 1 && (
-        <p className="section-hint">
-          {t('Тяните за точки, чтобы изменить порядок.', 'Drag the handles to reorder sections.')}
-        </p>
-      )}
-      <div className="group">{visible.map(render)}</div>
+      <div className="settings-title">
+        <h2>{t('В боковом меню', 'In the sidebar')}</h2>
+        {visible.length > 1 && (
+          <p className="section-hint">
+            {t('Перетащите, чтобы изменить порядок.', 'Drag the handles to reorder sections.')}
+          </p>
+        )}
+      </div>
+      <div className="group section-choices">{visible.map(render)}</div>
       {!!hidden.length && (
         <>
           <h2>{t('Скрытые разделы', 'Hidden sections')}</h2>

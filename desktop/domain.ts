@@ -32,6 +32,7 @@ export interface Topic {
   title: string
   at: number
   done?: boolean
+  inProgress?: boolean
   scheduledAt?: number
   durationMinutes?: number
   priority?: 'low' | 'normal' | 'raised' | 'high'
@@ -74,6 +75,7 @@ export interface Entry {
   duration: number
   status: 'recording' | 'importing' | 'processing' | 'ready' | 'pending' | 'failed'
   dayKey?: string
+  digestKey?: string
   endedAt?: number
   message?: string
   deleted?: boolean
@@ -99,13 +101,14 @@ export interface CalendarEvent {
   }
   exceptions?: Record<string, Pick<CalendarEvent, 'title' | 'start' | 'end'> | null>
 }
-export const sections = ['all', 'dictation', 'calendar', 'tasks', 'objects'] as const
+export const sections = ['all', 'dictation', 'calendar', 'tasks', 'objects', 'vocabulary'] as const
 export type LibrarySection = (typeof sections)[number]
 export const sectionFlags = {
   dictation: 'showDictations',
   calendar: 'showCalendar',
   tasks: 'showTasks',
   objects: 'showObjects',
+  vocabulary: 'showVocabulary',
 } as const
 export function validSectionOrder(order: unknown): order is LibrarySection[] {
   return (
@@ -124,16 +127,50 @@ export function normalizeAccent(value: unknown): (typeof accents)[number] {
   if (value === 'lime') return 'green'
   return accents.find((accent) => accent === value) ?? 'blue'
 }
+export const periods = ['daily', 'weekly'] as const
+export type Period = (typeof periods)[number]
+export type Schedule = {
+  enabled: boolean
+  since: number
+  time: string
+  weekday: number
+  provider: Provider
+  model: string
+  prompt: string
+}
+const schedule = (): Schedule => ({
+  enabled: false,
+  since: 0,
+  time: '18:00',
+  weekday: 5,
+  provider: 'openai',
+  model: '',
+  prompt: '',
+})
+export type Effort = 'auto' | 'none' | 'low' | 'medium' | 'high'
+export function effortChoices(provider: Provider, model: string): Effort[] {
+  if (provider === 'deepseek' && /^deepseek-v4/i.test(model)) return ['auto', 'none', 'low', 'high']
+  if (provider === 'openrouter') return ['auto', 'none', 'low', 'medium', 'high']
+  if (provider === 'openai' && /^(gpt-[56]|o[134])/i.test(model) && !/-(chat|pro|luna)/i.test(model))
+    return ['auto', 'low', 'medium', 'high']
+  return ['auto']
+}
 export const defaults = {
   sectionOrder: [...sections],
   uiLanguage: 'en' as UiLanguage,
   showObjects: false,
+  showVocabulary: true,
   showTasks: true,
   showCalendar: true,
   showDictations: true,
   calendarView: 'day' as 'day' | 'week',
   events: [] as CalendarEvent[],
   summaryPrompt: defaultPrompt,
+  schedules: { daily: schedule(), weekly: schedule() },
+  effort: { openai: 'auto', openrouter: 'auto', deepseek: 'auto', polza: 'auto' } as Record<
+    Provider,
+    Effort
+  >,
   meeting: 'whisper' as 'whisper' | 'openai',
   autoTranscribe: true,
   dictation: 'parakeet' as 'parakeet' | 'gigaam' | 'gigaam4',
@@ -144,13 +181,12 @@ export const defaults = {
   micId: '',
   pinned: true,
   glass: false,
-  dense: false,
   theme: 'system' as 'system' | 'light' | 'dark',
-  style: 'clean' as 'standard' | 'clean',
   accent: 'blue' as (typeof accents)[number],
   vocabulary: [] as import('./vocabulary').VocabularyEntry[],
   language: 'auto' as 'auto' | 'ru' | 'en',
   hotkey: '',
+  handsFreeHotkey: '',
   meetingKeys: { start: '', pause: '', stop: '' },
   listen: true,
   autoIndex: false,
@@ -225,6 +261,7 @@ export interface Snapshot {
   signal: { mic: boolean; system: boolean }
   mac: boolean
   outsideApplications: boolean
+  canUninstall?: boolean
   models: { id: Model; installed: boolean; bytes: number }[]
   downloads: Partial<Record<Model, number>>
   downloadSpeeds?: Partial<Record<Model, number>>
@@ -236,13 +273,14 @@ export interface Snapshot {
   notice: string
   queue: string[]
   progress: Record<string, number>
+  summarizing?: boolean
   analyzing: string[]
 }
 export type AccessState = Pick<
   Snapshot,
   'mac' | 'outsideApplications' | 'permissions' | 'verified' | 'signal'
 > & {
-  prefs: Pick<Preferences, 'hotkey'> & Partial<Pick<Preferences, 'listen'>>
+  prefs: Pick<Preferences, 'hotkey' | 'handsFreeHotkey'> & Partial<Pick<Preferences, 'listen'>>
 }
 export type BootState =
   | ({ phase: 'setup'; language: UiLanguage; resumeAccess?: boolean } & AccessState)
@@ -270,7 +308,7 @@ export type Command =
       action: 'status' | 'check' | 'download' | 'cancel' | 'open' | 'releases' | 'forget'
     }
   | { op: 'setupAccess'; language: UiLanguage }
-  | { op: 'dictationShortcut'; value: string }
+  | { op: 'dictationShortcut'; value: string; mode?: 'hold' | 'handsFree' }
   | { op: 'vocabularySample'; language: 'ru' | 'en' }
   | { op: 'stopImports' | 'dismissImports' | 'transcribeImports' }
   | { op: 'import'; kind?: 'meeting' | 'note' }
@@ -308,6 +346,7 @@ export type Command =
       autoSync: boolean
       existing: boolean
     }
+  | { op: 'cleanupModels'; uninstall?: boolean }
   | { op: 'uiLanguage'; value: UiLanguage }
   | { op: 'unlock' }
   | { op: 'initialize'; language?: UiLanguage; skip?: boolean }

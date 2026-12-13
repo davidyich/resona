@@ -1,83 +1,111 @@
-.settings .group.sync-block {
-  display: flex;
-  flex-direction: column;
+.sync-settings {
+  display: grid;
+  min-width: 0;
   gap: var(--settings-gap);
-  margin-bottom: 12px;
+  container: sync / inline-size;
 }
-.sync-block .segments {
-  width: min(100%, 360px);
-  align-self: flex-start;
-  background: var(--control-hover);
+.settings .sync-settings > .settings-title {
+  margin: 0;
 }
-.sync-block .segments .segment-thumb {
-  background: light-dark(#fff, rgb(255 255 255 / 0.19));
+.sync-settings .segments {
+  width: min(100%, 314px);
 }
-.settings .sync-input,
-.sync-line,
-.sync-guide-toggle {
+.settings .sync-block {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: center;
+  gap: var(--settings-gap) 22px;
+  min-width: 0;
+  margin: 0;
+}
+.sync-connection .sync-line,
+.sync-encryption .sync-line:only-child {
+  grid-column: 1/-1;
+}
+.settings .sync-input {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 550;
+}
+.sync-field-label,
+.sync-key-control,
+.sync-submit-buttons,
+.sync-line {
   display: flex;
   align-items: center;
   gap: 8px;
   min-width: 0;
-  color: var(--ink);
-  font-size: 13px;
 }
-.settings .sync-input {
-  border-radius: var(--settings-control-radius);
-  background: var(--control-fill);
-  min-height: 38px;
-  padding: 3px 6px 3px 12px;
-  font-weight: 550;
+.sync-field-label {
+  gap: 4px;
 }
-.sync-input:focus-within {
-  box-shadow: inset 0 0 0 1px var(--control-hover);
-}
-.settings .group .sync-input input:not([type='checkbox']) {
-  flex: 1;
-  background: transparent;
-  margin: 0;
-  min-width: 0;
-  height: 32px;
-  min-height: 0;
-  padding: 0 6px 0 0;
-  text-align: right;
-  font-weight: 440;
-  font-size: 13px;
-}
-.sync-input button.icon,
 .sync-help {
   display: grid;
   place-items: center;
-  flex: none;
-  width: 28px;
-  height: 28px;
-  min-height: 28px;
+  width: 20px;
+  height: 20px;
   color: var(--muted);
-  border-radius: 8px;
-}
-.sync-help {
-  margin-inline: -5px;
+  border-radius: 6px;
 }
 .sync-help:hover {
   background: var(--control-hover);
   color: var(--ink);
 }
-.sync-block .sync-line {
-  min-height: 30px;
+.sync-help:focus-visible {
+  outline: 1px solid var(--ink);
+  outline-offset: 2px;
+}
+.settings .sync-block .sync-input input:not([type='checkbox']) {
+  width: 100%;
+  min-width: 0;
+  padding: 0 10px;
+  min-height: var(--settings-control);
+  height: var(--settings-control);
+  background: var(--settings-field-surface);
+  border-radius: var(--settings-control-radius);
+  box-shadow: var(--settings-lift);
+  font-weight: 450;
+  font-size: 13px;
+}
+.settings .sync-block .sync-input input:enabled:not([type='checkbox']):is(:hover, :focus) {
+  background: var(--settings-field-hover);
+  box-shadow: var(--settings-lift-hover);
+}
+.sync-key-control {
+  gap: 4px;
+}
+.sync-key-control .icon {
+  flex: none;
+  color: var(--muted);
 }
 .sync-line {
+  gap: 12px;
   justify-content: space-between;
+  font-weight: 550;
 }
-.sync-line > :last-child {
-  margin-left: auto;
+.sync-line > button {
   flex: none;
+}
+.sync-block .sync-line:has(> .toggle) {
+  padding-inline-end: 5px;
+}
+.sync-caption {
+  display: grid;
+  gap: 3px;
 }
 .sync-block small,
 .sync-submit small {
   font-size: 12px;
   line-height: 1.45;
   color: var(--muted);
+  font-weight: 430;
   overflow-wrap: anywhere;
+}
+.sync-submit small:not(:empty) {
+  display: block;
+  padding: 2px 0 12px;
 }
 .sync-submit small.failed {
   color: var(--red);
@@ -85,38 +113,54 @@
 .sync-submit small.good {
   color: var(--accent-ink);
 }
-.sync-guide-toggle {
-  margin: 14px 0 8px;
-  padding: 8px 12px;
+.sync-submit-buttons {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.sync-submit-buttons button:first-child:nth-last-child(3) {
+  margin-right: auto;
+}
+.sync-submit-buttons button {
+  font-size: 13px;
+}
+.settings .sync-guide-toggle {
+  display: flex;
+  align-items: center;
+  padding: 0 12px;
   justify-content: space-between;
-  width: 100%;
+  gap: 10px;
   text-align: left;
   white-space: normal;
+  font-size: 13px;
+  color: var(--muted);
+  width: 100%;
 }
 .sync-guide-toggle svg {
+  flex: none;
   transition: transform 150ms var(--ease);
 }
 .sync-guide-toggle[aria-expanded='true'] svg {
   transform: scaleY(-1);
+}
+.settings .sync-guide {
+  grid-template-columns: 1fr;
+  justify-items: start;
 }
 .sync-guide p {
   user-select: text;
   font-size: 13px;
   overflow-wrap: anywhere;
 }
-.sync-guide .secondary {
-  align-self: flex-start;
+@container sync (width < 560px) {
+  .settings .sync-block:not(.sync-connection) {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
-@container main (width < 560px) {
-  .sync-submit {
-    flex-direction: column;
-    align-items: stretch;
+@container sync (width < 410px) {
+  .settings .sync-connection {
+    grid-template-columns: minmax(0, 1fr);
   }
-  .sync-submit > :last-child {
-    margin: 0;
-  }
-  .sync-block .segments {
-    width: min(100%, 360px);
-    width: 100%;
+  .sync-submit-buttons > button {
+    flex: 1;
   }
 }

@@ -22,6 +22,13 @@ draw(
     path +
     '" fill="#fff"/>',
 )
+draw(
+  'tray-win',
+  64,
+  '<path d="' +
+    path +
+    '" transform="translate(-4 -4) scale(1.25)" stroke="#171717" stroke-width="1.25" fill="#ffffff"/>',
+)
 draw('tray', 64, '<path d="' + path + '" transform="translate(-4 -4) scale(1.25)" fill="#191923"/>')
 draw(
   'active',

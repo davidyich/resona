@@ -6,12 +6,13 @@ struct Shortcut: Equatable {
     let code: Int
     let mask: Int
     let handsFree: Int
+    let handsFreeMask: Int
 }
 let fnKey = 63
 let escapeKey = 53
 var tap: CFMachPort?
 var shortcut: Shortcut?
-var held = false, locked = false, fnDown = false, serial = 0
+var held = false, fnDown = false, serial = 0
 var heldMask = 0
 var swallowed = Set<Int>()
 struct Capture {
@@ -34,10 +35,10 @@ func focused() -> AXUIElement? {
           let v = value, CFGetTypeID(v) == AXUIElementGetTypeID() else { return nil }
     return (v as! AXUIElement)
 }
-func remember(_ id: Int, _ pid: pid_t) {
+func remember(_ id: Int, _ pid: pid_t, _ event: String = "down") {
     targets = targets.filter { $0.key > id - 16 }
     targets[id] = (pid, focused())
-    send("down \(id)")
+    send("\(event) \(id)")
 }
 
 func modifiers(_ flags: CGEventFlags) -> Int {
@@ -132,23 +133,24 @@ func handle(
     // On keyboards configured to show media controls, Fn also exposes F1–F20.
     let standardFunctionKey = functionKeys.contains(code) && trigger.mask & 16 == 0
     let actualMask = isFn || standardFunctionKey ? mask & ~16 : mask
+    let toggleFunctionKey = functionKeys.contains(code) && trigger.handsFreeMask & 16 == 0
+    let toggleMask = isFn || toggleFunctionKey ? mask & ~16 : mask
+    if code == trigger.handsFree && toggleMask == trigger.handsFreeMask {
+        swallowed.insert(code)
+        serial += 1
+        let id = serial
+        let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? -1
+        DispatchQueue.main.async { remember(id, pid, "toggle") }
+        return nil
+    }
     if code == trigger.code && actualMask == trigger.mask {
         held = true
         heldMask = mask
-        locked = false
         swallowed.insert(code)
         serial += 1
         let id = serial
         let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? -1
         DispatchQueue.main.async { remember(id, pid) }
-        return nil
-    }
-    if code == trigger.handsFree && held {
-        swallowed.insert(code)
-        if !locked {
-            locked = true
-            emit("lock")
-        }
         return nil
     }
     return passed
@@ -192,8 +194,8 @@ func command(_ line: String) {
     let parts = line.split(separator: " ")
     if parts.first == "listen" {
         let next: Shortcut?
-        if parts.count == 4, let code = Int(parts[1]), let mask = Int(parts[2]), let handsFree = Int(parts[3]) {
-            next = Shortcut(code: code, mask: mask, handsFree: handsFree)
+        if parts.count == 5, let code = Int(parts[1]), let mask = Int(parts[2]), let handsFree = Int(parts[3]), let handsFreeMask = Int(parts[4]) {
+            next = Shortcut(code: code, mask: mask, handsFree: handsFree, handsFreeMask: handsFreeMask)
         } else {
             next = nil
         }

@@ -2,12 +2,17 @@ import { execFile } from 'node:child_process'
 import { existsSync, statSync, readFileSync, writeFileSync } from 'node:fs'
 import {
   defaultDictationShortcut,
+  defaultHandsFreeShortcut,
+  initialHandsFreeShortcut,
+  shortcutsCollide,
   dictationStartsHandsFree,
   initialDictationShortcut,
   normalizeDictationShortcut,
 } from './dictation'
 import { topicValid, topicEnabled, topicKey } from './objects'
 import { Updates, releasesUrl } from './updates'
+import { applicationCleanupTarget, modelCleanupTarget } from './uninstall'
+import { shutdown as releaseModels } from '../speech/runtime'
 import { LibraryIndex } from './retrieval'
 import { ask } from './assistant'
 import { reviewObjects } from './suggestions'
@@ -41,7 +46,7 @@ import {
   Tray,
 } from 'electron'
 import { release } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { ImportQueue, audioExtensions, videoExtensions } from './imports'
 import { KeyStoreUnavailable, Vault } from './vault'
 import { captureQuery, permissions, request, Keys, helper, mac, probeKeys } from './system'
@@ -61,6 +66,7 @@ import { audioResponse, Recorder } from './media'
 import { validateVocabulary } from './vocabulary'
 import { DictationDraft, vocabularySample } from './recognize'
 import { Jobs, errorText } from './processing'
+import { Summaries, validateSchedules } from './summaries'
 import { checkProvider, rewrite, daySummary } from './analysis'
 import { checkVoice } from './voice-check'
 import { checkConnection, synchronize } from '../sync'
@@ -105,11 +111,19 @@ if (process.argv.includes('--diagnose-dictation')) {
 let startupError = ''
 let bootPhase: BootState['phase'] = 'opening'
 let unlocking = false
-type SetupChoice = { language: Settings['uiLanguage']; skip: boolean; hotkey?: string }
+type SetupChoice = {
+  language: Settings['uiLanguage']
+  skip: boolean
+  hotkey?: string
+  handsFreeHotkey?: string
+}
 let pendingSetup: SetupChoice | undefined
 let setupHotkey: string | undefined
+let setupHandsFreeHotkey: string | undefined
 const setupKeys = new Keys(() => {})
 let openingLanguage: Settings['uiLanguage'] = 'en'
+let summaries: Summaries | undefined
+let summarizing = false
 let setupAccess = process.argv.includes('--setup-access')
 function installMarker() {
   const exe = statSync(process.execPath)
@@ -124,12 +138,14 @@ function rememberInstall(language: Settings['uiLanguage'], pendingAccess = false
       language,
       pendingAccess,
       ...(pendingAccess && setupHotkey ? { hotkey: setupHotkey } : {}),
+      ...(pendingAccess && setupHandsFreeHotkey ? { handsFreeHotkey: setupHandsFreeHotkey } : {}),
     }),
     { mode: 0o600 },
   )
 }
 let keyProbeReady = false
 let editingMeetingKey = false
+let cleaningModels = false
 let selectedMode: 'library' | 'mini' = 'library'
 function notifyAccess() {
   if (bootPhase !== 'opening') broadcast('boot', bootState())
@@ -175,7 +191,10 @@ function bootState(): BootState {
     mac,
     outsideApplications,
     permissions: { ...access, hook: access.keys && keyProbeReady },
-    prefs: { hotkey: setupHotkey ?? initialShortcut },
+    prefs: {
+      hotkey: setupHotkey ?? initialShortcut,
+      handsFreeHotkey: setupHandsFreeHotkey ?? defaultHandsFreeShortcut(),
+    },
     verified,
     signal,
   }
@@ -208,6 +227,11 @@ function snapshot(compact = false): Snapshot {
     signal,
     mac,
     outsideApplications,
+    canUninstall:
+      mac &&
+      app.isPackaged &&
+      !outsideApplications &&
+      dirname(dirname(dirname(app.getPath('exe')))) === '/Applications/Resona.app',
     models,
     downloads,
     downloadSpeeds,
@@ -220,6 +244,7 @@ function snapshot(compact = false): Snapshot {
     imports: imports.status,
     queue: [...jobs.transcribing],
     progress: jobs.progress,
+    summarizing,
     analyzing: [...jobs.analyzing],
   }
 }
@@ -323,6 +348,7 @@ function showMini(inactive = false) {
     miniReady = false
     collapsedBounds = undefined
     mini = buildWindow(true)
+    setMaterial(mini, vault.prefs.glass)
     const { x, y, width, height } = screen.getDisplayMatching(library.getBounds()).workArea
     mini.setBounds(
       fit({ ...bar, x: x + Math.round((width - bar.width) / 2), y: y + height - bar.height - 18 }),
@@ -380,17 +406,25 @@ function setupComplete() {
 }
 
 function configureKeys() {
-  keys.configure(!editingMeetingKey && vault.prefs.listen && setupComplete(), vault.prefs.hotkey)
+  keys.configure(
+    !cleaningModels && !editingMeetingKey && vault.prefs.listen && setupComplete(),
+    vault.prefs.hotkey,
+    vault.prefs.handsFreeHotkey,
+  )
 }
 function setMaterial(win: BrowserWindow, glass: boolean) {
   if (mac) {
-    win.setVibrancy(glass ? 'sidebar' : null)
+    win.setVibrancy(glass ? 'under-window' : null)
     win.setBackgroundColor('#00000000')
   } else {
     const acrylic = Number(release().split('.')[2]) >= 22621
     if (acrylic) win.setBackgroundMaterial(glass ? 'acrylic' : 'none')
     win.setBackgroundColor(
-      glass && acrylic ? '#00000000' : nativeTheme.shouldUseDarkColors ? '#101010' : '#ffffff',
+      win === mini || (glass && acrylic)
+        ? '#00000000'
+        : nativeTheme.shouldUseDarkColors
+          ? '#101010'
+          : '#ffffff',
     )
   }
 }
@@ -409,6 +443,7 @@ function buildWindow(compact: boolean) {
       ? {
           resizable: false,
           transparent: true,
+          ...(mac ? { visualEffectState: 'active' as const } : {}),
           alwaysOnTop: vault.prefs.pinned,
           skipTaskbar: true,
           hasShadow: false,
@@ -416,7 +451,7 @@ function buildWindow(compact: boolean) {
         }
       : {
           autoHideMenuBar: true,
-          ...(mac ? { vibrancy: 'sidebar' as const, visualEffectState: 'active' as const } : {}),
+          ...(mac ? { vibrancy: 'under-window' as const, visualEffectState: 'active' as const } : {}),
         }),
     webPreferences: {
       preload: join(__dirname, 'preload.cjs'),
@@ -547,7 +582,7 @@ function trayCommand(cmd: Command) {
 function trayStatus() {
   const active = recorder?.state
   const icon = nativeImage
-    .createFromPath(join(__dirname, active ? 'active.png' : 'tray.png'))
+    .createFromPath(join(__dirname, active ? 'active.png' : mac ? 'tray.png' : 'tray-win.png'))
     .resize({ width: mac ? 18 : 24 })
   if (mac && !active) icon.setTemplateImage(true)
   if (!tray) {
@@ -634,6 +669,7 @@ function trayStatus() {
   } else tray.setContextMenu(menu)
 }
 function begin(kind: Kind, pid: number | number[] = 0, mic = true, source = '', target?: number) {
+  if (cleaningModels) throw Error(t('Дождитесь удаления моделей.', 'Wait for model cleanup to finish.'))
   if (recorder) throw Error('Сначала завершите текущую запись')
   if (checkingVoice)
     throw Error(t('Дождитесь окончания проверки звука.', 'Wait for the sound check to finish.'))
@@ -738,16 +774,16 @@ function keyEvent(event: string, id?: number) {
                 'Allow Accessibility in Access to dictate in other apps.',
               ),
       )
-    else if (event === 'down') {
-      if (recorder?.state.kind === 'dictation' && recorder.state.handsFree) recorder.stop()
-      else if (!recorder) begin('dictation', 0, true, 'Микрофон', id)
+    else if (event === 'down' || event === 'toggle') {
+      if (recorder?.state.kind === 'dictation') {
+        if (recorder.state.handsFree) recorder.stop()
+        else if (event === 'toggle') recorder.state.handsFree = true
+      } else if (!recorder) {
+        begin('dictation', 0, true, 'Микрофон', id)
+        if (event === 'toggle' && recorder) (recorder as Recorder).state.handsFree = true
+      }
     } else if (recorder?.state.kind === 'dictation') {
-      if (event === 'lock') recorder.state.handsFree = true
-      else if (
-        event === 'cancel' ||
-        event === 'closed' ||
-        (event === 'up' && !recorder.state.handsFree)
-      )
+      if (event === 'cancel' || event === 'closed' || (event === 'up' && !recorder.state.handsFree))
         recorder.stop()
     }
     update()
@@ -855,6 +891,8 @@ async function sync(auto = false, setup?: Extract<Command, { op: 'connectSync' }
   }
 }
 async function command(cmd: Command) {
+  if (cleaningModels && cmd.op !== 'snapshot')
+    throw Error(t('Дождитесь удаления моделей.', 'Wait for model cleanup to finish.'))
   switch (cmd.op) {
     case 'library':
       showLibrary()
@@ -898,7 +936,10 @@ async function command(cmd: Command) {
       configureKeys()
       break
     case 'dictationShortcut':
-      return command({ op: 'settings', prefs: { hotkey: cmd.value } })
+      return command({
+        op: 'settings',
+        prefs: cmd.mode === 'handsFree' ? { handsFreeHotkey: cmd.value } : { hotkey: cmd.value },
+      })
     case 'check': {
       if (recorder) throw Error('Проверка доступна после остановки записи')
       configureKeys()
@@ -1027,8 +1068,8 @@ async function command(cmd: Command) {
           ? summaryPromptFor(cmd.value)
           : summaryPrompt,
       })
-      rememberInstall(cmd.value)
       setUiLanguage(cmd.value)
+      rememberInstall(cmd.value)
       trayStatus()
       break
     }
@@ -1040,9 +1081,8 @@ async function command(cmd: Command) {
       }
       if (
         !['system', 'dark', 'light'].includes(p.theme) ||
-        !['standard', 'clean'].includes(p.style) ||
         !accents.includes(p.accent) ||
-        typeof p.dense !== 'boolean' ||
+        typeof p.showVocabulary !== 'boolean' ||
         typeof p.glass !== 'boolean' ||
         !validateVocabulary(p.vocabulary) ||
         !validSectionOrder(p.sectionOrder) ||
@@ -1061,11 +1101,14 @@ async function command(cmd: Command) {
         ![0, 2, 5, 10, 15].includes(p.quietMinutes) ||
         typeof p.hotkey !== 'string' ||
         normalizeDictationShortcut(p.hotkey) !== p.hotkey ||
+        typeof p.handsFreeHotkey !== 'string' ||
+        normalizeDictationShortcut(p.handsFreeHotkey) !== p.handsFreeHotkey ||
         !['gigaam', 'gigaam4', 'parakeet'].includes(p.dictation) ||
         typeof p.autoTranscribe !== 'boolean' ||
         !['whisper', 'openai'].includes(p.meeting)
       )
         throw Error('Проверьте выбранные настройки')
+      validateSchedules(p)
       if (!p.summaryPrompt.trim() || p.summaryPrompt.length > 6000)
         throw Error('Заполните промпт выжимки в разделе «ИИ» или верните исходный текст.')
       if (p.language === 'en' && p.dictation === 'gigaam')
@@ -1076,16 +1119,7 @@ async function command(cmd: Command) {
       const reconnect = JSON.stringify(connection(p)) !== JSON.stringify(connection(vault.prefs))
       if (syncing && reconnect)
         throw Error('Дождитесь завершения синхронизации, чтобы изменить подключение.')
-      const chord = p.hotkey
-        .replace(/(Key|Digit)(?=[A-Z0-9]$)/, '')
-        .replace('Meta', 'Command')
-        .split('+')
-        .sort()
-        .join('+')
-      if (
-        p.listen &&
-        Object.values(p.meetingKeys).some((key) => key.split('+').sort().join('+') === chord)
-      )
+      if (shortcutsCollide(p.hotkey, p.handsFreeHotkey, p.listen ? Object.values(p.meetingKeys) : []))
         throw Error(
           t('Эта комбинация уже назначена другому действию.', 'This shortcut is already in use.'),
         )
@@ -1095,12 +1129,20 @@ async function command(cmd: Command) {
         syncText = ''
         lastSync = undefined
       }
+      const resetSummaries =
+        JSON.stringify(p.schedules) !== JSON.stringify(vault.prefs.schedules) ||
+        JSON.stringify(p.effort) !== JSON.stringify(vault.prefs.effort) ||
+        Object.keys(cmd.keys ?? {}).length > 0
       const startSync = p.autoSync && (!vault.prefs.autoSync || !setupComplete())
       if (vault.prefs.micId !== p.micId) verified.mic = signal.mic = false
-      if (p.glass !== vault.prefs.glass) setMaterial(library, p.glass)
+      if (p.glass !== vault.prefs.glass) {
+        setMaterial(library, p.glass)
+        if (mini && !mini.isDestroyed()) setMaterial(mini, p.glass)
+      }
       if (p.pinned !== vault.prefs.pinned) mini?.setAlwaysOnTop(p.pinned)
       try {
         vault.settings(p)
+        if (resetSummaries) summaries?.cancel()
         nativeTheme.themeSource = p.theme
       } catch (error) {
         shortcuts.apply(vault.prefs)
@@ -1179,6 +1221,41 @@ async function command(cmd: Command) {
     case 'cancelInstall':
       transfers.get(cmd.id)?.controller.abort()
       return
+    case 'cleanupModels': {
+      if (checkingVoice || jobs.busy || recorder || imports?.busy || transfers.size || syncing)
+        throw Error(
+          t('Дождитесь окончания записи и обработки.', 'Wait for recording and processing to finish.'),
+        )
+      const target = modelCleanupTarget(app.getPath('userData'), dir)
+      const bundle = cmd.uninstall
+        ? applicationCleanupTarget(app.getPath('exe'), app.getPath('userData'), mac && app.isPackaged)
+        : undefined
+      let removedApplication = false
+      cleaningModels = true
+      configureKeys()
+      shortcuts.capture(true, vault.prefs)
+      try {
+        // Release memory-mapped models before moving their directory on Windows.
+        await releaseModels()
+        modelCleanupTarget(app.getPath('userData'), dir)
+        if (existsSync(target)) await shell.trashItem(target)
+        models = await listModels(dir)
+        if (bundle) {
+          applicationCleanupTarget(app.getPath('exe'), app.getPath('userData'), mac && app.isPackaged)
+          await shell.trashItem(bundle)
+          removedApplication = true
+          app.quit()
+        }
+        return true
+      } finally {
+        if (!removedApplication) {
+          cleaningModels = false
+          configureKeys()
+          shortcuts.capture(editingMeetingKey, vault.prefs)
+          update()
+        }
+      }
+    }
     case 'removeModel': {
       const { id } = cmd
       if (id === 'openai' || !models.some((m) => m.id === id && m.installed)) return false
@@ -1341,6 +1418,10 @@ async function command(cmd: Command) {
   update()
 }
 async function startup() {
+  const systemLanguage =
+    app.commandLine.getSwitchValue('lang') || app.getPreferredSystemLanguages()[0] || app.getLocale()
+  openingLanguage = /^ru(?:[-_]|$)/i.test(systemLanguage) ? 'ru' : 'en'
+  setUiLanguage(openingLanguage)
   dir = join(app.getPath('userData'), 'models')
   const root = join(app.getPath('userData'), 'vault')
   if (Vault.isNew(root) || process.argv.includes('--onboarding')) bootPhase = 'setup'
@@ -1352,7 +1433,8 @@ async function startup() {
     } else if (marker.pendingAccess === true) {
       bootPhase = 'setup'
       setupAccess = true
-      setupHotkey = normalizeDictationShortcut(marker.hotkey)
+      setupHotkey = initialDictationShortcut(marker.hotkey, process.platform, !!marker.handsFreeHotkey)
+      setupHandsFreeHotkey = initialHandsFreeShortcut(marker.handsFreeHotkey, setupHotkey)
     }
     openingLanguage = marker.language === 'ru' ? 'ru' : 'en'
     setUiLanguage(openingLanguage)
@@ -1469,7 +1551,15 @@ async function startup() {
       } else if (cmd.op === 'dictationShortcut' && bootPhase === 'setup') {
         const hotkey = normalizeDictationShortcut(cmd.value)
         if (!hotkey || hotkey !== cmd.value) throw Error('Invalid dictation shortcut')
-        setupHotkey = hotkey
+        const hold = cmd.mode === 'handsFree' ? (setupHotkey ?? initialShortcut) : hotkey
+        const handsFree =
+          cmd.mode === 'handsFree' ? hotkey : (setupHandsFreeHotkey ?? defaultHandsFreeShortcut())
+        if (shortcutsCollide(hold, handsFree))
+          throw Error(
+            t('Эта комбинация уже назначена другому действию.', 'This shortcut is already in use.'),
+          )
+        setupHotkey = hold
+        setupHandsFreeHotkey = handsFree
         rememberInstall(openingLanguage, true)
       } else if (cmd.op === 'captureDictation' && bootPhase === 'setup') {
         if (!library.isFocused()) return null
@@ -1485,7 +1575,12 @@ async function startup() {
       } else if (cmd.op === 'initialize') {
         openingLanguage = cmd.language === 'en' ? 'en' : 'ru'
         if (bootPhase === 'setup')
-          pendingSetup = { language: openingLanguage, skip: cmd.skip === true, hotkey: setupHotkey }
+          pendingSetup = {
+            language: openingLanguage,
+            skip: cmd.skip === true,
+            hotkey: setupHotkey,
+            handsFreeHotkey: setupHandsFreeHotkey,
+          }
         else if (pendingSetup) pendingSetup.language = openingLanguage
         bootPhase = 'opening'
         setupKeys.stop()
@@ -1543,18 +1638,30 @@ async function openLibrary(root: string, setup?: SetupChoice) {
       autoTranscribe: first ? false : old.autoTranscribe,
       uiLanguage: setup.language,
       hotkey: setup.hotkey ?? old.hotkey,
+      handsFreeHotkey: setup.handsFreeHotkey ?? old.handsFreeHotkey,
     })
     if (old.micId) verified.mic = signal.mic = false
     rememberInstall(vault.prefs.uiLanguage)
   }
   const prefs = vault.prefs
-  const hotkey = initialDictationShortcut(prefs.hotkey)
+  const hotkey = initialDictationShortcut(prefs.hotkey, process.platform, !!prefs.handsFreeHotkey)
+  const handsFreeHotkey = initialHandsFreeShortcut(
+    prefs.handsFreeHotkey,
+    hotkey,
+    process.platform,
+    Object.values(prefs.meetingKeys),
+  )
   const summaryPrompt = isDefaultSummaryPrompt(prefs.summaryPrompt)
     ? summaryPromptFor(prefs.uiLanguage)
     : prefs.summaryPrompt
   const accent = normalizeAccent(prefs.accent)
-  if (hotkey !== prefs.hotkey || summaryPrompt !== prefs.summaryPrompt || accent !== prefs.accent)
-    vault.settings({ ...prefs, hotkey, summaryPrompt, accent })
+  if (
+    hotkey !== prefs.hotkey ||
+    handsFreeHotkey !== prefs.handsFreeHotkey ||
+    summaryPrompt !== prefs.summaryPrompt ||
+    accent !== prefs.accent
+  )
+    vault.settings({ ...prefs, hotkey, handsFreeHotkey, summaryPrompt, accent })
   setUiLanguage(vault.prefs.uiLanguage)
   nativeTheme.themeSource = vault.prefs.theme
   models = await listModels(dir)
@@ -1573,6 +1680,7 @@ async function openLibrary(root: string, setup?: SetupChoice) {
     e.preventDefault()
     if (draining) return
     draining = true
+    summaries?.cancel()
     stopCLI?.()
     index.clear()
     shortcuts.unregister()
@@ -1605,4 +1713,20 @@ async function openLibrary(root: string, setup?: SetupChoice) {
   }
   check()
   setInterval(check, 120000).unref()
+  summaries = new Summaries(
+    vault,
+    (busy) => {
+      if (summarizing !== busy) {
+        summarizing = busy
+        update()
+      }
+    },
+    alertUser,
+  )
+  const checkSummaries = () => {
+    if (!draining && setupComplete() && !syncing && !recorder && !jobs.analyzing.size)
+      void summaries?.tick()
+  }
+  checkSummaries()
+  setInterval(checkSummaries, 60000).unref()
 }

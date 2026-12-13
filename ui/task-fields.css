@@ -1,29 +1,80 @@
 .task-fields {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 132px;
-  gap: 8px;
   min-width: 0;
+  grid-template-columns: minmax(0, 1fr) 160px;
+  gap: 8px;
   font-size: 13px;
 }
 .task-fields .task-when,
-.task-fields .task-assignee {
+.task-fields .task-assignee,
+.task-fields .task-tags-editor {
   display: flex;
   align-items: center;
+  gap: 8px;
   min-width: 0;
+  min-height: 36px;
   border-radius: 9px;
-  background: var(--panel);
+  background: var(--object-field);
 }
-.task-fields .task-assignee {
-  padding-left: 10px;
+.task-fields :is(.task-when, .task-assignee, .task-tags-editor):is(:hover, :focus-within) {
+  background: var(--object-hover);
+}
+.task-fields :is(.task-assignee, .task-tags-editor) {
+  padding-inline: 10px;
   color: var(--muted);
 }
 .task-fields .task-assignee input {
-  min-width: 0;
-  width: 100%;
-  color: var(--ink);
-  background: transparent;
+  flex: 1;
   height: 36px;
+}
+.task-fields .task-when {
+  gap: 0;
+}
+:root
+  .modal
+  .rd-form.object-editor
+  .object-editor-fields
+  .task-fields
+  .task-when
+  .rs-control.rs-datetime {
+  background: transparent;
+}
+.task-fields .task-tags-field {
+  grid-column: 1/-1;
+  min-width: 0;
+}
+.task-fields .task-tags-editor {
+  flex-wrap: wrap;
+  padding-block: 5px;
+  gap: 4px;
+}
+.task-tags-editor > svg {
+  margin-right: 4px;
+}
+:root .modal .rd-form.object-editor .object-editor-fields .task-tags-editor > input:not([type]) {
+  flex: 1 1 98px;
+  min-height: 26px;
+  height: 26px;
+}
+.task-status .rs-trigger > span {
+  flex: 1;
+}
+:root .task-status:is(.task-status-active, .task-status-done) .rs-trigger > svg:first-child {
+  color: var(--accent-ink);
+}
+:root :is(.rd-timeline-row, .task-meta) .task-status .rs-trigger {
+  height: 30px;
+  min-height: 30px;
+  font-size: 12px;
+  gap: 5px;
   padding-inline: 8px;
+  background: var(--control-fill);
+}
+:root
+  :is(.rd-timeline-row, .task-meta)
+  .task-status
+  .rs-trigger:is(:hover:enabled, :focus-visible, [aria-expanded='true']) {
+  background: var(--control-hover);
 }
 .task-fields .rs-select,
 .task-fields .rs-datetime {
@@ -54,21 +105,6 @@
     grid-template-columns: 1fr;
   }
 }
-.task-tags-field {
-  grid-column: 1 / -1;
-  min-width: 0;
-}
-.task-tags-editor {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px;
-  min-width: 0;
-  min-height: 36px;
-  border-radius: 9px;
-  padding: 5px 6px;
-  background: var(--panel);
-}
 .task-tags-editor .task-tag {
   background: var(--bg);
   color: var(--ink);
@@ -76,19 +112,6 @@
 }
 .task-tags-editor .task-tag:hover:enabled {
   background: var(--active);
-}
-.modal .rd-form .task-tags-editor input:not([type]),
-.modal .rd-form .task-tags-editor input:not([type]):focus {
-  flex: 1 1 100px;
-  min-width: 0;
-  width: 100%;
-  min-height: 26px;
-  height: 26px;
-  padding: 2px 4px;
-  background: transparent;
-  border: 0;
-  box-shadow: none;
-  outline: none;
 }
 .task-tags-error {
   margin: 4px 0 0;
@@ -128,19 +151,4 @@
   color: var(--ink);
   outline: none;
   box-shadow: none;
-}
-
-.task-fields .task-when button.icon:hover:enabled {
-  background: var(--bg);
-}
-.modal .rd-form .task-assignee input:focus {
-  background: transparent;
-}
-.task-fields {
-  grid-template-columns: minmax(0, 1fr) 160px;
-}
-@media (max-width: 440px) {
-  .task-fields {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }

@@ -304,3 +304,36 @@
   color: var(--ink);
   background: var(--active);
 }
+
+.tasks-page .task-row {
+  position: relative;
+  padding: 10px 12px;
+  gap: 8px;
+}
+.tasks-page .task-row:is(:hover, :focus-within) {
+  background: var(--control-fill);
+}
+:root .tasks-page .task-title {
+  transform: none;
+  transition: none;
+}
+.tasks-page .task-row :is(.task-check, .task-time, .task-delete, .task-meta button) {
+  position: relative;
+}
+.tasks-page .task-check {
+  z-index: 1;
+}
+.tasks-page .task-meta {
+  gap: 6px;
+  padding-top: 3px;
+}
+.tasks-tools .segments {
+  max-width: 100%;
+}
+@container main (max-width:480px) {
+  .tasks-tools .segments > button {
+    padding: 0 4px;
+    white-space: normal;
+    font-size: 12px;
+  }
+}

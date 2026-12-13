@@ -1,6 +1,6 @@
 import {
   defaultDictationShortcut,
-  dictationHandsFreeKey,
+  defaultHandsFreeShortcut,
   formatDictationShortcut,
   shortcutFromKeyboardEvent,
 } from '../desktop/dictation'
@@ -122,38 +122,32 @@ export function Shortcut({
 export function shortcutLabel(key: string, mac: boolean) {
   return formatDictationShortcut(key, mac).replace(/\bSpace\b/g, t('Пробел', 'Space'))
 }
-export const lockLabel = (key: string) =>
-  dictationHandsFreeKey(key) === 'Space' ? t('Пробел', 'Space') : 'Enter'
-
-export const shortcutConflictHint = (key: string, mac: boolean) =>
-  !mac && key === 'Alt+KeyD'
-    ? t(
-        'В браузерах Alt + D обычно открывает адресную строку. При включённой диктовке сочетание использует Resona.',
-        'Browsers normally use Alt + D for the address bar. While dictation is enabled, Resona uses this shortcut.',
-      )
-    : undefined
-
 export function DictationShortcut({
   value,
   mac,
   change,
   disabled,
   native,
+  mode = 'hold',
 }: {
   value: string
   mac: boolean
   change: (shortcut: string) => void
   disabled: boolean
   native: boolean
+  mode?: 'hold' | 'handsFree'
 }) {
   const [active, setActive] = useState(false)
-  const initial = defaultDictationShortcut(mac ? 'darwin' : 'win32')
+  const initial = (mode === 'handsFree' ? defaultHandsFreeShortcut : defaultDictationShortcut)(
+    mac ? 'darwin' : 'win32',
+  )
   useEffect(() => {
     if (!active) return
     let cancelled = false
     const cancel = () => setActive(false)
     window.addEventListener('blur', cancel)
     const timeout = setTimeout(cancel, 20000)
+    if (!native) void call({ op: 'captureKeys', active: true })
     if (native)
       void call<string | null>({ op: 'captureDictation' }).then((key) => {
         if (cancelled) return
@@ -165,6 +159,7 @@ export function DictationShortcut({
       window.removeEventListener('blur', cancel)
       clearTimeout(timeout)
       if (native) void call({ op: 'cancelDictationCapture' })
+      else void call({ op: 'captureKeys', active: false })
     }
   }, [active, native])
   return (
@@ -172,7 +167,11 @@ export function DictationShortcut({
       <button
         className="key-entry"
         disabled={disabled}
-        aria-label={t('Клавиша диктовки', 'Dictation shortcut')}
+        aria-label={
+          mode === 'handsFree'
+            ? t('Без рук', 'Hands-free')
+            : t('Удерживать для диктовки', 'Hold to dictate')
+        }
         aria-pressed={active}
         onClick={() => setActive(!active)}
         onBlur={() => setActive(false)}
@@ -188,9 +187,10 @@ export function DictationShortcut({
             setActive(false)
             return
           }
-          if (e.repeat || ['Control', 'Alt', 'Shift', 'Meta'].includes(e.key)) return
+          if (e.repeat) return
           const key = shortcutFromKeyboardEvent(e.nativeEvent, mac ? 'darwin' : 'win32')
           if (!key) {
+            if (['Control', 'Alt', 'Shift', 'Meta'].includes(e.key)) return
             toast(
               t(
                 'Добавьте клавишу-модификатор к букве или цифре.',
@@ -215,5 +215,53 @@ export function DictationShortcut({
         </IconButton>
       )}
     </div>
+  )
+}
+
+export function DictationBindings({
+  hotkey,
+  handsFreeHotkey,
+  mac,
+  native,
+  disabled = false,
+  change,
+}: {
+  hotkey: string
+  handsFreeHotkey: string
+  mac: boolean
+  native: boolean
+  disabled?: boolean
+  change: (mode: 'hold' | 'handsFree', key: string) => void
+}) {
+  return (
+    <>
+      <h2>{t('Клавиши диктовки', 'Dictation shortcuts')}</h2>
+      <div className="dictation-bindings group">
+        <div className="dictation-binding">
+          <span>{t('Удерживать', 'Hold to dictate')}</span>
+          <DictationShortcut
+            value={hotkey}
+            mac={mac}
+            native={native}
+            disabled={disabled}
+            change={(key) => change('hold', key)}
+          />
+        </div>
+        <div className="dictation-binding">
+          <span>
+            {t('Без рук', 'Hands-free')}
+            <small>{t('Нажать ещё раз — остановить', 'Press again to stop')}</small>
+          </span>
+          <DictationShortcut
+            value={handsFreeHotkey}
+            mac={mac}
+            native={native}
+            disabled={disabled}
+            mode="handsFree"
+            change={(key) => change('handsFree', key)}
+          />
+        </div>
+      </div>
+    </>
   )
 }

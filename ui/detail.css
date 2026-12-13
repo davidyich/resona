@@ -1002,39 +1002,106 @@
 .rd-dock > * {
   pointer-events: auto;
 }
-.rd-dock-actions {
+
+.rd-heading-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  flex: none;
-  gap: 5px;
-  padding: 4px;
-  background: var(--panel);
-  border-radius: 22px;
-}
-.rd-dock-actions:empty {
-  display: none;
-}
-.rd-dock-actions button {
-  min-height: 36px;
-  border-radius: 18px;
-  padding-inline: 11px;
-  font-size: 12px;
   gap: 6px;
+  margin-inline-start: auto;
 }
-.rd-dock-actions button:disabled {
-  opacity: 0.6;
+.rd-heading-actions button,
+.rd-page .rd-kicker .rd-date {
+  height: 34px;
+  min-height: 34px;
+  font-size: 12px;
+  gap: 5px;
 }
-.rd-dock-actions button svg {
+.rd-heading-actions button:not(.icon) {
+  padding-inline: 10px;
+}
+.rd-heading-actions button.icon {
+  width: 34px;
+}
+.rd-heading-actions svg {
   flex: none;
+}
+.rd-title h1 {
+  width: 100%;
+  min-width: 0;
+}
+.rd-page .rd-title textarea.rd-title-edit {
+  field-sizing: content;
+  width: 100%;
+  height: auto;
+  resize: none;
+  box-shadow: none;
+  border: none;
+  outline: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  padding: 0;
+  border-radius: 0;
+}
+.rd-page .rd-title button.rd-title-edit {
+  min-height: 0;
+}
+.rd-page .rd-notes {
+  background: var(--panel);
+  border-radius: 14px;
+  padding: 0 0 8px;
+  overflow: hidden;
+}
+.rd-page .rd-notes textarea {
+  resize: none;
+  background: transparent;
+  field-sizing: content;
+  max-height: 64vh;
+  box-shadow: none;
+  outline: none;
+}
+.rd-page .rd-notes .rd-commands {
+  justify-content: flex-end;
+  margin: 0;
+  padding-inline: 8px;
+}
+.rd-page .rd-workbench {
+  min-height: 36px;
+}
+.rd-workbench .rd-tabs button {
+  font-weight: 550;
+}
+.rd-page .rd-topics li {
+  position: relative;
+  padding: 8px;
+  border-radius: 12px;
+}
+.rd-page .rd-topics .rd-topic-open {
+  padding: 0;
+  background: none;
+  white-space: normal;
+  height: auto;
+  font-size: inherit;
+  justify-items: start;
+  overflow-wrap: anywhere;
+  transform: none;
+}
+.rd-topics .rd-topic-open::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.rd-topics .rd-topic-actions {
+  position: relative;
 }
 @container main (width < 700px) {
   .rd-dock {
     flex-wrap: wrap;
     width: calc(100% - 24px);
   }
-  .rd-dock-actions {
-    margin-inline: auto;
-  }
+
   .rd-dock > .library-bar-inline {
     flex-basis: 100%;
   }

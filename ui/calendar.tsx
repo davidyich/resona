@@ -1,3 +1,4 @@
+import { Spinner } from './spinner'
 import { t, locale, uiLanguage } from '../desktop/i18n'
 import { useTasks, CalendarTasks, taskId, taskEnd, taskDragType, startTaskDrag } from './tasks'
 import type { TopicOccurrence } from '../desktop/objects'
@@ -816,11 +817,7 @@ export function CalendarView({
                   disabled={!summaryActions.length}
                   onClick={summaryActions[0]?.run}
                 >
-                  {pendingDay === dayId && !summary ? (
-                    <RefreshCw size={16} className="spin" />
-                  ) : (
-                    <FileText size={17} />
-                  )}
+                  {pendingDay === dayId && !summary ? <Spinner size={16} /> : <FileText size={17} />}
                 </IconButton>
               )}
             </div>

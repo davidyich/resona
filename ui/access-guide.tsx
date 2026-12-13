@@ -1,10 +1,10 @@
+import { Spinner } from './spinner'
 import { useState, useId } from 'react'
 import {
   Check,
   ArrowUpRight,
   RefreshCw,
   RotateCcw,
-  LoaderCircle,
   Mic,
   Keyboard,
   Volume2,
@@ -148,7 +148,8 @@ export function AccessGuide({
                     'Для проверки диктовки удерживайте в поле ввода ',
                     'To test dictation, focus a text field and hold ',
                   )}
-                  <kbd>{shortcutLabel(s.prefs.hotkey, true)}</kbd>.
+                  <kbd>{shortcutLabel(s.prefs.hotkey, true)}</kbd>. {t('Без рук: ', 'Hands-free: ')}
+                  <kbd>{shortcutLabel(s.prefs.handsFreeHotkey, true)}</kbd>.
                 </p>
               )}
             </>
@@ -249,7 +250,7 @@ export function AccessGuide({
               }}
               disabled={disabled}
             >
-              <RefreshCw size={15} className={checking ? 'spin' : ''} />
+              {checking ? <Spinner size={15} /> : <RefreshCw size={15} />}
               {t('Проверить звук', 'Check audio')}
             </button>
           ) : current.ready || (step === 'keys' && s.prefs.listen === false) ? (
@@ -262,7 +263,7 @@ export function AccessGuide({
             </button>
           ) : (
             <button className="primary" onClick={request} disabled={disabled}>
-              {working ? <LoaderCircle className="spin" size={15} /> : <ArrowUpRight size={15} />}
+              {working ? <Spinner size={15} /> : <ArrowUpRight size={15} />}
               {repair
                 ? t('Сбросить и запросить', 'Reset and request')
                 : step === 'keys' && s.permissions.issue === 'failed'

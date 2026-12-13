@@ -10,7 +10,9 @@ Record meetings without a bot, save voice notes and dictate into other apps. Res
 2. Choose a speech model. Resona downloads it only after confirmation. You can also do this later in **Settings → Voice**.
 3. Choose **Meeting** or **Note** in the sidebar and click **Record**. You can name a meeting as you record. To transcribe a file, drop it onto the window.
 
-On Windows, press **Alt+D** to start dictating and again to stop. Change it during setup or under **Settings → Shortcuts**. On Mac, hold **Fn**, or press **Fn+Space** for hands-free dictation and **Fn** to finish. Click a dictation to copy the text.
+On Windows, hold **Ctrl+Win** to dictate and release to finish, or press **Alt+D** to start hands-free and again to stop. On Mac, hold **Fn**, or press **Fn+Space** for hands-free dictation and **Fn** to finish. Configure the hold and hands-free shortcuts separately during setup or under **Settings → Access**. Click a dictation to copy the text.
+
+**Settings → Voice → Model storage** can remove all downloaded models while keeping recordings and transcripts. Windows uninstallation removes models; updates keep them. On Mac, use **Remove Resona and models** there to move both to the trash. Moving only Resona.app to the trash in Finder leaves the models on disk.
 
 ## What leaves your device
 

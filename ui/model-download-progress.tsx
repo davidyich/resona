@@ -1,4 +1,5 @@
-import { LoaderCircle, X } from 'lucide-react'
+import { Spinner } from './spinner'
+import { X } from 'lucide-react'
 import { locale, t } from '../desktop/i18n'
 import { IconButton, modelSize } from './common'
 import './speech-models.css'
@@ -42,7 +43,7 @@ export function ModelDownloadProgress({
         aria-valuemin={0}
         aria-valuemax={100}
       >
-        <LoaderCircle size={15} className="spin" aria-hidden />
+        <Spinner size={15} aria-hidden />
         <span className="model-download-label">
           {stopping ? t('Отменяем…', 'Canceling…') : compact ? percent : label + ' · ' + percent}
         </span>

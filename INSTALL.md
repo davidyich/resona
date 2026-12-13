@@ -13,6 +13,7 @@ Resona runs on Windows 11 x64 and Apple Silicon Macs with macOS 13 or later. Rec
 - [Speech models](#speech-models)
 - [Optional GitHub sync](#optional-github-sync)
 - [Updates](#updates)
+- [Remove models or uninstall](#remove-models-or-uninstall)
 - [If something does not work](#if-something-does-not-work)
 
 ## Download and build origin
@@ -37,10 +38,10 @@ Resona is not yet signed by a trusted publisher. Windows may show an unknown-pub
 1. Use **Windows 11 x64**. Install [Microsoft Visual C++ Redistributable x64](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170) if it is not already installed. Local speech recognition needs this runtime.
 2. Open the **EXE installer** and follow its instructions. If SmartScreen offers **More info → Run anyway**, confirm only for the package you downloaded from the Resona release page.
 3. For a **portable copy**, use **Extract all** in File Explorer, then open **Resona → Resona.exe**. Keep the resources folder and DLL files beside the application. Do not run it directly from the ZIP archive.
-4. Open **Settings → Privacy & security → Microphone**. Turn on microphone access and **Let desktop apps access your microphone**. This is shared access for desktop applications; Resona does not have a separate permission switch there.
-5. Play some audio, open Resona, and test the microphone and system audio in **Settings → Access**. Windows system audio is captured through **WASAPI**. To test a particular application, start it, select it on the recording bar, and make a short recording.
+4. Open Resona and optionally use **Settings → Access → Check audio**. Play some audio and speak. If both sources work, no Windows settings need changing.
+5. If the microphone is unavailable, use **Microphone access** in Resona or open **Windows Settings → Privacy & security → Microphone**. Enable microphone access and **Let desktop apps access your microphone**. Windows shares this permission across desktop apps; Resona may not have a separate switch or list entry. System audio uses **WASAPI** and needs no screen-recording permission. If the test detects silence, play music or a video; if the system source is unavailable, check the selected Windows output device in **Sound settings**. To test an individual app, select it on the recording bar and make a short recording.
 
-The default dictation shortcut is **Alt + D**. Press and release it to start dictation, then press it again to finish. You can change it on the first-run access screen or later in **Settings → Shortcuts**. Browsers normally use Alt + D for the address bar; choose another shortcut if you want to keep that behavior. In an existing profile, saved shortcuts are preserved.
+By default, hold **Ctrl + Win** to dictate and release either required modifier to finish. For hands-free dictation, press and release **Alt + D**, then press it again to stop. Configure both shortcuts separately on the first-run access screen or later in **Settings → Access**. Shortcuts cannot overlap with each other or meeting actions. Browsers normally use Alt + D for the address bar; choose another hands-free shortcut if needed. Older Windows defaults, Alt + D and F8, migrate to this pair; other saved shortcuts are preserved. A shortcut explicitly selected in the new two-shortcut setup is kept on later starts.
 
 Windows can restrict text insertion into applications running as administrator. If dictation finishes but text does not appear, open **Dictations** and copy the result.
 
@@ -50,17 +51,17 @@ Windows can restrict text insertion into applications running as administrator. 
 2. If macOS blocks the first launch, try opening Resona once, then open **System Settings → Privacy & Security** and use **Open Anyway** for this copy. The package is not yet notarized by Apple.
 3. On the first-run screen or in **Settings → Access**, grant **Microphone** access for your voice, **Accessibility** for dictation and text insertion, and **Screen & System Audio Recording** for other participants' audio. Older macOS versions may call the last setting **Screen Recording**. Resona records audio, not video. Grant **Input Monitoring** if the access guide asks for it.
 4. Return to Resona and check the status. Restart the application if macOS asks you to do so.
-5. In macOS **Keyboard** settings, set **Press fn key to** or the Globe-key action to **Do Nothing**. By default, hold **Fn** while speaking and release it to finish dictation. For hands-free dictation, press **Fn + Space**, release both keys, and press **Fn** again to finish. You can change the shortcut in **Settings → Shortcuts**.
+5. In macOS **Keyboard** settings, set **Press fn key to** or the Globe-key action to **Do Nothing**. By default, hold **Fn** while speaking and release it to finish dictation. For hands-free dictation, press **Fn + Space**, release both keys, and press **Fn** again to finish. Pressing **Fn + Space** again also stops hands-free dictation. Configure hold and hands-free shortcuts separately during setup or in **Settings → Access**.
 
 If a permission is enabled in macOS but Resona cannot use it, open **Settings → Access → Access help** and choose the affected permission. Use **Already enabled but still unavailable → Reset and request**. This resets only Resona's permission for that category. Grant access to the copy in Applications, add it with **+** if that option is available, and restart through the guide if needed.
 
 ## First launch
 
-A new profile starts in **English**, with **Clean** style, a **blue** accent, and **transparency off** on both platforms. The theme follows the system. Change these options in **Settings → Interface**. Interface language and speech language are separate settings. Updates preserve your saved preferences.
+Resona starts in Russian on a Russian-language system and in English elsewhere. The default appearance uses a high-contrast palette, a blue accent and no transparency. Change the theme, accent, transparency or language under **Settings → Appearance**. Speech language is a separate setting.
 
 Choose a language in the upper-right corner and select **Set up**. **Skip setup** opens the library without downloading models. You can complete permissions and model setup later in Settings. GitHub sync is not part of the first-run flow.
 
-On the access screen, you can change the dictation shortcut before continuing. The audio test is optional. Play some audio, select **Test audio**, and speak for a few seconds. The test checks the microphone and system source without saving audio. **Access granted** confirms a system permission, **Silent** means data is arriving without a noticeable signal, and **Audible** confirms a signal. It does not distinguish speech from noise. The dictation status confirms that the keyboard listener is working.
+On the access screen, configure hold and hands-free dictation shortcuts separately before continuing. The audio test is optional. Play some audio, select **Test audio**, and speak for a few seconds. The test checks the microphone and system source without saving audio. **Access granted** confirms a system permission, **Silent** means data is arriving without a noticeable signal, and **Audible** confirms a signal. It does not distinguish speech from noise. The dictation status confirms that the keyboard listener is working.
 
 On a Mac, opening the library may trigger a Keychain prompt. Resona uses system protection for the key that encrypts your local library. macOS checks the password. If you declined access, you can still check permissions and audio. Select **Open library** to request access again. Recording and dictation become available after the library opens.
 
@@ -108,10 +109,18 @@ Select **Download**. Resona checks the package size and SHA-256 against the GitH
 
 You can also download the new package directly from Releases. Your library and local models are stored separately from the application and remain available after replacement.
 
+## Remove models or uninstall
+
+In **Settings → Voice → Model storage**, **Remove all** moves downloaded models to the trash. Recordings, transcripts and settings stay. Finish recording, processing, downloads and sync first. Models can be downloaded again.
+
+For a Windows EXE installation, uninstall Resona through **Windows Settings → Apps → Installed apps**. The uninstaller removes the current user's downloaded models and keeps the library and settings. Updating or replacing the application preserves models. For a portable ZIP copy, use **Remove all** before deleting the extracted app folder.
+
+On Mac, **Settings → Voice → Remove Resona and models** is available for the installed `/Applications/Resona.app`. After confirmation, it moves the app and downloaded models to the trash and closes Resona. The library stays. Moving Resona.app to the trash in Finder while Resona is closed removes only the application; models remain in the user profile. To remove them too, use Resona's action before deleting the app. Empty the trash to reclaim disk space.
+
 ## If something does not work
 
 - For missing microphone or system audio, open **Settings → Access**, check permissions, and repeat the audio test while sound is playing.
-- For dictation, check the selected model and shortcut in **Settings → Voice** and **Settings → Shortcuts**. **Dictations → Dictate here** tests recognition without relying on the global shortcut.
+- For dictation, check the selected model and shortcut in **Settings → Voice** and **Settings → Access**. **Dictations → Dictate here** tests recognition without relying on the global shortcut.
 - If a model download fails, retry it from **Settings → Voice**. The unfinished download is removed; completed models remain installed.
 - For a sync error, open **Settings → Sync → GitHub**, check the repository, token, and archive key, then select **Test connection**.
 

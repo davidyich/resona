@@ -86,12 +86,16 @@
   padding-block: 0;
 }
 .settings-scroll.settings-layout {
+  --settings-control: 34px;
   --settings-inset: 12px;
+  scrollbar-gutter: stable;
+  padding-inline-end: 12px;
+  margin-inline-end: -22px;
   --settings-gap: 12px;
-  --settings-control-radius: 8px;
-  --settings-group-surface: var(--subtle);
-  --settings-field-surface: light-dark(#fff, color-mix(in srgb, var(--ink) 11%, var(--bg)));
-  --settings-field-hover: light-dark(#fff, color-mix(in srgb, var(--ink) 16%, var(--bg)));
+  --settings-control-radius: 9px;
+  --settings-group-surface: light-dark(rgb(0 0 0 / 0.026), rgb(255 255 255 / 0.06));
+  --settings-field-surface: light-dark(#fff, #282828);
+  --settings-field-hover: light-dark(#fff, #333);
   --settings-lift:
     0 1px 3px light-dark(rgb(0 0 0 / 0.095), transparent),
     0 0 2px light-dark(rgb(0 0 0 / 0.08), transparent);
@@ -101,70 +105,33 @@
   --control-hover: var(--hover);
 }
 
-:root :is(.settings-scroll.settings-layout, .settings-scroll.settings-layout > .appearance) > .group {
+:root
+  :is(
+    .settings-scroll.settings-layout,
+    .settings-scroll.settings-layout > .appearance,
+    .settings-scroll.settings-layout > .permissions,
+    .settings-scroll.settings-layout > .sync-settings
+  )
+  > .group {
   --field-surface: var(--settings-field-surface);
   padding: var(--settings-inset);
-  border-radius: calc(var(--settings-control-radius) + var(--settings-inset));
+  border-radius: calc(var(--settings-control-radius) + var(--settings-inset) - 3px);
   background: var(--settings-group-surface);
   box-shadow: var(--hairline);
 }
 
-.settings-scroll.settings-layout .permissions > .group {
-  padding: 0;
-  overflow: visible;
-  background: transparent;
-  border-radius: 0;
-  --field-surface: var(--panel);
-}
-.settings .permissions .group button.secondary:enabled {
-  background: var(--panel);
-}
-.settings .permissions .group button.secondary:enabled:hover {
-  background: var(--hover);
-}
-.settings-scroll.settings-layout .appearance {
-  display: grid;
-  container: appearance / inline-size;
-  gap: var(--settings-gap);
-}
-
-.settings-scroll.settings-layout .appearance > .group {
-  overflow: visible;
-}
-
-.settings-scroll.settings-layout .appearance > .appearance-options {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(0, max-content);
-  gap: var(--settings-gap);
-  align-items: start;
-}
-
-.settings .appearance-options .rs-select {
-  width: 100%;
-  max-width: none;
-}
-
-.settings .appearance-swatches label {
-  height: 34px;
-}
-
 .settings .appearance .row > .rs-select {
-  flex: 0 0 min(140px, 52%);
+  flex: 0 0 min(182px, 52%);
+  max-width: 52%;
 }
-
-@container appearance (width < 460px) {
-  .settings-scroll.settings-layout .appearance > .appearance-options {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .appearance-accent {
-    grid-column: 1 / -1;
-  }
+.settings .appearance-swatches label {
+  height: var(--settings-control);
 }
-
-@container appearance (width < 280px) {
-  .settings-scroll.settings-layout .appearance > .appearance-options {
-    grid-template-columns: minmax(0, 1fr);
-  }
+.settings .appearance h2:first-child {
+  margin-top: 0;
+}
+:root .settings-scroll.settings-layout :is(.group, .appearance) .row {
+  min-height: var(--settings-control);
 }
 :root .settings-scroll.settings-layout :is(.group, .appearance) .row,
 :root .settings-scroll[data-settings-tab='ai'] > .row {
@@ -210,7 +177,11 @@
 }
 
 /* White controls lift off pale groups. Dark controls use a brighter fill only. */
-:is(.settings-scroll.settings-layout, .settings-scroll.settings-layout > .appearance)
+:is(
+    .settings-scroll.settings-layout,
+    .settings-scroll.settings-layout > .appearance,
+    .settings-scroll.settings-layout > .permissions
+  )
   > .group
   :is(
     .rs-trigger:enabled,
@@ -225,7 +196,11 @@
     background-color 140ms ease,
     box-shadow 140ms ease;
 }
-:is(.settings-scroll.settings-layout, .settings-scroll.settings-layout > .appearance)
+:is(
+    .settings-scroll.settings-layout,
+    .settings-scroll.settings-layout > .appearance,
+    .settings-scroll.settings-layout > .permissions
+  )
   > .group
   :is(
     .rs-trigger:enabled,
@@ -311,7 +286,7 @@
   gap: 10px;
 }
 .settings .section-hint {
-  margin: 0 2px 12px;
+  margin: 0;
   color: var(--muted);
   font-size: 13px;
 }
@@ -349,4 +324,232 @@
 .section-choice[data-drop='after']::after {
   top: auto;
   bottom: -6px;
+}
+.settings .digest-settings + .digest-settings {
+  margin-top: var(--settings-gap);
+}
+.settings .digest-settings {
+  display: grid;
+  gap: var(--settings-gap);
+}
+
+.settings .digest-details,
+.settings .digest-time {
+  display: flex;
+  align-items: end;
+  gap: 12px;
+  min-width: 0;
+}
+.settings .digest-time > .field:last-child {
+  width: 86px;
+}
+.settings .digest-time input {
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.settings .digest-details .ai-pair {
+  flex: 1;
+  min-width: 0;
+}
+.settings .digest-settings textarea {
+  width: 100%;
+  min-height: 74px;
+  resize: none;
+}
+.settings .settings-title,
+.settings .sections-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.settings .sections-actions {
+  margin-top: 12px;
+}
+.settings .sections-actions > .hint {
+  margin: 0;
+}
+.settings .sections-actions button {
+  flex: none;
+}
+.settings .settings-title h2 {
+  margin: 0;
+}
+.settings .settings-title .icon {
+  color: var(--muted);
+}
+.settings .group .row {
+  gap: 12px;
+}
+.settings .group .row strong,
+.settings .dictation-binding > span {
+  font-size: 14px;
+  font-weight: 550;
+}
+.settings .row small,
+.settings .section-hint,
+.settings .hint {
+  font-size: 12px;
+  line-height: 1.5;
+  font-weight: 430;
+  color: var(--muted);
+}
+.settings .row small {
+  margin-top: 1px;
+}
+.settings
+  .settings-scroll
+  :is(
+    .group button,
+    .sync-submit-buttons button,
+    .sound-test button,
+    .key-entry,
+    .group .rs-trigger,
+    .group .field input
+  ):not(.toggle, .rs-option, .segments button, .rs-popover *) {
+  height: var(--settings-control);
+  min-height: var(--settings-control);
+  padding-block: 0;
+  font-size: 13px;
+  border-radius: var(--settings-control-radius);
+}
+.settings .settings-scroll .group .icon {
+  width: var(--settings-control);
+}
+.settings .settings-scroll button.toggle {
+  height: var(--settings-control);
+  min-height: var(--settings-control);
+  flex: none;
+}
+.settings .settings-scroll .toggle:disabled {
+  opacity: 0.58;
+}
+.settings .settings-scroll button.secondary:disabled {
+  background: var(--control-fill);
+  color: var(--muted);
+}
+.settings .settings-scroll .group .key-entry {
+  min-width: 118px;
+}
+.settings .settings-scroll .group .rs-trigger {
+  font-size: 13px;
+}
+.settings .settings-scroll .group .rs-trigger,
+.settings .ai-connection .field input {
+  font-size: 13px;
+}
+.settings .ai-connection .model-id-hint + .row {
+  margin-top: 12px;
+}
+.settings .settings-scroll .voice-model-controls {
+  gap: 8px;
+}
+.settings .settings-scroll .voice-model-controls .toggle:last-child {
+  margin-inline-end: 0;
+}
+.settings .digest-time .field:first-child:not(:only-child) {
+  min-width: 134px;
+}
+.settings .group .digest-time .rs-select {
+  width: 100%;
+  max-width: none;
+}
+.settings .settings-title .icon {
+  height: var(--settings-control);
+  width: var(--settings-control);
+}
+.settings .settings-scroll .settings-title {
+  margin-top: 0;
+}
+.settings .settings-scroll .settings-title h2 {
+  margin: 0;
+}
+.settings .settings-scroll .section-hint {
+  margin: 0;
+}
+.settings .settings-scroll .sync-settings .sync-guide-toggle {
+  min-height: var(--settings-control);
+}
+.settings .settings-scroll .sync-settings .sync-input input {
+  box-shadow: var(--settings-lift);
+}
+.settings .settings-scroll .group .toggle {
+  margin-inline-end: 0;
+}
+.settings .appearance .row > .rs-select {
+  flex-basis: 192px;
+}
+.settings .group .row > .rs-select .rs-trigger {
+  text-align: left;
+}
+:root .settings .settings-scroll.settings-layout > .group:has(> .section-choice) {
+  padding-inline-end: 19px;
+}
+.settings .group .row:has(.toggle):not(.section-choice) {
+  padding-right: 5px;
+}
+.settings .group .row:has(.voice-model-controls .icon) {
+  padding-right: 0;
+}
+.settings .settings-scroll .group .toggle {
+  position: relative;
+  isolation: isolate;
+  background: none;
+}
+.settings .settings-scroll .group .toggle:before {
+  content: '';
+  position: absolute;
+  inset: 5px 0;
+  background: color-mix(in srgb, var(--muted) 69%, var(--bg));
+  border-radius: 12px;
+  z-index: -1;
+  transition: background 0.16s;
+}
+.settings .settings-scroll .group .toggle[aria-checked='true']:before {
+  background: var(--accent);
+}
+.settings .settings-scroll .group .toggle:enabled:hover:before {
+  filter: brightness(0.93);
+}
+.settings .settings-scroll .voice-model-controls {
+  padding: 0;
+}
+.settings .settings-scroll .group .voice-model-controls:has(> .toggle:last-child) {
+  margin-inline-end: 0;
+}
+.settings .settings-scroll .ai-connection .model-id-hint code {
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+.settings .digest-details .ai-pair .rs-select {
+  max-width: 100%;
+}
+
+.settings .settings-scroll .voice-model .row > span:first-child {
+  min-width: 0;
+}
+.settings .settings-scroll .row > .rs-select {
+  min-width: 0;
+}
+@container main (width < 680px) {
+  .settings .digest-details {
+    display: grid;
+  }
+  .settings .digest-time {
+    display: grid;
+    grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+  }
+  .settings .digest-time > .field:last-child {
+    width: 100%;
+  }
+  .settings .digest-time input {
+    text-align: left;
+  }
+}
+@container main (width < 540px) {
+  .settings .sections-actions,
+  .settings .settings-title:has(.section-hint) {
+    flex-wrap: wrap;
+  }
 }

@@ -9,10 +9,11 @@ import { isSha, verifyBlob } from './github.ts'
 
 const help = `Чтение локального клона Resona (Node.js 22.18+)
 
-node sync/read.mjs --repo ПУТЬ [--ref ВЕТКА_ИЛИ_КОММИТ] [--id UUID] [--audio ИМЯ.flac]
+node sync/read.mjs --repo ПУТЬ [--ref ВЕТКА_ИЛИ_КОММИТ] [--id UUID] [--audio ИМЯ.flac] [--archived-objects]
 
 Без --id выводится JSON-массив записей, с --id — одна запись.
 С --audio и --id в stdout выводится FLAC.
+С --archived-objects выводятся удалённые объекты; --id фильтрует их по исходной записи.
 Фраза берётся из RESONA_PASSPHRASE или запрашивается в терминале без эха.`
 const run = promisify(execFile)
 
@@ -47,6 +48,7 @@ async function main() {
       ref: { type: 'string', default: 'HEAD' },
       id: { type: 'string' },
       audio: { type: 'string' },
+      'archived-objects': { type: 'boolean' },
     },
   })
   if (values.help) {
@@ -54,6 +56,7 @@ async function main() {
     return
   }
   if (!values.repo) throw new Error('Укажите путь к локальному клону через --repo')
+  if (values.audio && values['archived-objects']) throw new Error('Выберите аудио или архив объектов')
   if (values.audio && !values.id) throw new Error('Для --audio укажите --id записи')
 
   const env = {
@@ -95,6 +98,13 @@ async function main() {
   )
   verifyBlob(manifestSha, bytes)
   const archive = await readArchive(bytes, Envelope.isEncrypted(bytes) ? await secret() : '')
+  if (values['archived-objects']) {
+    const objects = values.id
+      ? archive.archivedObjects.filter((entry) => entry.entryId === values.id)
+      : archive.archivedObjects
+    stdout.write(JSON.stringify(objects, null, 2) + '\n')
+    return
+  }
   if (values.audio) {
     const audio = await archive.readAudio(values.id, values.audio, async (sha) => {
       const bytes = await git(

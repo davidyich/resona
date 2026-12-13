@@ -11,7 +11,7 @@ import {
 } from 'node:fs'
 import { join } from 'node:path'
 import { stat } from 'node:fs/promises'
-import { defaults, type Entry, type Settings } from './domain'
+import { defaults, sections, validSectionOrder, type Entry, type Settings } from './domain'
 import { normalizeProviderPreferences } from './provider-settings'
 import { topicValid } from './objects'
 import type { SyncStore, SyncState } from '../sync'
@@ -135,7 +135,16 @@ export class Vault {
     key: Buffer,
   ) {
     this.#key = key
-    this.prefs = { ...blank(), ...this.json('settings') }
+    const { dense, style, ...saved } = this.json('settings') ?? {}
+    const ordered = Array.isArray(saved.sectionOrder) ? saved.sectionOrder : []
+    const order = [
+      ...new Set([...ordered.filter((id: string) => sections.some((s) => s === id)), ...sections]),
+    ]
+    this.prefs = {
+      ...blank(),
+      ...saved,
+      sectionOrder: validSectionOrder(order) ? order : [...sections],
+    }
     this.prefs = { ...this.prefs, ...normalizeProviderPreferences(this.prefs) }
     for (const file of readdirSync(root)) {
       if (!file.endsWith('.box') || !uuid.test(file.slice(0, -4))) continue
@@ -168,6 +177,12 @@ export class Vault {
       ? JSON.parse(this.read(name).toString())
       : undefined
   }
+  lastDigest(period: 'daily' | 'weekly') {
+    return this.json('digest-' + period)?.key as string | undefined
+  }
+  completeDigest(period: 'daily' | 'weekly', key: string) {
+    this.write('digest-' + period, Buffer.from(JSON.stringify({ key })))
+  }
   settings(next: Settings) {
     this.write('settings', Buffer.from(JSON.stringify(next)))
     this.prefs = next
@@ -192,7 +207,24 @@ export class Vault {
   }
   update(id: string, patch: Partial<Entry>) {
     const old = this.get(id)
-    return this.put({ ...old, ...patch, id, updatedAt: Math.max(Date.now(), old.updatedAt + 1) })
+    const updatedAt = Math.max(Date.now(), old.updatedAt + 1)
+    const removed = Array.isArray(patch.objects)
+      ? old.objects.filter((object) => !patch.objects!.some((next) => next.id === object.id))
+      : []
+    return this.put({
+      ...old,
+      ...patch,
+      id,
+      updatedAt,
+      ...(removed.length
+        ? {
+            syncDeletedObjects: [
+              ...(Array.isArray(old.syncDeletedObjects) ? old.syncDeletedObjects : []),
+              ...removed.map((object) => ({ object, deletedAt: updatedAt })),
+            ],
+          }
+        : {}),
+    })
   }
   // A partial import has never been published. Don't sync a deletion for it.
   discardImport(id: string) {
@@ -205,7 +237,19 @@ export class Vault {
   }
   remove(id: string) {
     const old = this.get(id)
-    this.put({ id, deleted: true, updatedAt: Math.max(Date.now(), old.updatedAt + 1) } as Entry)
+    const updatedAt = Math.max(Date.now(), old.updatedAt + 1)
+    const snapshots = [
+      ...(Array.isArray(old.syncDeletedObjects) ? old.syncDeletedObjects : []),
+      ...(old.objectRecord ? old.objects.map((object) => ({ object, deletedAt: updatedAt })) : []),
+    ]
+    this.put({
+      id,
+      deleted: true,
+      updatedAt,
+      ...(old.objectRecord ? { objectRecord: true } : {}),
+      ...(old.syncConflictOf ? { syncConflictOf: old.syncConflictOf } : {}),
+      ...(snapshots.length ? { syncDeletedObjects: snapshots } : {}),
+    } as Entry)
   }
   audio(id: string, name: string, data?: Buffer) {
     checkId(id)

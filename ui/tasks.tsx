@@ -21,10 +21,12 @@ import {
   type TopicOccurrence,
 } from '../desktop/objects'
 import { t } from '../desktop/i18n'
-import { IconButton, Modal, busy, date, stamp } from './common'
+import { IconButton, busy, date, stamp } from './common'
 import { Segments, Select } from './controls'
 import { TopicEditor } from './detail'
-import { saveTopic, removeTopic } from './topic-actions'
+import { saveTopic } from './topic-actions'
+import { TaskStatus } from './task-fields'
+import { ObjectDelete } from './objects-delete'
 import './tasks.css'
 
 export const taskId = ({ entry, topic }: TopicOccurrence) => entry.id + ':' + topic.id
@@ -41,7 +43,6 @@ type Dialog =
 
 export function useTasks(s: Snapshot, onSaved?: (task: Topic) => void) {
   const [dialog, show] = useState<Dialog>()
-  const [pending, setPending] = useState(false)
   const tasks = useMemo(
     () =>
       !s.prefs.showTasks
@@ -80,6 +81,7 @@ export function useTasks(s: Snapshot, onSaved?: (task: Topic) => void) {
         entry={dialog.item?.entry}
         entries={s.entries}
         close={close}
+        remove={dialog.item ? () => show({ mode: 'remove', item: dialog.item! }) : undefined}
         save={async (topic) => {
           const result = await saveTopic(dialog.item, topic)
           if (result) onSaved?.(topic)
@@ -87,33 +89,7 @@ export function useTasks(s: Snapshot, onSaved?: (task: Topic) => void) {
         }}
       />
     ) : dialog ? (
-      <Modal
-        title={t('Удалить задачу?', 'Delete task?')}
-        close={() => {
-          if (!pending) close()
-        }}
-      >
-        <p className="task-delete-title">{dialog.item.topic.title}</p>
-        <div className="actions">
-          <button className="secondary" disabled={pending} onClick={close}>
-            {t('Отмена', 'Cancel')}
-          </button>
-          <button
-            className="primary"
-            disabled={pending}
-            onClick={async () => {
-              setPending(true)
-              try {
-                if (await removeTopic(dialog.item)) close()
-              } finally {
-                setPending(false)
-              }
-            }}
-          >
-            {t('Удалить', 'Delete')}
-          </button>
-        </div>
-      </Modal>
+      <ObjectDelete item={dialog.item} close={close} />
     ) : null
   return {
     tasks,
@@ -135,7 +111,7 @@ function TaskCheck({ item, model }: { item: TopicOccurrence; model: Model }) {
       aria-checked={!!done}
       aria-label={t('Выполнено', 'Done') + ' · ' + title}
       disabled={model.locked(item)}
-      onClick={() => void model.change(item, { done: !done })}
+      onClick={() => void model.change(item, { done: !done, inProgress: undefined })}
     >
       <span>{done && <Check size={12} strokeWidth={3} />}</span>
     </button>
@@ -151,7 +127,8 @@ export function TasksView({
   open: (id: string, at?: number) => void
   showDay: (day: Date) => void
 }) {
-  const [completed, setCompleted] = useState(false)
+  const [status, setStatus] = useState<'open' | 'active' | 'done'>('open')
+  const completed = status === 'done'
   const [query, search] = useState('')
   const [tagFilter, setTagFilter] = useState('')
   const [projectFilter, setProjectFilter] = useState('')
@@ -164,7 +141,7 @@ export function TasksView({
   )
   const model = useTasks(s, (topic) => {
     search('')
-    setCompleted(!!topic.done)
+    setStatus(topic.done ? 'done' : 'open')
     setTagFilter('')
     setProjectFilter('')
   })
@@ -176,7 +153,7 @@ export function TasksView({
   const groups = new Map<string, TopicOccurrence[]>()
   for (const item of model.tasks) {
     const { topic, entry } = item
-    if (!!topic.done !== completed) continue
+    if (!!topic.done !== completed || (status === 'active' && !topic.inProgress)) continue
     if (projectFilter && !objects.groups.get(topicKey(topic))?.links.has(projectFilter)) continue
     if (
       tagFilter &&
@@ -220,10 +197,11 @@ export function TasksView({
           label={t('Статус задачи', 'Task status')}
           options={[
             { id: 'open', label: t('Открытые', 'Open') },
+            { id: 'active', label: t('В работе', 'In progress') },
             { id: 'done', label: t('Выполненные', 'Done') },
           ]}
-          value={completed ? 'done' : 'open'}
-          onChange={(value) => setCompleted(value === 'done')}
+          value={status}
+          onChange={setStatus}
         />
         {!!projects.length && (
           <Select
@@ -275,13 +253,13 @@ export function TasksView({
         <div className="empty task-empty">
           {completed ? <CircleCheck size={30} /> : <ListTodo size={30} />}
           <h2>
-            {needle || tagFilter || projectFilter
+            {needle || tagFilter || projectFilter || status === 'active'
               ? t('Ничего не найдено', 'No results')
               : completed
                 ? t('Нет выполненных задач', 'No completed tasks')
                 : t('Открытых задач нет', 'No open tasks')}
           </h2>
-          {!needle && !tagFilter && !projectFilter && !completed && (
+          {!needle && !tagFilter && !projectFilter && status === 'open' && (
             <p>
               {t(
                 'Добавляйте задачи вручную или находите поручения в записях с помощью ИИ.',
@@ -292,16 +270,17 @@ export function TasksView({
           <button
             className="primary"
             onClick={
-              needle || tagFilter || projectFilter
+              needle || tagFilter || projectFilter || status === 'active'
                 ? () => {
                     search('')
                     setTagFilter('')
                     setProjectFilter('')
+                    setStatus('open')
                   }
                 : add
             }
           >
-            {needle || tagFilter || projectFilter ? (
+            {needle || tagFilter || projectFilter || status === 'active' ? (
               t('Сбросить фильтры', 'Clear filters')
             ) : (
               <>
@@ -333,6 +312,11 @@ export function TasksView({
                     {topic.title}
                   </button>
                   <div className="task-meta">
+                    <TaskStatus
+                      topic={topic}
+                      disabled={model.locked(item)}
+                      onChange={(patch) => void model.change(item, patch)}
+                    />
                     {priority && priority !== 'normal' && (
                       <span data-priority={priority}>
                         <Flag size={12} />

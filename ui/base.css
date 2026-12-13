@@ -894,61 +894,6 @@ article:is(:hover, :has(:popover-open)) .row-tools {
     0 1px 3px #1515240b,
     0 1px 5px #1a20330b;
 }
-.recorder.thinking .surface::before,
-.shell:has(main.working)::after {
-  content: '';
-  position: absolute;
-  background: linear-gradient(
-    100deg,
-    #67ddc7,
-    #7cbaff 12%,
-    #bd8af0 26%,
-    #ff91b4 37%,
-    #ffd294 45%,
-    #67ddc7 50%,
-    #7cbaff 62%,
-    #bd8af0 76%,
-    #ff91b4 87%,
-    #ffd294 95%,
-    #67ddc7
-  );
-  inset: 0;
-  width: 200%;
-  animation: aurora 5s ease-in-out infinite alternate;
-}
-.recorder.thinking .surface:after {
-  content: '';
-  position: absolute;
-  inset: 2px;
-  background: var(--bg);
-  border-radius: inherit;
-}
-.shell:has(main.working)::after {
-  position: fixed;
-  pointer-events: none;
-  z-index: 20;
-  width: auto;
-  padding: 2px;
-  border-radius: 14px;
-  mask:
-    linear-gradient(black 0 0) content-box,
-    linear-gradient(black 0 0);
-  mask-composite: exclude;
-  animation: processing-light 2s ease-in-out infinite alternate;
-}
-@keyframes processing-light {
-  from {
-    opacity: 0.58;
-  }
-  to {
-    opacity: 1;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .shell:has(main.working)::after {
-    animation: none;
-  }
-}
 .processing {
   position: absolute;
   top: -23px;
@@ -1208,11 +1153,6 @@ article:is(:hover, :has(:popover-open)) .row-tools {
   max-height: 60px;
   overflow: auto;
 }
-@keyframes aurora {
-  to {
-    transform: translateX(-50%);
-  }
-}
 @keyframes enter {
   from {
     transform: translateY(5px);
@@ -1223,13 +1163,24 @@ article:is(:hover, :has(:popover-open)) .row-tools {
     opacity: 1;
   }
 }
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
+@keyframes pulse-bar {
+  0%,
+  60%,
+  100% {
+    transform: scaleY(0.38);
+  }
+  30% {
+    transform: scaleY(1.14);
   }
 }
-.spin {
-  animation: spin 1.2s linear infinite;
+.process-pulse rect {
+  transform-origin: center;
+  animation: pulse-bar 1s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .process-pulse rect {
+    animation: none;
+  }
 }
 .appear {
   animation: reveal 120ms ease-out;
@@ -1492,7 +1443,7 @@ body,
   color: var(--ink);
 }
 .rd-channel[data-source='mic'] svg {
-  color: var(--green);
+  color: var(--muted);
 }
 .rd-channel[data-source='system'] svg {
   color: var(--accent);
@@ -1586,16 +1537,30 @@ textarea {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
 ::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
+  width: 10px;
+  height: 10px;
+  background: transparent;
+}
+::-webkit-scrollbar-button {
+  display: none;
+}
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-track-piece {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
 }
 ::-webkit-scrollbar-thumb {
-  background: var(--active);
-  border-radius: 8px;
+  min-height: 28px;
+  border: 3px solid transparent;
+  background: color-mix(in srgb, var(--ink) 24%, transparent);
+  background-clip: padding-box;
+  border-radius: 12px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--muted);
+  background-color: color-mix(in srgb, var(--ink) 42%, transparent);
 }
 ::-webkit-scrollbar-corner {
   background: transparent;
@@ -1866,32 +1831,9 @@ textarea {
 .sync-state.failed .sync-glyph svg {
   color: var(--red);
 }
-.sync-state::before {
-  content: '';
-  position: absolute;
-  inset: -7px -9px;
-  opacity: 0;
-  z-index: -1;
-  overflow: hidden;
-  border-radius: 9px;
-  background: linear-gradient(100deg, #67c7ad24, #8c92ea33, #ee938c24, #67c7ad24);
-  transition: opacity 260ms ease;
-}
-.sync-state.busy::before {
-  opacity: 1;
-}
-.sync-state.busy .sync-glyph {
-  position: relative;
-}
-.sync-state.busy .sync-glyph::before {
-  content: '';
-  position: absolute;
-  inset: -5px;
-  background: conic-gradient(#2bbe8e66, #e69dc444, #9583f57a, #2bbe8e66);
-  border-radius: 100%;
-  animation: spin 2.8s linear infinite;
-  mask: radial-gradient(closest-side, #000 38%, transparent 100%);
-  z-index: -1;
+.sync-state.busy .sync-glyph,
+.status-bar .job-progress svg {
+  color: var(--accent-ink);
 }
 @keyframes status-in {
   from {
@@ -1934,9 +1876,6 @@ textarea {
   .model-tools .good {
     min-width: auto;
   }
-}
-.settings .group {
-  display: flow-root;
 }
 .settings section {
   overflow-wrap: anywhere;
@@ -2022,7 +1961,6 @@ main:has(.calendar-view) .bar-zone {
   min-height: 0;
   padding: 6px 12px 36px;
   margin-inline: -12px;
-  scrollbar-width: thin;
 }
 .settings .save {
   flex: none;

@@ -29,7 +29,10 @@ dialog:has(.support) .modal {
   cursor: pointer;
   font-weight: 500;
 }
-.support-topics summary:hover {
+.support-topics details {
+  border-radius: 10px;
+}
+.support-topics details:hover {
   background: var(--control-fill);
 }
 .support-topics summary svg {
@@ -37,7 +40,7 @@ dialog:has(.support) .modal {
   transition: transform 140ms var(--ease);
 }
 .support-topics details[open] svg {
-  transform: rotate(180deg);
+  transform: scaleY(-1);
 }
 .support-topics p {
   padding: 2px 9px 10px;

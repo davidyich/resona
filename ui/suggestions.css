@@ -1,176 +1,144 @@
 .suggestions {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  max-width: 640px;
+  gap: 12px;
   min-width: 0;
+  min-height: 0;
+}
+dialog:has(.suggestions) {
+  width: min(660px, calc(100vw - 32px));
+}
+.suggestions > small {
+  color: var(--muted);
+  overflow-wrap: anywhere;
 }
 .suggestions-tools {
   display: flex;
-  justify-content: space-between;
+  gap: 8px;
   align-items: center;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+.suggestions-tools > span {
   color: var(--muted);
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
+.suggestions-tools .rs-select {
+  margin-right: auto;
+  max-width: 100%;
+}
+:root .suggestions-tools :is(.rs-select .rs-trigger, button.secondary) {
+  min-height: 36px;
+  height: 36px;
+  padding-inline: 12px;
+  border-radius: 9px;
+  background: var(--control-fill);
+  font-size: 13px;
+}
+:root
+  .suggestions-tools
+  :is(.rs-select .rs-trigger, button.secondary):is(
+    :hover:enabled,
+    :focus-visible,
+    [aria-expanded='true']
+  ) {
+  background: color-mix(in srgb, var(--ink) 13%, transparent);
+}
 .suggestions-list {
-  max-height: min(52vh, 500px);
-  overflow-y: auto;
-  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   gap: 4px;
+  scrollbar-gutter: stable;
+  overflow: auto;
+  overscroll-behavior: contain;
+  max-height: clamp(90px, calc(100dvh - 300px), 510px);
+  padding: 2px 6px 2px 2px;
+  user-select: none;
 }
-.suggestion-row {
-  flex-shrink: 0;
-  min-height: 60px;
+.suggestions .suggestion-row {
+  flex: none;
+  min-height: 54px;
   padding: 12px;
   align-items: flex-start;
   justify-content: flex-start;
   gap: 12px;
   text-align: left;
   white-space: normal;
+  touch-action: pan-y;
+  background: var(--control-fill);
+  transform: none;
 }
-.suggestion-row[aria-checked='true'] {
-  background: var(--active);
+.suggestions .suggestion-row:hover:enabled {
+  background: color-mix(in srgb, var(--ink) 12%, transparent);
+}
+.suggestions .suggestion-row[aria-checked='true'] {
+  background: color-mix(in srgb, var(--accent-ink) 15%, transparent);
+}
+.suggestions .suggestion-row[aria-checked='true']:hover:enabled {
+  background: color-mix(in srgb, var(--accent-ink) 23%, transparent);
 }
 .suggestion-check {
   display: grid;
   place-items: center;
   width: 20px;
-  height: 22px;
-  color: var(--muted);
-  flex-shrink: 0;
+  height: 20px;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1.5px var(--muted);
+  flex: none;
 }
 .suggestion-row[aria-checked='true'] .suggestion-check {
-  color: var(--ink);
+  background: var(--accent-ink);
+  color: var(--bg);
+  box-shadow: none;
 }
 .suggestion-content {
   display: flex;
   flex-direction: column;
-  gap: 4px;
   min-width: 0;
   overflow-wrap: anywhere;
+  gap: 4px;
 }
 .suggestion-content strong {
-  font-weight: 500;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  font-weight: 550;
 }
 .suggestion-content > span,
 .suggestion-content q,
+.suggestion-content strong span,
 .suggestions-hint {
   color: var(--muted);
   font-size: 13px;
   font-weight: 400;
+  line-height: 1.45;
 }
-.suggestion-content q {
-  display: block;
-  margin-top: 4px;
+.suggestion-content strong span,
+.suggestions-hint {
+  font-size: 12px;
 }
 .suggestions-error {
   color: var(--red);
 }
 .suggestions footer {
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
+  gap: 6px;
   justify-content: flex-end;
-  gap: 8px;
-}
-dialog:has(.suggestions) {
-  width: min(520px, calc(100vw - 32px));
 }
 .suggestions footer button {
-  height: 36px;
+  min-height: 36px;
   font-size: 13px;
+  white-space: normal;
 }
 .suggestions footer button:first-child {
   margin-right: auto;
 }
-.suggestions .suggestion-row {
-  background: var(--panel);
-}
-.suggestions .suggestion-row[aria-checked='true'] {
-  background: var(--active);
-}
-.suggestions .suggestion-row[aria-checked='true']:hover:enabled {
-  background: color-mix(in srgb, var(--active) 95%, var(--ink));
-}
-.suggestions-list {
-  max-height: clamp(90px, calc(100dvh - 299px), 410px);
-}
-.suggestion-content strong {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.suggestion-content strong span {
-  font-size: 12px;
-  color: var(--muted);
-  font-weight: 400;
-}
-.suggestion-check {
-  background: var(--bg);
-  border-radius: 6px;
-  height: 20px;
-}
-.suggestion-row[aria-checked='true'] .suggestion-check {
-  color: var(--bg);
-  background: var(--ink);
-}
-.suggestions small {
-  color: var(--muted);
-  overflow-wrap: anywhere;
-}
-.suggestions {
-  gap: 12px;
-}
-dialog:has(.suggestions) {
-  width: min(660px, calc(100vw - 32px));
-}
-.suggestions-tools {
-  gap: 8px;
-  flex-wrap: wrap;
-  font-size: 12px;
-}
-.suggestions-tools .rs-select {
-  max-width: 100%;
-  margin-right: auto;
-}
-.suggestions-tools .rs-trigger {
-  min-height: 34px;
-  font-size: 12px;
-}
-.suggestions-tools > button {
-  padding: 4px 8px;
-  min-height: 34px;
-}
-.suggestions-list {
-  padding: 2px 12px 2px 2px;
-  scrollbar-gutter: stable;
-  overflow-x: hidden;
-  max-height: clamp(90px, calc(100dvh - 300px), 510px);
-  user-select: none;
-  -webkit-user-select: none;
-}
-.suggestion-row {
-  touch-action: pan-y;
-  max-width: 100%;
-}
-.suggestion-row:focus-visible {
-  outline: 2px solid var(--ink);
-  outline-offset: -2px;
-}
-.suggestion-content {
-  width: 100%;
-}
-.suggestions-hint {
-  margin: 0;
-  font-size: 12px;
-}
-.suggestions footer {
-  gap: 6px;
-}
-.suggestions footer button {
-  white-space: normal;
+:root .suggestions button:focus-visible {
+  box-shadow: inset 0 0 0 1.5px var(--ink);
 }
 @property --suggestions-fade-top {
   syntax: '<length>';
@@ -215,7 +183,4 @@ dialog:has(.suggestions) {
       calc(100% - 24px) 100%;
     animation-timeline: scroll(self y);
   }
-}
-.suggestion-row:focus-visible {
-  box-shadow: inset 0 0 0 2px var(--ink);
 }

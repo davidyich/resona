@@ -255,13 +255,23 @@ aside > .aside-recorder .recorder.dock .processing {
   opacity: 1;
 }
 .recorder input.recording-title:focus {
-  background: var(--panel);
-  box-shadow: 0 0 0 2px var(--accent);
+  background: var(--control-hover);
+  box-shadow: none;
 }
-.recorder.thinking .surface::before,
-.recorder.thinking .surface::after {
-  display: none;
-  animation: none;
+.recorder .current:has(.recording-title) {
+  padding-inline: 0;
+}
+.recorder .current:has(.recording-title) > div {
+  width: 100%;
+}
+.recorder .current:has(.recording-title) .time {
+  padding-left: 5px;
+}
+.recorder .meters .wave[data-channel='system'] {
+  color: var(--accent);
+}
+.recorder .meters .wave[data-channel='mic'] {
+  color: var(--muted);
 }
 aside > .aside-recorder .recorder.dock .stop {
   border-radius: 50%;

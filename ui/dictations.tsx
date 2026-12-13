@@ -1,16 +1,6 @@
+import { Spinner } from './spinner'
 import { useRef, useState } from 'react'
-import {
-  ArrowUpRight,
-  Check,
-  Copy,
-  LoaderCircle,
-  Mic,
-  Pause,
-  Pencil,
-  Play,
-  RotateCcw,
-  Trash2,
-} from 'lucide-react'
+import { ArrowUpRight, Check, Copy, Mic, Pause, Pencil, Play, RotateCcw, Trash2 } from 'lucide-react'
 import { dictationText, type Entry, type Snapshot } from '../desktop/domain'
 import { t, translateMessage } from '../desktop/i18n'
 import { shortcutLabel } from './shortcut'
@@ -122,7 +112,7 @@ function Status({ e, s }: { e: Entry; s: Snapshot }) {
   if (busy(e) || s.queue.includes(e.id))
     return (
       <span className="dictation-status" role="status">
-        <LoaderCircle size={13} className="spin" />
+        <Spinner size={13} />
         {t('Расшифровываем…', 'Transcribing…')}
       </span>
     )

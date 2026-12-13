@@ -29,7 +29,7 @@
   align-items: end;
 }
 
-.settings .vocabulary-editor .field,
+.settings-vocabulary .vocabulary-editor .field,
 .modal .vocabulary-edit label.field {
   flex: 1 1 130px;
   min-width: 0;
@@ -37,7 +37,7 @@
   margin: 0;
 }
 
-.settings .vocabulary-editor .field:has(textarea) {
+.settings-vocabulary .vocabulary-editor .field:has(textarea) {
   flex-grow: 2;
 }
 
@@ -45,7 +45,7 @@
   display: grid;
 }
 
-.settings .vocabulary-editor .field :is(input, textarea),
+.settings-vocabulary .vocabulary-editor .field :is(input, textarea),
 .modal .vocabulary-edit .field :is(input, textarea) {
   width: 100%;
   min-width: 0;
@@ -59,7 +59,7 @@
   line-height: 20px;
 }
 
-.settings .vocabulary-editor .field textarea,
+.settings-vocabulary .vocabulary-editor .field textarea,
 .modal .vocabulary-edit .field textarea {
   height: auto;
   min-height: 34px;
@@ -68,7 +68,7 @@
   max-height: 96px;
 }
 
-.settings .vocabulary-editor .field :is(input, textarea):is(:hover, :focus) {
+.settings-vocabulary .vocabulary-editor .field :is(input, textarea):is(:hover, :focus) {
   background: var(--control-hover);
 }
 
@@ -171,7 +171,7 @@
 }
 
 @media (pointer: coarse) {
-  .settings .vocabulary-editor .field :is(input, textarea),
+  .settings-vocabulary .vocabulary-editor .field :is(input, textarea),
   .modal .vocabulary-edit .field :is(input, textarea) {
     min-height: 44px;
     font-size: 16px;
@@ -189,4 +189,18 @@
   .vocabulary-sample-details summary {
     align-content: center;
   }
+}
+
+.settings-vocabulary .field {
+  display: grid;
+  color: var(--muted);
+  font-size: 13px;
+}
+.settings-vocabulary h2 {
+  font-size: 15px;
+  margin: 0 0 10px;
+}
+.settings-vocabulary .hint {
+  color: var(--muted);
+  font-size: 13px;
 }

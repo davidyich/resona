@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import { Link2, Plus, Search, X } from 'lucide-react'
+import { Folder, Link2, Plus, Search, X, ArrowUpRight } from 'lucide-react'
 import type { Topic, TopicType } from '../desktop/domain'
 import { objectLabels } from '../desktop/domain'
 import { maxTopicLinks, maxTopicTitle, normalizeTopicText, topicTypeKey } from '../desktop/objects'
@@ -9,6 +9,10 @@ import './objects.css'
 
 export function ObjectRelations({
   objects,
+  created,
+  incoming,
+  inspect,
+  tasksEnabled,
   value,
   onChange,
   onCreate,
@@ -16,6 +20,10 @@ export function ObjectRelations({
   disabled,
 }: {
   objects: Topic[]
+  created: Topic[]
+  incoming: Topic[]
+  inspect?: (item: Topic) => void
+  tasksEnabled: boolean
   value: string[]
   onChange: (ids: string[]) => void
   onCreate: (title: string, type: TopicType, customType?: string) => void
@@ -31,13 +39,15 @@ export function ObjectRelations({
   const [active, activate] = useState(0)
   const [type, setType] = useState('all')
   const needle = normalizeTopicText(query)
-  const selected = new Set(value)
+  const selected = new Set([...value, ...incoming.map((object) => object.id)])
   const types = [
     { key: 'all', label: t('Все типы', 'All types') },
-    ...(['project', 'person', 'term', 'task'] as const).map((key) => ({
-      key,
-      label: objectLabels[key],
-    })),
+    ...(['project', 'person', 'term', 'task'] as const)
+      .filter((key) => key !== 'task' || tasksEnabled)
+      .map((key) => ({
+        key,
+        label: objectLabels[key],
+      })),
     ...customTypes.map((name) => ({ key: 'custom:' + normalizeTopicText(name), label: name })),
   ]
   const matches = objects.filter(
@@ -49,7 +59,7 @@ export function ObjectRelations({
           object.title + ' ' + (object.customType ?? objectLabels[object.type]),
         ).includes(needle)),
   )
-  const choices = matches.slice(0, 30)
+  const choices = matches.slice(0, 60)
   const exact = objects.some(
     (object) =>
       normalizeTopicText(object.title) === needle && (type === 'all' || topicTypeKey(object) === type),
@@ -101,6 +111,7 @@ export function ObjectRelations({
     search('')
     activate(0)
     field.current?.focus()
+    expand(false)
   }
   return (
     <section className="object-relations" aria-label={t('Связи', 'Relations')}>
@@ -108,21 +119,46 @@ export function ObjectRelations({
         <Link2 size={14} />
         <span>{t('Проекты и связи', 'Projects and relations')}</span>
       </div>
-      {!!value.length && (
+      {!!selected.size && (
         <ul className="object-relation-chips">
-          {value.map((key) => {
+          {[...selected].map((key) => {
             const object = objects.find((object) => object.id === key)
+            const isProject = object?.type === 'project'
+            const editable = value.includes(key)
+            const title = object?.title ?? t('Недоступный объект', 'Unavailable object')
+            const content = (
+              <>
+                {isProject ? <Folder size={14} /> : <Link2 size={14} />}
+                <span>{title}</span>
+              </>
+            )
             return (
-              <li key={key}>
-                <span>{object?.title ?? t('Недоступный объект', 'Unavailable object')}</span>
-                <button
-                  type="button"
-                  disabled={disabled}
-                  aria-label={t('Убрать связь: ', 'Remove relation: ') + (object?.title ?? key)}
-                  onClick={() => onChange(value.filter((id) => id !== key))}
-                >
-                  <X size={13} />
-                </button>
+              <li
+                key={key}
+                data-hint={object && (editable ? label(object) : t('Входящая связь', 'Incoming link'))}
+              >
+                {object && inspect && !created.includes(object) ? (
+                  <button
+                    type="button"
+                    className="object-relation-link"
+                    onClick={() => inspect(object)}
+                  >
+                    {content}
+                    <ArrowUpRight size={13} />
+                  </button>
+                ) : (
+                  <span className="object-relation-link">{content}</span>
+                )}
+                {editable && (
+                  <button
+                    type="button"
+                    disabled={disabled}
+                    aria-label={t('Убрать связь с ', 'Unlink ') + title}
+                    onClick={() => onChange(value.filter((id) => id !== key))}
+                  >
+                    <X size={13} />
+                  </button>
+                )}
               </li>
             )
           })}
@@ -158,6 +194,7 @@ export function ObjectRelations({
             maxLength={maxTopicTitle}
             placeholder={t('Найти или создать…', 'Find or create…')}
             onFocus={() => expand(true)}
+            onClick={() => expand(true)}
             onChange={(event) => {
               search(event.target.value)
               activate(0)
@@ -185,8 +222,10 @@ export function ObjectRelations({
           <Select
             aria-label={t('Тип связанного объекта', 'Related object type')}
             value={type}
-            disabled={disabled}
+            disabled={disabled || value.length >= maxTopicLinks}
+            onClick={() => expand(false)}
             onChange={(event) => {
+              queueMicrotask(() => field.current?.focus())
               setType(event.target.value)
               activate(0)
               expand(true)
@@ -215,6 +254,8 @@ export function ObjectRelations({
                 id={id + '-' + index}
                 aria-selected={index === activeIndex}
                 key={object.id}
+                tabIndex={-1}
+                onPointerMove={() => activate(index)}
                 onPointerDown={(event) => event.preventDefault()}
                 onClick={() => choose(index)}
               >
@@ -231,6 +272,8 @@ export function ObjectRelations({
                 role="option"
                 id={id + '-' + choices.length}
                 aria-selected={activeIndex === choices.length}
+                tabIndex={-1}
+                onPointerMove={() => activate(choices.length)}
                 onPointerDown={(event) => event.preventDefault()}
                 onClick={() => choose(choices.length)}
               >

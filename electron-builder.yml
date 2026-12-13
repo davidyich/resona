@@ -43,6 +43,8 @@ win:
     - target: nsis
       arch: [x64]
 nsis:
+  include: build/installer.nsh
+  deleteAppDataOnUninstall: false
   oneClick: false
   allowToChangeInstallationDirectory: true
 afterPack: scripts/sign.cjs

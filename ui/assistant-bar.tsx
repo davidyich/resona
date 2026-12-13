@@ -1,5 +1,6 @@
+import { Spinner } from './spinner'
 import { useState, useRef, useEffect, useLayoutEffect } from 'react'
-import { ArrowUp, Search, Sparkles, X, Trash2, LoaderCircle, Plus, Shapes } from 'lucide-react'
+import { ArrowUp, Search, Sparkles, X, Trash2, Plus, Shapes } from 'lucide-react'
 import type { Snapshot, Entry } from '../desktop/domain'
 import type { SearchHit } from '../desktop/retrieval'
 import type { AssistantReply } from '../desktop/assistant'
@@ -258,7 +259,7 @@ export function AssistantBar({
             label={t('Отправить', 'Send')}
             disabled={busy || !draft.trim()}
           >
-            {busy ? <LoaderCircle className="spin" /> : <ArrowUp />}
+            {busy ? <Spinner /> : <ArrowUp />}
           </IconButton>
         ) : query ? (
           <IconButton
@@ -324,7 +325,7 @@ export function AssistantBar({
               ))}
               {busy && (
                 <p>
-                  <LoaderCircle size={16} className="spin" /> {t('Готовлю ответ…', 'Preparing answer…')}
+                  <Spinner size={16} /> {t('Готовлю ответ…', 'Preparing answer…')}
                 </p>
               )}
             </div>

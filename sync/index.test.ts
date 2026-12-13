@@ -7,7 +7,16 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { test } from 'node:test'
 import { Envelope } from './crypto'
-import { checkConnection, synchronize, type SyncItem, type SyncState, type SyncStore } from './index'
+import { Vault } from '../desktop/vault'
+import { entry, type Topic } from '../desktop/domain'
+import {
+  checkConnection,
+  readArchive,
+  synchronize,
+  type SyncItem,
+  type SyncState,
+  type SyncStore,
+} from './index'
 
 const first = 'd483650d-9669-4c62-8f02-d0482bb09e98'
 const name = 'mic-000001.flac'
@@ -274,11 +283,17 @@ test('the offline CLI reads SHA-256 Git objects and verifies encrypted audio', a
     const audioSha = blob(envelope.pack(audio, 'audio'))
     assert.equal(audioSha.length, 64)
     const item = { id: first, updatedAt: 1, notes: 'offline sample' }
+    const archivedObject = {
+      entryId: first,
+      object: { id: 'deleted-task', type: 'task', title: 'Archived task' },
+      deletedAt: 2,
+    }
     const manifestSha = blob(
       envelope.pack(
         Buffer.from(
           JSON.stringify({
             version: 1,
+            objectArchive: [archivedObject],
             items: [[item, [[name, audioHash, audioSha]]]],
           }),
         ),
@@ -302,6 +317,7 @@ test('the offline CLI reads SHA-256 Git objects and verifies encrypted audio', a
       })
     assert.deepEqual(JSON.parse(read([]).toString()), item)
     assert.deepEqual(read(['--audio', name]), audio)
+    assert.deepEqual(JSON.parse(read(['--archived-objects']).toString()), [archivedObject])
   } finally {
     rmSync(cwd, { recursive: true, force: true })
   }
@@ -348,7 +364,7 @@ test('setup restores a large archive, preserves metadata and supports later two-
   assert.deepEqual(a.items, b.items)
 })
 
-test('setup refuses absent archives, wrong phrases, local conflicts and existing new archives without writes', async (t) => {
+test('setup rejects absent archives and wrong phrases, then safely merges local work', async (t) => {
   const remote = github()
   t.mock.method(globalThis, 'fetch', remote.fetch)
   await assert.rejects(synchronize(options, new Device(), noop, 'existing'), /нет архива Resona/)
@@ -364,10 +380,11 @@ test('setup refuses absent archives, wrong phrases, local conflicts and existing
   )
   assert.equal(b.items.size, 0)
   await b.put({ id: first, updatedAt: 2, notes: 'local work' })
-  await assert.rejects(synchronize(options, b, noop, 'existing'), /Локальная библиотека отличается/)
-  assert.equal(b.items.get(first)?.notes, 'local work')
+  await synchronize(options, b, noop, 'existing')
+  assert.deepEqual([...b.items.values()].map((item) => item.notes).sort(), ['archive', 'local work'])
+  const afterMerge = remote.writes()
   await assert.rejects(synchronize(options, new Device(), noop, 'new'), /уже есть архив/)
-  assert.equal(remote.writes(), writes)
+  assert.equal(remote.writes(), afterMerge)
 })
 
 test('restore retries a partial download without overwriting local work or writing upstream', async (t) => {
@@ -421,5 +438,193 @@ test('restore protects orphan audio left on a device before any record was saved
   await assert.rejects(synchronize(options, b, noop, 'existing'), /Локальное аудио отличается/)
   assert.equal((await b.readAudio(first, name)).toString(), 'local audio')
   assert.equal(b.items.size, 0)
+  assert.equal(remote.writes(), writes)
+})
+
+test('existing setup unites disjoint libraries and preserves colliding audio', async (t) => {
+  const remote = github()
+  t.mock.method(globalThis, 'fetch', remote.fetch)
+  const a = new Device()
+  const b = new Device()
+  const second = 'd483650d-9669-4c62-8f02-d0482bb09e99'
+  await a.put({ id: first, updatedAt: 1, notes: 'same metadata' })
+  await a.writeAudio(first, name, Buffer.from('archive chunk'))
+  await synchronize(options, a, noop, 'new')
+  await b.put({ id: first, updatedAt: 1, notes: 'same metadata' })
+  await b.writeAudio(first, name, Buffer.from('local chunk'))
+  await b.put({ id: second, updatedAt: 1, notes: 'local only' })
+  await synchronize(options, b, noop, 'existing')
+  await synchronize(options, a, noop)
+  assert.deepEqual(a.items, b.items)
+  assert.equal(b.items.size, 3)
+  assert.deepEqual([...b.audio.values()].map((files) => files.get(name)?.toString()).sort(), [
+    'archive chunk',
+    'local chunk',
+  ])
+  assert.deepEqual(await synchronize(options, b, noop), { pulled: 0, pushed: 0 })
+})
+
+test('existing setup uploads local recordings to an initialized empty archive', async (t) => {
+  const remote = github()
+  t.mock.method(globalThis, 'fetch', remote.fetch)
+  await synchronize(options, new Device(), noop, 'new')
+  const b = new Device()
+  await b.put({ id: first, updatedAt: 1, notes: 'local only' })
+  assert.deepEqual(await synchronize(options, b, noop, 'existing'), { pulled: 0, pushed: 1 })
+  const c = new Device()
+  await synchronize(options, c, noop, 'existing')
+  assert.deepEqual(c.items, b.items)
+})
+
+test('removed objects stay archived across stale devices, conflicts and new connections', async (t) => {
+  const remote = github()
+  t.mock.method(globalThis, 'fetch', remote.fetch)
+  const a = new Device()
+  const b = new Device()
+  const object = {
+    id: 'task-1',
+    type: 'task',
+    title: 'Private task',
+    done: false,
+    description: 'Private description',
+  }
+  const other = { id: 'task-2', type: 'task', title: 'Keep this task' }
+  const item = { id: first, updatedAt: 1, notes: 'Keep recording', objects: [object, other] }
+  await a.put(item)
+  await synchronize(options, a, noop, 'new')
+  await synchronize(options, b, noop, 'existing')
+  await a.put({
+    ...item,
+    updatedAt: 2,
+    objects: [other],
+    syncDeletedObjects: [{ object, deletedAt: 2 }],
+  })
+  await synchronize(options, a, noop)
+  await b.put({
+    ...item,
+    updatedAt: 3,
+    notes: 'Concurrent recording edit',
+    objects: [{ ...object, title: 'Offline task edit' }, other],
+  })
+  await synchronize(options, b, noop)
+  await synchronize(options, a, noop)
+  assert.deepEqual(a.items, b.items)
+  for (const entry of a.items.values()) {
+    assert(!entry.deleted)
+    assert.deepEqual(entry.objects, [other])
+  }
+  const c = new Device()
+  await c.put(item)
+  await synchronize(options, c, noop, 'existing')
+  assert(
+    [...c.items.values()].every(
+      (entry) => !(entry.objects as (typeof object)[]).some((o) => o.id === object.id),
+    ),
+  )
+  const lastManifest = [...remote.objects.values()]
+    .filter((bytes) => Envelope.isEncrypted(bytes))
+    .at(-1)!
+  const archive = await readArchive(lastManifest, options.passphrase)
+  assert.deepEqual(archive.archivedObjects.map((entry) => entry.object.title).sort(), [
+    'Offline task edit',
+    'Private task',
+  ])
+  for (const bytes of remote.objects.values()) assert(!bytes.includes('Private description'))
+  const writes = remote.writes()
+  assert.deepEqual(await synchronize(options, c, noop), { pulled: 0, pushed: 0 })
+  assert.equal(remote.writes(), writes)
+})
+
+test('removed standalone objects do not return through stale edits', async (t) => {
+  const remote = github()
+  t.mock.method(globalThis, 'fetch', remote.fetch)
+  const a = new Device()
+  const b = new Device()
+  const object = { id: 'object-1', type: 'fact', title: 'Keep archived' }
+  const item = { id: first, updatedAt: 1, objectRecord: true, objects: [object] }
+  await a.put(item)
+  await synchronize(options, a, noop, 'new')
+  await synchronize(options, b, noop, 'existing')
+  await a.put({
+    id: first,
+    updatedAt: 2,
+    deleted: true,
+    objectRecord: true,
+    syncDeletedObjects: [{ object, deletedAt: 2 }],
+  })
+  await synchronize(options, a, noop)
+  await b.put({ ...item, updatedAt: 3, objects: [{ ...object, title: 'Offline edit' }] })
+  await synchronize(options, b, noop)
+  assert([...b.items.values()].every((entry) => entry.deleted))
+  const archive = await readArchive([...remote.objects.values()].at(-1)!, options.passphrase)
+  assert.deepEqual(archive.archivedObjects.map((entry) => entry.object.title).sort(), [
+    'Keep archived',
+    'Offline edit',
+  ])
+})
+
+test('real encrypted vaults merge existing libraries, archive removed tasks and retain all audio over repeated syncs', async (t) => {
+  const remote = github()
+  t.mock.method(globalThis, 'fetch', remote.fetch)
+  const root = mkdtempSync(join(tmpdir(), 'resona-sync-vaults-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const keychain = {
+    isAsyncEncryptionAvailable: async () => true,
+    encryptStringAsync: async (value: string) => Buffer.from(value),
+    decryptStringAsync: async (value: Buffer) => ({ result: value.toString(), shouldReEncrypt: false }),
+  }
+  const a = await Vault.open(join(root, 'a'), keychain)
+  let b = await Vault.open(join(root, 'b'), keychain)
+  const task: Topic = { id: 'task-shared', type: 'task', title: 'Follow up', at: 0 }
+  const original = a.put({
+    ...entry('meeting', 'First device', 'fixture'),
+    status: 'ready',
+    objects: [task],
+  })
+  const local = b.put({
+    ...entry('meeting', 'Second device', 'fixture'),
+    status: 'ready',
+    objects: [{ ...task, id: 'task-other-occurrence' }],
+  })
+  const firstAudio = Buffer.from('synthetic audio first device')
+  const secondAudio = Buffer.from('synthetic audio second device')
+  a.audio(original.id, name, firstAudio)
+  b.audio(local.id, name, secondAudio)
+  await synchronize(options, a.store(), noop, 'new')
+  await synchronize(options, b.store(), noop, 'existing')
+  await synchronize(options, a.store(), noop)
+  assert.equal(a.all().length, 2)
+  assert.equal(b.all().length, 2)
+  a.update(original.id, { objects: [] })
+  b.update(original.id, {
+    notes: 'Offline recording edit',
+    objects: [{ ...task, title: 'Offline task edit' }],
+  })
+  await synchronize(options, a.store(), noop)
+  await synchronize(options, b.store(), noop)
+  await synchronize(options, a.store(), noop)
+  b = await Vault.open(join(root, 'b'), keychain)
+  for (let round = 0; round < 3; round++) {
+    await synchronize(options, b.store(), noop)
+    await synchronize(options, a.store(), noop)
+  }
+  const byId = (left: SyncItem, right: SyncItem) => left.id.localeCompare(right.id)
+  assert.deepEqual((await a.store().list()).sort(byId), (await b.store().list()).sort(byId))
+  assert(a.all().every((item) => !item.objects.some((object) => object.id === task.id)))
+  assert.equal(a.get(local.id).objects[0].id, 'task-other-occurrence')
+  for (const vault of [a, b]) {
+    assert.deepEqual(vault.audio(original.id, name), firstAudio)
+    assert.deepEqual(vault.audio(local.id, name), secondAudio)
+    for (const copy of vault.all().filter((item) => item.syncConflictOf === original.id))
+      assert.deepEqual(vault.audio(copy.id, name), firstAudio)
+  }
+  const archive = await readArchive([...remote.objects.values()].at(-1)!, options.passphrase)
+  assert.deepEqual(archive.archivedObjects.map((snapshot) => snapshot.object.title).sort(), [
+    'Follow up',
+    'Offline task edit',
+  ])
+  const writes = remote.writes()
+  await synchronize(options, a.store(), noop)
+  await synchronize(options, b.store(), noop)
   assert.equal(remote.writes(), writes)
 })

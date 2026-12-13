@@ -23,9 +23,10 @@ Target current() {
 
 std::map<int,Target> targets;
 int serial = 0;
-int trigger = -1, triggerMask = 0, handsFree = -1;
-bool held = false, locked = false;
+int trigger = -1, triggerMask = 0, handsFree = -1, handsFreeMask = 0;
+bool held = false;
 std::set<int> swallowed;
+std::set<DWORD> pressedKeys;
 std::set<int> captureKeys, functionKeys, typingKeys;
 int captureSession = 0;
 DWORD capturePid = 0;
@@ -33,7 +34,7 @@ DWORD capturePid = 0;
 int modifiers(DWORD changed, bool down) {
     // The low-level hook runs before Windows updates the state of this key.
     const auto pressed = [changed, down](int key) {
-        return changed == static_cast<DWORD>(key) ? down : (GetAsyncKeyState(key) & 0x8000) != 0;
+        return changed == static_cast<DWORD>(key) ? down : pressedKeys.count(key) != 0;
     };
     int mask = 0;
     if (pressed(VK_LMENU) || pressed(VK_RMENU)) mask |= 1;
@@ -56,6 +57,10 @@ LRESULT CALLBACK hook(int n, WPARAM w, LPARAM l) {
 
     const bool down = w == WM_KEYDOWN || w == WM_SYSKEYDOWN;
     const int code = key->scanCode | ((key->flags & LLKHF_EXTENDED) ? 0x100 : 0);
+    const bool repeated = down && pressedKeys.count(key->vkCode);
+    if (down) pressedKeys.insert(key->vkCode);
+    else pressedKeys.erase(key->vkCode);
+    const int mask = modifiers(key->vkCode, down);
     if (held && !down && (code == trigger || (modifiers(key->vkCode, down) & triggerMask) != triggerMask)) {
         held = false;
         std::cout << "up" << std::endl;
@@ -69,10 +74,14 @@ LRESULT CALLBACK hook(int n, WPARAM w, LPARAM l) {
         GetWindowThreadProcessId(GetForegroundWindow(), &foreground);
         if (foreground != capturePid) {
             finishCapture("cancel");
-        } else if (down && !(GetAsyncKeyState(key->vkCode) & 0x8000)) {
-            const int mask = modifiers(key->vkCode, down);
+        } else if (down && !repeated) {
             if (key->vkCode == VK_ESCAPE && mask == 0) {
                 finishCapture("cancel");
+            } else if (mask == 6 && (key->vkCode == VK_LWIN || key->vkCode == VK_RWIN ||
+                       key->vkCode == VK_LCONTROL || key->vkCode == VK_RCONTROL)) {
+                if (pressedKeys.count(VK_LWIN)) swallowed.insert(0x15b);
+                if (pressedKeys.count(VK_RWIN)) swallowed.insert(0x15c);
+                finishCapture("-1 6");
             } else if (captureKeys.count(code) && (mask || functionKeys.count(code))
                        && (mask != 8 || !typingKeys.count(code))) {
                 finishCapture(std::to_string(code) + " " + std::to_string(mask));
@@ -85,22 +94,30 @@ LRESULT CALLBACK hook(int n, WPARAM w, LPARAM l) {
         return pass();
     }
 
-    if (!down || (code != trigger && (!held || code != handsFree)) || (GetAsyncKeyState(key->vkCode) & 0x8000)) return pass();
-    if (code == trigger && modifiers(key->vkCode, down) == triggerMask) {
-        held = true;
-        locked = false;
+    if (!down || repeated) return pass();
+    const bool modifierKey = key->vkCode == VK_LWIN || key->vkCode == VK_RWIN ||
+        key->vkCode == VK_LCONTROL || key->vkCode == VK_RCONTROL;
+    const auto matches = [=](int configuredCode, int configuredMask) {
+        return mask == configuredMask && (configuredCode == code || (configuredCode == -1 && modifierKey));
+    };
+    if (matches(handsFree, handsFreeMask)) {
         swallowed.insert(code);
         targets[++serial] = current();
         targets.erase(serial - 16);
-        std::cout << "down " << serial << std::endl;
+        std::cout << "toggle " << serial << std::endl;
         return 1;
     }
-    if (code == handsFree && held) {
+    if (matches(trigger, triggerMask)) {
+        held = true;
         swallowed.insert(code);
-        if (!locked) {
-            locked = true;
-            std::cout << "lock" << std::endl;
+        // A Windows key pressed first must not open Start when the chord ends.
+        if (trigger == -1) {
+            if (pressedKeys.count(VK_LWIN)) swallowed.insert(0x15b);
+            if (pressedKeys.count(VK_RWIN)) swallowed.insert(0x15c);
         }
+        targets[++serial] = current();
+        targets.erase(serial - 16);
+        std::cout << "down " << serial << std::endl;
         return 1;
     }
     return pass();
@@ -146,14 +163,15 @@ void command(const std::string& line) {
     std::string verb;
     input >> verb;
     if (verb == "listen") {
-        int nextTrigger = -1, nextMask = 0, nextHandsFree = -1;
-        input >> nextTrigger >> nextMask >> nextHandsFree;
-        if (trigger != nextTrigger || triggerMask != nextMask || handsFree != nextHandsFree) {
+        int nextTrigger = -2, nextMask = 0, nextHandsFree = -2, nextHandsFreeMask = 0;
+        input >> nextTrigger >> nextMask >> nextHandsFree >> nextHandsFreeMask;
+        if (trigger != nextTrigger || triggerMask != nextMask || handsFree != nextHandsFree || handsFreeMask != nextHandsFreeMask) {
             if (held) std::cout << "cancel" << std::endl;
             held = false;
             trigger = nextTrigger;
             triggerMask = nextMask;
             handsFree = nextHandsFree;
+            handsFreeMask = nextHandsFreeMask;
         }
     } else if (verb == "capture") {
         if (held) std::cout << "cancel" << std::endl;
@@ -175,6 +193,8 @@ int main(int argc, char** argv) {
     }
     MSG msg{};
     PeekMessage(&msg,nullptr,0,0,PM_NOREMOVE);
+    for (const int code : {VK_LMENU, VK_RMENU, VK_LCONTROL, VK_RCONTROL, VK_LWIN, VK_RWIN, VK_LSHIFT, VK_RSHIFT})
+        if (GetAsyncKeyState(code) & 0x8000) pressedKeys.insert(code);
     HHOOK listener = SetWindowsHookExW(WH_KEYBOARD_LL,hook,GetModuleHandleW(nullptr),0);
     if (!listener) { std::cout << "denied failed" << std::endl; return 2; }
     std::cout << "ready" << std::endl;

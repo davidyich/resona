@@ -16,7 +16,11 @@ const executablePath = resolve(
 )
 const profile = mkdtempSync(join(tmpdir(), 'resona-smoke-'))
 const launch = () =>
-  electron.launch({ executablePath, args: ['--user-data-dir=' + profile], timeout: 45000 })
+  electron.launch({
+    executablePath,
+    args: ['--lang=en-US', '--user-data-dir=' + profile],
+    timeout: 45000,
+  })
 let app
 try {
   const path = join(profile, 'sample.m4a')
@@ -55,9 +59,14 @@ try {
   const master = join(profile, 'vault', 'master.key')
   if (windows) {
     const boot = () => page.evaluate(() => window.resona.invoke({ op: 'boot' }))
-    assert.equal((await boot()).prefs.hotkey, 'Alt+KeyD')
+    assert.equal((await boot()).prefs.hotkey, 'Control+Meta')
+    assert.equal((await boot()).prefs.handsFreeHotkey, 'Alt+KeyD')
     await page.evaluate(() => window.resona.invoke({ op: 'dictationShortcut', value: 'Alt+KeyJ' }))
     assert.equal((await boot()).prefs.hotkey, 'Alt+KeyJ')
+    await page.evaluate(() =>
+      window.resona.invoke({ op: 'dictationShortcut', mode: 'handsFree', value: 'Control+KeyJ' }),
+    )
+    assert.equal((await boot()).prefs.handsFreeHotkey, 'Control+KeyJ')
   }
   if (windows && hosted) {
     await page.getByText('Проверить звук', { exact: true }).click()
@@ -94,9 +103,11 @@ try {
   const before = await page.evaluate(() => window.resona.invoke({ op: 'snapshot' }))
   assert.ok(!before.models.some((m) => m.id !== 'openai' && m.installed))
   assert.deepEqual(before.downloads, {})
-  if (windows) assert.equal(before.prefs.hotkey, 'Alt+KeyJ')
+  if (windows) {
+    assert.equal(before.prefs.hotkey, 'Alt+KeyJ')
+    assert.equal(before.prefs.handsFreeHotkey, 'Control+KeyJ')
+  }
   assert.equal(before.prefs.glass, false)
-  assert.equal(before.prefs.style, 'clean')
   assert.equal(before.prefs.accent, 'blue')
   assert.equal(before.prefs.autoSync, false)
   assert.equal(before.prefs.repo, '')
@@ -177,7 +188,22 @@ try {
   await page.locator('.rd-player').waitFor()
   await page.getByRole('button', { name: 'Записать заметку' }).waitFor()
   await page.locator('aside').getByRole('button', { name: 'Настройки', exact: true }).click()
-  await page.locator('.tabs').getByText('Интерфейс', { exact: true }).click()
+  const settingsTab = (name) => page.locator('.tabs').getByText(name, { exact: true })
+  await page.locator('.dictation-bindings').waitFor()
+  assert.equal(await page.locator('.dictation-bindings .key-entry').count(), 2)
+  await settingsTab('Синхронизация').click()
+  const syncFields = page.locator('.sync-settings')
+  await syncFields.waitFor()
+  const layout = await syncFields.evaluate((el) => {
+    const nodes = el.querySelectorAll('input,button.icon,button.toggle,.sync-submit-buttons button')
+    return {
+      heights: [...nodes].map((e) => e.getBoundingClientRect().height),
+      overflow: el.scrollWidth - el.clientWidth,
+    }
+  })
+  assert.ok(layout.heights.length >= 7 && layout.heights.every((h) => h === 34), JSON.stringify(layout))
+  assert.ok(layout.overflow <= 1)
+  await settingsTab('Оформление').click()
   await page.getByRole('combobox', { name: 'Язык интерфейса' }).click()
   await page.getByRole('option', { name: 'English' }).click()
   await page.locator('aside').getByRole('button', { name: 'Settings', exact: true }).waitFor()

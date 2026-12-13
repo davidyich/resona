@@ -18,6 +18,12 @@ export interface SyncItem {
   [key: string]: unknown
 }
 
+export interface ArchivedObject {
+  entryId: string
+  object: Record<string, unknown> & { id: string }
+  deletedAt: number
+}
+
 export interface SyncState {
   revisions: Record<string, string>
 }
@@ -73,8 +79,12 @@ function version(item: SyncItem, audio = new Map<string, Audio>()): Version {
   return { item, revision: hash(canonical(item)), audio }
 }
 
-function readManifest(bytes: Buffer): Map<string, Version> {
-  let manifest: { version: number; items: [SyncItem, [string, string, string][]][] }
+function readManifest(bytes: Buffer): { items: Map<string, Version>; objectArchive: ArchivedObject[] } {
+  let manifest: {
+    version: number
+    items: [SyncItem, [string, string, string][]][]
+    objectArchive?: ArchivedObject[]
+  }
   try {
     manifest = JSON.parse(bytes.toString('utf8'))
   } catch {
@@ -106,7 +116,103 @@ function readManifest(bytes: Buffer): Map<string, Version> {
     }
     items.set(item.id, entry)
   }
-  return items
+  const objectArchive = manifest.objectArchive ?? []
+  if (!Array.isArray(objectArchive) || objectArchive.some((entry) => !validArchivedObject(entry)))
+    throw new Error('Некорректный архив объектов Resona')
+  return { items, objectArchive }
+}
+
+function validArchivedObject(entry: ArchivedObject): boolean {
+  return (
+    !!entry &&
+    typeof entry.entryId === 'string' &&
+    uuid.test(entry.entryId) &&
+    Number.isSafeInteger(entry.deletedAt) &&
+    !!entry.object &&
+    typeof entry.object === 'object' &&
+    !Array.isArray(entry.object) &&
+    typeof entry.object.id === 'string' &&
+    entry.object.id.length > 0
+  )
+}
+
+// Archive only explicitly removed objects. A missing recording or an unknown initial
+// object list never counts as a deletion. Snapshot identity keeps concurrent variants.
+function archiveObjects(
+  local: Map<string, Version>,
+  remote: Map<string, Version>,
+  saved: ArchivedObject[],
+) {
+  const archived = new Map<string, ArchivedObject>()
+  const sourceId = (item: SyncItem) =>
+    typeof item.syncConflictOf === 'string' && uuid.test(item.syncConflictOf)
+      ? item.syncConflictOf
+      : item.id
+  const add = (entry: ArchivedObject) => {
+    if (!validArchivedObject(entry)) throw new Error('Некорректный архив объектов Resona')
+    const key = canonical([entry.entryId, entry.object])
+    const before = archived.get(key)
+    if (!before || entry.deletedAt > before.deletedAt) archived.set(key, entry)
+  }
+  saved.forEach(add)
+  for (const { item } of [...local.values(), ...remote.values()]) {
+    if (item.syncDeletedObjects === undefined) continue
+    if (!Array.isArray(item.syncDeletedObjects)) throw new Error('Некорректный архив объектов Resona')
+    for (const value of item.syncDeletedObjects) {
+      add({ ...value, entryId: sourceId(item) } as ArchivedObject)
+    }
+  }
+  const removed = new Map<string, number>()
+  for (const entry of archived.values()) {
+    const key = canonical([entry.entryId, entry.object.id])
+    removed.set(key, Math.max(entry.deletedAt, removed.get(key) ?? 0))
+  }
+  for (const { item } of [...local.values(), ...remote.values()]) {
+    if (!Array.isArray(item.objects)) continue
+    for (const object of item.objects) {
+      const deletedAt = removed.get(canonical([sourceId(item), object?.id]))
+      if (deletedAt !== undefined) add({ entryId: sourceId(item), object, deletedAt })
+    }
+  }
+  const objectArchive = [...archived.entries()]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([, entry]) => entry)
+  const byEntry = new Map<string, ArchivedObject[]>()
+  for (const entry of objectArchive) {
+    const group = byEntry.get(entry.entryId) ?? []
+    group.push(entry)
+    byEntry.set(entry.entryId, group)
+  }
+  return { objectArchive, byEntry, removed, sourceId }
+}
+
+function suppressRemovedObjects(
+  merged: Map<string, Version>,
+  archive: ReturnType<typeof archiveObjects>,
+) {
+  for (const [id, entry] of merged) {
+    const { item } = entry
+    const entryId = archive.sourceId(item)
+    const snapshots = archive.byEntry.get(entryId)
+    if (!snapshots?.length) continue
+    const objects = Array.isArray(item.objects)
+      ? item.objects.filter((object) => !archive.removed.has(canonical([entryId, object?.id])))
+      : item.objects
+    // Keep tombstones in records as well, so an older v1 writer dropping the optional
+    // archive index cannot make a removed object return on a current client.
+    const syncDeletedObjects = snapshots.map(({ object, deletedAt }) => ({ object, deletedAt }))
+    const deleted = item.objectRecord === true && Array.isArray(objects) && objects.length === 0
+    const next = version(
+      {
+        ...item,
+        ...(objects !== undefined ? { objects } : {}),
+        syncDeletedObjects,
+        ...(deleted ? { deleted: true } : {}),
+      },
+      entry.audio,
+    )
+    merged.set(id, { ...entry, ...next })
+  }
 }
 
 async function readLocal(store: SyncStore, includeAudio: boolean): Promise<Map<string, Version>> {
@@ -325,9 +431,10 @@ export async function checkConnection(options: SyncOptions): Promise<string> {
 
 export async function readArchive(bytes: Buffer, passphrase: string) {
   const envelope = await Envelope.open(Envelope.isEncrypted(bytes), passphrase, bytes)
-  const versions = readManifest(envelope.unpack(bytes, 'manifest'))
+  const { items: versions, objectArchive } = readManifest(envelope.unpack(bytes, 'manifest'))
   return {
     items: [...versions.values()].map(({ item }) => item),
+    archivedObjects: objectArchive,
     async readAudio(id: string, name: string, readBlob: (sha: string) => Promise<Buffer>) {
       const file = versions.get(id)?.audio.get(name)
       if (!file?.sha) throw new Error('Аудиофайл отсутствует в архиве Resona')
@@ -353,75 +460,26 @@ function fileProgress(message: string, progress: (message: string) => void) {
 
 export type SyncSetupMode = 'existing' | 'new'
 
-async function restore(
-  options: SyncOptions,
+async function protectOrphanAudio(
   store: SyncStore,
-  github: GitHub,
-  progress: (message: string) => void,
-): Promise<{ pulled: number; pushed: number }> {
-  progress('Читаем архив Resona из GitHub')
-  const head = await github.head(false)
-  if (!head?.manifest)
-    throw new Error('В репозитории нет архива Resona. Проверьте owner/name или создайте новый архив.')
-  const bytes = await github.readBlob(head.manifest)
-  const envelope = await Envelope.open(options.encrypted, options.passphrase, bytes)
-  const remote = readManifest(envelope.unpack(bytes, 'manifest'))
-  const local = await readLocal(store, options.audio)
-  // Retries may contain matching restored records, but never unrelated local work.
-  for (const [id, entry] of local) {
-    const archived = remote.get(id)
-    if (
-      !archived ||
-      archived.revision !== entry.revision ||
-      [...entry.audio].some(([name, file]) => archived.audio.get(name)?.hash !== file.hash)
-    ) {
-      throw new Error(
-        'Локальная библиотека отличается от архива Resona. Для восстановления выберите пустую библиотеку или используйте обычную синхронизацию.',
-      )
+  local: Map<string, Version>,
+  remote: Map<string, Version>,
+) {
+  // Partial downloads can leave audio before their metadata was saved. Never
+  // overwrite unclaimed chunks whose origin cannot be determined safely.
+  for (const [id, entry] of remote) {
+    if (local.has(id) || entry.item.deleted) continue
+    for (const name of await store.listAudio(id)) {
+      if (!audioName.test(name)) throw new Error('Некорректное имя аудиофайла Resona')
+      const checksum = store.audioDigest
+        ? await store.audioDigest(id, name)
+        : hash(await store.readAudio(id, name))
+      if (entry.audio.get(name)?.hash !== checksum)
+        throw new Error(
+          'Локальное аудио отличается от архива Resona. Сохраните локальную библиотеку перед повторным подключением.',
+        )
     }
   }
-  // An interrupted download can leave chunks before its record was saved.
-  // Validate those chunks as well before apply can replace any existing file.
-  if (options.audio) {
-    for (const [id, entry] of remote) {
-      if (local.has(id) || entry.item.deleted) continue
-      for (const name of await store.listAudio(id)) {
-        if (!audioName.test(name)) throw new Error('Некорректное имя аудиофайла Resona')
-        const checksum = store.audioDigest
-          ? await store.audioDigest(id, name)
-          : hash(await store.readAudio(id, name))
-        if (entry.audio.get(name)?.hash !== checksum) {
-          throw new Error(
-            'Локальное аудио отличается от архива Resona. Для восстановления выберите пустую библиотеку или используйте обычную синхронизацию.',
-          )
-        }
-      }
-    }
-  }
-  let completed = 0
-  let last = Date.now()
-  progress(`Восстанавливаем записи из GitHub · записей: 0/${remote.size}`)
-  const didReadItem = () => {
-    completed++
-    if (completed === remote.size || Date.now() - last >= 1500) {
-      progress(`Восстанавливаем записи из GitHub · записей: ${completed}/${remote.size}`)
-      last = Date.now()
-    }
-  }
-  const pulled = await apply(
-    store,
-    github,
-    envelope,
-    local,
-    remote,
-    options.audio,
-    fileProgress('Получаем аудио из GitHub', progress),
-    didReadItem,
-  )
-  await store.writeState(github.identity, {
-    revisions: Object.fromEntries([...remote].map(([id, entry]) => [id, entry.revision])),
-  })
-  return { pulled, pushed: 0 }
 }
 
 export async function synchronize(
@@ -436,7 +494,6 @@ export async function synchronize(
 
   progress('Проверяем приватность репозитория GitHub')
   await github.verifyPrivate()
-  if (mode === 'existing') return restore(options, store, github, progress)
   const stateKey = github.identity
   const baseline = (await store.readState(stateKey)) ?? { revisions: {} }
 
@@ -444,8 +501,10 @@ export async function synchronize(
     progress('Сравниваем локальную библиотеку с GitHub')
     const local = await readLocal(store, options.audio)
     let head = await github.head(
-      mode === 'new' ? false : local.size > 0 && Object.keys(baseline.revisions).length === 0,
+      mode ? false : local.size > 0 && Object.keys(baseline.revisions).length === 0,
     )
+    if (mode === 'existing' && !head?.manifest)
+      throw new Error('В репозитории нет архива Resona. Проверьте owner/name или создайте новый архив.')
     if (mode === 'new') {
       if (head?.manifest)
         throw new Error(
@@ -461,15 +520,20 @@ export async function synchronize(
 
     const manifestBlob = head?.manifest ? await github.readBlob(head.manifest) : undefined
     const envelope = await Envelope.open(options.encrypted, options.passphrase, manifestBlob)
-    const remote = manifestBlob
+    const manifest = manifestBlob
       ? readManifest(envelope.unpack(manifestBlob, 'manifest'))
-      : new Map<string, Version>()
+      : { items: new Map<string, Version>(), objectArchive: [] }
+    const remote = manifest.items
+    if (options.audio) await protectOrphanAudio(store, local, remote)
     if (Object.keys(baseline.revisions).some((id) => !remote.has(id))) {
       throw new Error('В GitHub отсутствуют ранее синхронизированные записи Resona')
     }
+    const archive = archiveObjects(local, remote, manifest.objectArchive)
     const merged = merge(local, remote, baseline)
+    suppressRemovedObjects(merged, archive)
+    const archiveChanged = canonical(archive.objectArchive) !== canonical(manifest.objectArchive)
     const pushed = [...merged].filter(([id, entry]) => changed(remote.get(id), entry)).length
-    if (pushed || mode === 'new') {
+    if (pushed || archiveChanged || mode === 'new') {
       progress('Сохраняем изменения в GitHub')
       const didWriteAudio = fileProgress('Загружаем аудио в GitHub', progress)
       const objects = new Set<string>()
@@ -493,6 +557,7 @@ export async function synchronize(
       }
       const payload = {
         version: 1,
+        ...(archive.objectArchive.length ? { objectArchive: archive.objectArchive } : {}),
         items: [...merged.values()].map(({ item, audio }) => [
           item,
           [...audio].map(([name, f]) => [name, f.hash, f.sha]),
@@ -506,7 +571,25 @@ export async function synchronize(
 
     progress('Сохраняем изменения на этом устройстве')
     const didReadAudio = fileProgress('Получаем аудио из GitHub', progress)
-    const pulled = await apply(store, github, envelope, local, merged, options.audio, didReadAudio)
+    let completed = 0
+    const didReadItem =
+      mode === 'existing'
+        ? () => {
+            completed++
+            if (completed === merged.size)
+              progress(`Восстанавливаем записи из GitHub · записей: ${completed}/${merged.size}`)
+          }
+        : undefined
+    const pulled = await apply(
+      store,
+      github,
+      envelope,
+      local,
+      merged,
+      options.audio,
+      didReadAudio,
+      didReadItem,
+    )
     await store.writeState(stateKey, {
       revisions: Object.fromEntries([...merged].map(([id, entry]) => [id, entry.revision])),
     })

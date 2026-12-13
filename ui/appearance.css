@@ -1,21 +1,10 @@
 @import './floating-surfaces.css';
 
 :root {
-  --ink: light-dark(#202227, #f3f4f6);
   --green: var(--accent-ink);
-  --muted: light-dark(#5d616b, #b8bcc6);
-  --line: light-dark(#dfe2e7, #3e424b);
-  --hover: light-dark(#e9ebef, #33363f);
-  --panel: light-dark(#f2f3f6, #282b32);
-  --bg: light-dark(#ffffff, #17191f);
-  --side: light-dark(#f6f7fa, #2b2e36);
-  --active: light-dark(#e2e5eb, #3a3e48);
   --accent: var(--accent-tone, #13d477);
   --accent-ink: var(--accent-text, light-dark(#00733e, #44ea98));
   --on-accent: #14201b;
-  --selected-fill: light-dark(#ffffff, #494c55);
-  --tab-selected: light-dark(#f1f2f5, #30333b);
-  --tab-hover: light-dark(#f5f6f8, #2e3037);
   --subtle: color-mix(in srgb, var(--ink) 2.5%, transparent);
   --control-fill: color-mix(in srgb, var(--ink) 5%, transparent);
   --control-hover: color-mix(in srgb, var(--ink) 8%, transparent);
@@ -66,7 +55,7 @@
   --on-accent: #2b0d12;
 }
 
-:root[data-style='clean'] {
+:root {
   --ink: light-dark(#111, #fff);
   --muted: light-dark(#515151, #c2c2c2);
   --line: light-dark(#ddd, #363636);
@@ -81,36 +70,12 @@
   --surface-edge: 0 3px 16px light-dark(rgb(0 0 0 / 0.1), rgb(0 0 0 / 0.35));
 }
 
-/* Density changes spacing, never the palette or the hit area of a control. */
-:root[data-dense='true'] .shell {
-  --title-height: 46px;
-}
-:root[data-dense='true'] .shell aside nav button {
-  min-height: 32px;
-}
-:root[data-dense='true'] .shell aside nav {
-  gap: 1px;
-}
-:root[data-dense='true'] .settings .tabs {
-  margin-bottom: 10px;
-}
-:root[data-dense='true'] main .content {
-  padding-top: 6px;
-}
-:root[data-dense='true'] .settings-scroll.settings-layout {
-  --settings-gap: 9px;
-  --settings-inset: 10px;
-}
-:root[data-dense='true'] .settings section > h2:not(:first-child) {
-  margin-top: 14px;
-}
-
 @media (prefers-reduced-transparency: no-preference) {
   :root[data-glass='true'] {
     /* macOS vibrancy and Windows acrylic already provide a tinted, blurred backing. */
     --surface-main: light-dark(
-      color-mix(in srgb, var(--bg) 56%, transparent),
-      color-mix(in srgb, var(--bg) 78%, transparent)
+      color-mix(in srgb, var(--bg) 42%, transparent),
+      color-mix(in srgb, var(--bg) 59%, transparent)
     );
     --surface-popup: color-mix(in srgb, var(--bg) 81%, transparent);
     --surface-filter: blur(18px);
@@ -130,16 +95,10 @@
     --hover: var(--control-fill);
   }
   .shell.windows.glass main {
-    background: light-dark(rgb(255 255 255 / 0.94), color-mix(in srgb, var(--bg) 84%, transparent));
+    background: light-dark(rgb(255 255 255 / 0.94), color-mix(in srgb, var(--bg) 73%, transparent));
   }
   .shell.windows.glass:not(.drawer) aside {
-    background: light-dark(rgb(255 255 255 / 0.83), color-mix(in srgb, var(--bg) 81%, transparent));
-  }
-  :root[data-style='clean'] .shell.windows.glass main {
-    background: light-dark(rgb(255 255 255 / 0.98), rgb(0 0 0 / 0.93));
-  }
-  :root[data-style='clean'] .shell.windows.glass:not(.drawer) aside {
-    background: light-dark(rgb(255 255 255 / 0.9), rgb(0 0 0 / 0.87));
+    background: light-dark(rgb(255 255 255 / 0.83), color-mix(in srgb, var(--bg) 68%, transparent));
   }
   :root[data-glass='true']
     :is(

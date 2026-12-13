@@ -12,8 +12,8 @@
 @supports (backdrop-filter: blur(1px)) {
   @media (prefers-reduced-transparency: no-preference) {
     :root[data-glass='true'] {
-      --floating-fill: light-dark(rgb(255 255 255 / 0.86), rgb(40 40 40 / 0.86));
-      --floating-filter: blur(24px) saturate(0.55);
+      --floating-fill: light-dark(rgb(255 255 255 / 0.8), rgb(32 32 32 / 0.8));
+      --floating-filter: blur(30px) saturate(0.65);
     }
   }
 }
@@ -46,7 +46,7 @@
   inset: 0;
   color-scheme: inherit;
   background: light-dark(rgb(0 0 0 / 0.2), rgb(0 0 0 / 0.37));
-  backdrop-filter: blur(8px);
+  backdrop-filter: blur(12px);
 }
 
 @media (prefers-reduced-transparency: reduce) {

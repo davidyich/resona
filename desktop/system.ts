@@ -3,6 +3,7 @@ import { spawn, execFile, type ChildProcessWithoutNullStreams } from 'node:child
 import { createInterface } from 'node:readline'
 import { join } from 'node:path'
 import {
+  defaultHandsFreeShortcut,
   nativeCaptureKeys,
   nativeShortcut,
   normalizeDictationShortcut,
@@ -119,6 +120,7 @@ function checkKeysAccess(mode: '--probe' | '--request') {
 export class Keys {
   private worker?: ChildProcessWithoutNullStreams
   private hotkey?: string
+  private handsFreeHotkey?: string
   private captureSerial = 0
   private editing?: {
     id: number
@@ -146,7 +148,7 @@ export class Keys {
     worker.once('close', () => clearTimeout(timeout))
     worker.stdin.end()
   }
-  configure(active: boolean, shortcut: string) {
+  configure(active: boolean, shortcut: string, handsFree = defaultHandsFreeShortcut()) {
     const next = active ? normalizeDictationShortcut(shortcut) : undefined
     if (!next && !this.editing) {
       const wasActive = this.hotkey !== undefined
@@ -155,7 +157,9 @@ export class Keys {
       if (wasActive) this.callback('cancel')
       return
     }
-    const changed = this.hotkey !== next
+    const nextHandsFree = active ? normalizeDictationShortcut(handsFree) : undefined
+    const changed = this.hotkey !== next || this.handsFreeHotkey !== nextHandsFree
+    this.handsFreeHotkey = nextHandsFree
     this.hotkey = next
     if (!this.worker) this.startWorker()
     else if (changed) this.configureWorker()
@@ -165,8 +169,9 @@ export class Keys {
       this.worker?.stdin.write('listen off\n')
       return
     }
-    const { code, mask, handsFree } = nativeShortcut(this.hotkey, mac)
-    this.worker?.stdin.write(`listen ${code} ${mask} ${handsFree}\n`)
+    const { code, mask } = nativeShortcut(this.hotkey, mac)
+    const toggle = nativeShortcut(this.handsFreeHotkey ?? defaultHandsFreeShortcut(), mac)
+    this.worker?.stdin.write(`listen ${code} ${mask} ${toggle.code} ${toggle.mask}\n`)
   }
   private startWorker() {
     const worker = (this.worker = spawn(helper('keys'), nativeCaptureKeys(mac), { windowsHide: true }))

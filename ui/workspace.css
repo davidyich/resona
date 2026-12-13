@@ -70,6 +70,7 @@ main .settings {
   margin: 10px 0 0;
 }
 .settings .group .prompt {
+  resize: none;
   min-height: 122px;
 }
 .settings .lock-shortcut {
@@ -243,9 +244,6 @@ aside .aside-end {
 }
 .status-bar .sync-state {
   gap: 6px;
-}
-.status-bar .sync-state::before {
-  inset: -3px -4px;
 }
 .status-bar .sync-label {
   display: flex;

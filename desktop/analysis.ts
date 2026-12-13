@@ -1,5 +1,6 @@
 import { t, locale } from './i18n'
 import { newSuggestions, relevantObjectNames } from './suggestions'
+import { effortChoices } from './domain'
 import type { Entry, Settings, Topic, TopicEvidence, Segment } from './domain'
 import {
   builtInTopicTypes,
@@ -24,8 +25,20 @@ export async function checkProvider(p: Settings) {
     t('Ответь одним словом OK.', 'Reply with only OK.'),
     t('Проверка соединения', 'Connection check'),
     30000,
+    undefined,
+    true,
   )
   return 'Модель ' + p.models[p.provider] + ' ответила на тестовый запрос.'
+}
+export function analysisOptions(p: Settings) {
+  const effort = p.effort[p.provider]
+  if (effort === 'auto' || !effortChoices(p.provider, p.models[p.provider]).includes(effort)) return {}
+  if (p.provider === 'openrouter') return { reasoning: { effort } }
+  if (p.provider === 'deepseek')
+    return effort === 'none'
+      ? { thinking: { type: 'disabled' } }
+      : { thinking: { type: 'enabled' }, reasoning_effort: effort }
+  return { reasoning_effort: effort }
 }
 export async function chat(
   p: Settings,
@@ -33,6 +46,7 @@ export async function chat(
   content: unknown,
   timeout = 180000,
   signal?: AbortSignal,
+  analysis = false,
 ) {
   const key = p.keys[p.provider],
     model = p.models[p.provider]
@@ -47,6 +61,7 @@ export async function chat(
     headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json' },
     body: JSON.stringify({
       model,
+      ...(analysis ? analysisOptions(p) : {}),
       messages: [
         {
           role: 'system',
@@ -340,6 +355,7 @@ export async function analyze(
       },
       undefined,
       signal,
+      true,
     )
     const parsed: { title?: unknown; summary?: unknown; objects?: Candidate[] } = JSON.parse(
       answer.replace(/^```(?:json)?\s*|\s*```$/gi, ''),
@@ -453,6 +469,9 @@ export async function daySummary(p: Settings, entries: Entry[], day: string, ai:
                 '\nThis is part of a daily summary. Return just the text for one meeting, without a heading.',
               ),
             { title: e.title, transcript: text.slice(pos, pos + 24000), notes: e.notes, points },
+            undefined,
+            undefined,
+            true,
           ),
         )
       body = parts.join('\n')

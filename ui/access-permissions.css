@@ -9,15 +9,21 @@
 .access-permissions .permission.row > span.muted {
   flex: none;
 }
-.setup .access-permissions .group {
-  background: transparent;
-  padding: 0;
+.setup .welcome.access-permissions > .group {
+  margin: 16px 0 0;
+  background: var(--subtle);
+  padding: 12px;
+  box-shadow: var(--hairline);
+  border-radius: 18px;
 }
 .access-permissions .permission-item + .permission-item {
-  border-top: 1px solid var(--line);
+  margin-top: 12px;
+}
+.setup .access-permissions .permission.row {
+  padding: 0;
 }
 .access-permissions .permission-item > .permission {
-  border: 0;
+  border: none;
 }
 .access-permissions .permission-actions {
   display: flex;
@@ -28,28 +34,64 @@
   flex: none;
   max-width: 46%;
 }
-.access-permissions .permission-shortcut {
+
+.setup .welcome.access-permissions h2 {
+  margin: 16px 0 0;
+  font-size: 14px;
+}
+.setup .welcome.access-permissions .sound-test {
+  margin: 12px 0 0;
+}
+.setup .welcome.access-permissions .dictation-bindings {
+  margin: 10px 0 16px;
+}
+.access-permissions .dictation-binding + .dictation-binding {
+  margin-top: 10px;
+}
+.setup .access-permissions .dictation-binding .key-entry:not([aria-pressed='true']) {
+  background: light-dark(#fff, #262626);
+  box-shadow: var(--hairline);
+}
+.setup .access-permissions .dictation-binding .key-entry:enabled:hover:not([aria-pressed='true']) {
+  background: light-dark(#fff, #303030);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 18%, transparent);
+}
+.settings .access-permissions .sound-test {
+  margin: 12px 0;
+}
+.access-permissions .dictation-binding small {
+  font-weight: 430;
+}
+.dictation-binding {
   display: flex;
-  align-items: flex-start;
-  flex-direction: column;
-  gap: 8px;
-  padding: 0 16px 16px 60px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 34px;
 }
-.access-permissions .permission-shortcut small {
+.dictation-binding > span {
+  min-width: 0;
+}
+.dictation-binding small {
+  display: block;
+  margin-top: 2px;
   color: var(--muted);
-  line-height: 1.5;
+  font-size: 12px;
 }
-.access-permissions .permission-shortcut .key-entry {
-  min-height: 44px;
+.dictation-binding .key-entry {
+  min-height: 34px;
+  height: 34px;
+  min-width: 118px;
+  border-radius: 9px;
 }
-@media (max-width: 560px) {
-  .access-permissions .permission.row {
+@media (max-width: 420px) {
+  .dictation-binding {
     flex-wrap: wrap;
-  }
-  .access-permissions .permission-actions {
-    max-width: none;
-    width: 100%;
     justify-content: flex-start;
-    padding-left: 44px;
+    gap: 8px;
+    padding: 6px 0;
+  }
+  .dictation-binding > span {
+    flex-basis: 100%;
   }
 }

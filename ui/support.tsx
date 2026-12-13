@@ -1,12 +1,6 @@
+import { Spinner } from './spinner'
 import { useEffect, useState } from 'react'
-import {
-  ArrowUpRight,
-  CheckCircle2,
-  ChevronDown,
-  Download,
-  LoaderCircle,
-  RefreshCw,
-} from 'lucide-react'
+import { ArrowUpRight, CheckCircle2, ChevronDown, Download, RefreshCw } from 'lucide-react'
 import type { Command, SupportPage, UpdateState } from '../desktop/domain'
 import { t } from '../desktop/i18n'
 import { Modal, call, modelSize } from './common'
@@ -34,8 +28,8 @@ function Help({ mac, version, check }: { mac: boolean; version: string; check: (
     [
       t('Диктовка и названия', 'Dictation and spelling'),
       t(
-        'Проверьте сочетание в «Настройки → Клавиши». На Windows нажмите один раз для старта и ещё раз для остановки. На Mac удерживайте клавишу. Нажмите на готовый текст в «Диктовках», чтобы скопировать. Для точных названий добавьте варианты произношения в словарь.',
-        'Check the shortcut in Settings → Shortcuts. On Windows, press once to start and again to stop. On Mac, hold the shortcut. Click a transcript in Dictations to copy it. Add pronunciations in Dictionary for consistent spelling.',
+        'В «Настройки → Доступ» задайте сочетания для удержания и диктовки без рук. Нажмите на диктовку, чтобы скопировать текст. Варианты произношения добавляются в «Словаре».',
+        'Set hold and hands-free shortcuts in Settings → Access. Click a dictation to copy its text. Add pronunciations in Dictionary.',
       ),
     ],
     [
@@ -68,10 +62,10 @@ function Help({ mac, version, check }: { mac: boolean; version: string; check: (
       </div>
       <div className="support-links">
         <button onClick={() => void call({ op: 'guide', doc: 'GUIDE' })}>
-          {t('Руководство', 'Guide (RU)')} <ArrowUpRight size={14} />
+          {t('Руководство', 'Guide')} <ArrowUpRight size={14} />
         </button>
         <button onClick={() => void call({ op: 'guide', doc: 'INSTALL' })}>
-          {t('Установка', 'Installation (RU)')} <ArrowUpRight size={14} />
+          {t('Установка', 'Installation')} <ArrowUpRight size={14} />
         </button>
       </div>
       <div className="support-version">
@@ -177,13 +171,7 @@ export function Support({ page, mac, open }: Props) {
     <Modal title={t('Обновления', 'Updates')} close={close}>
       <div className="support update-view">
         <div className="update-summary" role="status">
-          {working ? (
-            <LoaderCircle className="spin" />
-          ) : ready || phase === 'current' ? (
-            <CheckCircle2 />
-          ) : (
-            <Download />
-          )}
+          {working ? <Spinner /> : ready || phase === 'current' ? <CheckCircle2 /> : <Download />}
           <div>
             <strong>{heading[phase]}</strong>
             <p>

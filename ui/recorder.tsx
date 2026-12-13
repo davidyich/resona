@@ -1,3 +1,4 @@
+import { Spinner } from './spinner'
 import { t, locale } from '../desktop/i18n'
 import { useState, useEffect, useLayoutEffect, useRef, useId, type ReactNode } from 'react'
 import {
@@ -9,7 +10,6 @@ import {
   Expand,
   GripVertical,
   Check,
-  LoaderCircle,
   Monitor,
   AudioWaveform,
   Pin,
@@ -156,7 +156,7 @@ export function RecorderBar({ s, access }: { s: Snapshot; access: () => void }) 
             aria-label={progressLabel}
             data-hint={compact ? progressLabel : undefined}
           >
-            {compact && <LoaderCircle className="spin" size={14} />}
+            {compact && <Spinner size={14} />}
             {compact && s.queue.length
               ? percent == null
                 ? t('Текст', 'Text')
@@ -167,7 +167,7 @@ export function RecorderBar({ s, access }: { s: Snapshot; access: () => void }) 
         {state ? (
           <>
             <div className="current appear">
-              {!compact && <Type />}
+              {!compact && state.kind !== 'meeting' && <Type />}
               <div>
                 {!compact && state.kind === 'meeting' && activeEntry ? (
                   <RecordingTitle key={activeEntry.id} entry={activeEntry} flushRef={titleFlush} />
@@ -186,7 +186,7 @@ export function RecorderBar({ s, access }: { s: Snapshot; access: () => void }) 
               </div>
             </div>
             <span className="meters">
-              {state.kind === 'meeting' && <RecordingWave sample={state} level={state.system} />}
+              {state.kind === 'meeting' && <RecordingWave system sample={state} level={state.system} />}
               {(state.kind !== 'meeting' || mic) && (
                 <RecordingWave sample={state} level={state.mic} />
               )}{' '}
@@ -289,6 +289,7 @@ function RecordingTitle({
   )
   return (
     <input
+      autoFocus
       className="recording-title"
       aria-label={t('Название встречи', 'Meeting title')}
       placeholder={
@@ -314,7 +315,15 @@ function RecordingTitle({
 }
 
 // Capture packets drive the history. No timer or decorative animation runs between packets.
-function RecordingWave({ sample, level }: { sample: CaptureState; level: number }) {
+function RecordingWave({
+  sample,
+  level,
+  system = false,
+}: {
+  sample: CaptureState
+  level: number
+  system?: boolean
+}) {
   const [history, setHistory] = useState(() => Array<number>(22).fill(0))
   useEffect(() => {
     if (document.hidden || sample.paused || sample.starting) return
@@ -323,7 +332,7 @@ function RecordingWave({ sample, level }: { sample: CaptureState; level: number 
     setHistory((previous) => [...previous.slice(1), amplitude])
   }, [sample, level])
   return (
-    <span aria-hidden className="wave recording-wave">
+    <span aria-hidden className="wave recording-wave" data-channel={system ? 'system' : 'mic'}>
       {history.map((amplitude, index) => (
         <i key={index} style={{ transform: `scaleY(${0.09 + amplitude * 0.91})` }} />
       ))}

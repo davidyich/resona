@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Flag, UserRound, X } from 'lucide-react'
+import { Flag, UserRound, X, Circle, CircleCheck, CircleDashed, Clock3, Hash } from 'lucide-react'
 import type { Topic } from '../desktop/domain'
 import { t } from '../desktop/i18n'
 import {
@@ -15,6 +15,40 @@ import { DateTime, Select } from './controls'
 import './task-fields.css'
 
 type TaskValues = Pick<Topic, 'scheduledAt' | 'durationMinutes' | 'priority' | 'assignee' | 'tags'>
+
+type Progress = Pick<Topic, 'done' | 'inProgress'>
+
+export function TaskStatus({
+  topic,
+  onChange,
+  disabled,
+}: {
+  topic: Progress
+  onChange: (patch: Progress) => void
+  disabled?: boolean
+}) {
+  const value = topic.done ? 'done' : topic.inProgress ? 'active' : 'todo'
+  const Icon = topic.done ? CircleCheck : topic.inProgress ? CircleDashed : Circle
+  return (
+    <Select
+      className={'task-status task-status-' + value}
+      leadingIcon={<Icon size={15} />}
+      aria-label={t('Статус задачи', 'Task status')}
+      value={value}
+      disabled={disabled}
+      onChange={({ target }) =>
+        onChange({
+          done: target.value === 'done',
+          inProgress: target.value === 'active' || undefined,
+        })
+      }
+    >
+      <option value="todo">{t('К выполнению', 'To do')}</option>
+      <option value="active">{t('В работе', 'In progress')}</option>
+      <option value="done">{t('Выполнено', 'Done')}</option>
+    </Select>
+  )
+}
 
 function localInput(ms?: number) {
   if (ms == null) return ''
@@ -60,6 +94,7 @@ export function TaskFields({
     <div className="task-fields">
       <div className="task-tags-field">
         <div className="task-tags-editor">
+          <Hash size={15} />
           {tags.map((tag) => (
             <button
               type="button"
@@ -150,6 +185,7 @@ export function TaskFields({
         )}
       </div>
       <Select
+        leadingIcon={<Clock3 size={15} />}
         value={durationMinutes ?? defaultTaskMinutes}
         aria-label={t('Длительность', 'Duration')}
         onChange={(event) => patch({ durationMinutes: Number(event.target.value) })}

@@ -131,17 +131,20 @@ const currentPlatform = () =>
       : 'win32'
 
 export const defaultDictationShortcut = (platform = currentPlatform()) =>
-  platform === 'darwin' ? 'Fn' : 'Alt+KeyD'
+  platform === 'darwin' ? 'Fn' : 'Control+Meta'
+
+export const defaultHandsFreeShortcut = (platform = currentPlatform()) =>
+  platform === 'darwin' ? 'Fn+Space' : 'Alt+KeyD'
 
 export function normalizeDictationShortcut(
   value: unknown,
   platform = currentPlatform(),
 ): string | undefined {
-  // Legacy numeric bindings are saved choices; changing the Windows default
-  // must not replace an existing F8 binding.
+  // Normalize the legacy numeric format independently from default migration.
   if (value === 8) return platform === 'darwin' ? 'Fn' : 'F8'
   if (value === 9 || value === 10) return `F${value}`
   if (typeof value !== 'string' || value.length > 50) return
+  if (value === 'Control+Meta' && platform !== 'darwin') return value
   const parts = value.split('+')
   const key = parts.pop() as Key
   if (!Object.hasOwn(keys, key) || keys[key][platform === 'darwin' ? 0 : 1] === null) return
@@ -153,14 +156,34 @@ export function normalizeDictationShortcut(
   return [...ordered, key].join('+')
 }
 
-export const initialDictationShortcut = (value: unknown, platform = currentPlatform()) =>
-  normalizeDictationShortcut(value, platform) ?? defaultDictationShortcut(platform)
+export const initialDictationShortcut = (
+  value: unknown,
+  platform = currentPlatform(),
+  migrated = false,
+) =>
+  !migrated && platform !== 'darwin' && (value === 'Alt+KeyD' || value === 'F8' || value === 8)
+    ? defaultDictationShortcut(platform)
+    : (normalizeDictationShortcut(value, platform) ?? defaultDictationShortcut(platform))
 
-export const dictationStartsHandsFree = (mac: boolean, target?: number) => !mac || !target
-
-export function dictationHandsFreeKey(shortcut: string): 'Enter' | 'Space' {
-  return shortcut.endsWith('+Space') ? 'Enter' : 'Space'
+export const initialHandsFreeShortcut = (
+  value: unknown,
+  hold: string,
+  platform = currentPlatform(),
+  meeting: string[] = [],
+) => {
+  const next = normalizeDictationShortcut(value, platform) ?? defaultHandsFreeShortcut(platform)
+  const used = [hold, ...meeting].map(shortcutIdentity)
+  return (
+    [
+      next,
+      platform === 'darwin' ? 'Fn+Enter' : 'Control+Alt+KeyD',
+      'Control+Shift+KeyD',
+      'Control+Alt+Shift+KeyD',
+    ].find((candidate) => !used.includes(shortcutIdentity(candidate))) ?? next
+  )
 }
+
+export const dictationStartsHandsFree = (_mac: boolean, target?: number) => !target
 
 const punctuation: Partial<Record<Key, string>> = {
   Backquote: '`',
@@ -206,6 +229,15 @@ export function shortcutFromKeyboardEvent(
   >,
   platform = currentPlatform(),
 ) {
+  if (
+    platform !== 'darwin' &&
+    /^(Control|Meta)(Left|Right)$/.test(event.code) &&
+    event.ctrlKey &&
+    event.metaKey &&
+    !event.altKey &&
+    !event.shiftKey
+  )
+    return 'Control+Meta'
   const parts = [
     event.ctrlKey && 'Control',
     event.altKey && 'Alt',
@@ -218,16 +250,17 @@ export function shortcutFromKeyboardEvent(
 }
 
 export function nativeShortcut(shortcut: string, mac: boolean) {
+  if (!mac && shortcut === 'Control+Meta') return { code: -1, mask: 6 }
   const parts = shortcut.split('+')
   const key = parts.pop() as Key
   return {
     code: keys[key][mac ? 0 : 1],
     mask: parts.reduce((mask, mod) => mask | modifiers[mod as Modifier], 0),
-    handsFree: keys[dictationHandsFreeKey(shortcut)][mac ? 0 : 1],
   }
 }
 
 export function shortcutFromNative(code: number, mask: number, mac: boolean) {
+  if (!mac && code === -1 && mask === 6) return 'Control+Meta'
   const key = keyNames.find((key) => keys[key][mac ? 0 : 1] === code)
   if (!key) return
   const parts = modifierNames.filter((name) => mask & modifiers[name])
@@ -248,4 +281,17 @@ export function nativeCaptureKeys(mac: boolean) {
       .map((key) => keys[key][index])
       .join(','),
   ]
+}
+
+export const shortcutIdentity = (shortcut: string) =>
+  shortcut
+    .replace(/(Key|Digit)(?=[A-Z0-9]$)/, '')
+    .replace('Meta', 'Command')
+    .split('+')
+    .sort()
+    .join('+')
+
+export const shortcutsCollide = (hold: string, handsFree: string, meeting: string[] = []) => {
+  const keys = [hold, handsFree, ...meeting].filter(Boolean).map(shortcutIdentity)
+  return new Set(keys).size !== keys.length
 }

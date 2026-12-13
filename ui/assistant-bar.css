@@ -303,3 +303,18 @@
     display: none;
   }
 }
+
+:root .library-input .segments > button[aria-pressed='false']:hover:enabled,
+:root .library-input .segments > button[aria-selected='false']:hover:enabled {
+  background: color-mix(in srgb, var(--ink) 10%, transparent);
+  color: var(--ink);
+}
+:root
+  .library-input
+  .segments
+  > button:is([aria-pressed='true'], [aria-selected='true']):hover:enabled {
+  background: transparent;
+}
+main:has(#object-action-slot:not(:empty)) .library-bar-inline {
+  display: none;
+}

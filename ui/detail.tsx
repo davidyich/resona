@@ -14,8 +14,7 @@ import {
 import {
   ArrowUpRight,
   CalendarClock,
-  Check,
-  CircleCheck,
+  ListTodo,
   Folder,
   List,
   Monitor,
@@ -76,10 +75,12 @@ import {
   useAudioPlayer,
   Wave,
 } from './common'
-import { TaskFields } from './task-fields'
+import { TaskFields, TaskStatus } from './task-fields'
 import { ObjectRelations } from './object-relations'
 import './objects.css'
-import { saveTopic, removeTopic } from './topic-actions'
+import { saveTopic } from './topic-actions'
+import { ObjectCloud, ObjectGraph } from './objects-map'
+import { ObjectDelete } from './objects-delete'
 import './detail.css'
 
 type Patch = Partial<Pick<Entry, 'title' | 'notes' | 'segments' | 'objects' | 'createdAt' | 'endedAt'>>
@@ -100,7 +101,7 @@ const topicIcons = {
   project: Folder,
   term: Tag,
   fact: Quote,
-  task: CircleCheck,
+  task: ListTodo,
   custom: Shapes,
 }
 function topicName(type: TopicType) {
@@ -144,26 +145,22 @@ function dateInput(ms: number) {
   return new Date(ms - local.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
 }
 
-function MetadataEditor({
+function DateEditor({
   entry,
-  field,
   close,
   save,
 }: {
   entry: Entry
-  field: 'title' | 'date'
   close: () => void
   save: (patch: Patch) => void
 }) {
-  const [title, setTitle] = useState(entry.title)
   const [start, setStart] = useState(dateInput(entry.createdAt))
   function submit(event: FormEvent) {
     event.preventDefault()
     const value = new Date(start).getTime()
-    if (!title.trim() || !Number.isFinite(value)) return
+    if (!Number.isFinite(value)) return
     const patch: Patch = {}
-    if (field === 'title' && title.trim() !== entry.title) patch.title = title.trim()
-    if (field === 'date' && start !== dateInput(entry.createdAt)) {
+    if (start !== dateInput(entry.createdAt)) {
       patch.createdAt = value
       if (typeof entry.endedAt === 'number') patch.endedAt = entry.endedAt + value - entry.createdAt
     }
@@ -171,37 +168,20 @@ function MetadataEditor({
     close()
   }
   return (
-    <Modal
-      title={
-        field === 'title' ? t('Название записи', 'Recording title') : t('Дата и время', 'Date and time')
-      }
-      close={close}
-    >
+    <Modal title={t('Дата и время', 'Date and time')} close={close}>
       <form className="rd-form" onSubmit={submit}>
-        {field === 'title' && (
-          <input
-            aria-label={t('Название', 'Title')}
-            placeholder={t('Название', 'Title')}
-            value={title}
-            onChange={(event) => setTitle(event.target.value)}
-            required
-            autoFocus
-          />
-        )}
-        {field === 'date' && (
-          <DateTime
-            aria-label={
-              entry.kind === 'meeting'
-                ? t('Начало встречи', 'Meeting start')
-                : t('Дата и время', 'Date and time')
-            }
-            type="datetime-local"
-            value={start}
-            onChange={(event) => setStart(event.target.value)}
-            required
-            autoFocus
-          />
-        )}
+        <DateTime
+          aria-label={
+            entry.kind === 'meeting'
+              ? t('Начало встречи', 'Meeting start')
+              : t('Дата и время', 'Date and time')
+          }
+          type="datetime-local"
+          value={start}
+          onChange={(event) => setStart(event.target.value)}
+          required
+          autoFocus
+        />
         <div className="actions">
           <button type="button" className="secondary" onClick={close}>
             {t('Отмена', 'Cancel')}
@@ -413,6 +393,9 @@ export function TopicEditor({
   initialType,
   initialSchedule,
   entries,
+  remove,
+  navigation,
+  locked = false,
   close,
   save,
 }: {
@@ -423,6 +406,14 @@ export function TopicEditor({
   initialType?: TopicType
   initialSchedule?: number
   entries: Entry[]
+  locked?: boolean
+  remove?: () => void
+  navigation?: {
+    openSource: (item: TopicOccurrence, evidence?: TopicEvidence) => void
+    inspect: (key: string, occurrence?: TopicOccurrence) => void
+    back?: () => void
+    forward?: () => void
+  }
   close: () => void
   save: (topic: Topic) => boolean | Promise<boolean>
 }) {
@@ -430,16 +421,13 @@ export function TopicEditor({
   const [type, setType] = useState(topic ? topicTypeKey(topic) : (initialType ?? 'term'))
   const [customType, setCustomType] = useState('')
   const [title, setTitle] = useState(topic?.title ?? '')
-  const titleField = useRef<HTMLTextAreaElement>(null)
-  useEffect(() => {
-    if (!titleField.current) return
-    titleField.current.style.height = 'auto'
-    titleField.current.style.height = Math.min(160, titleField.current.scrollHeight) + 'px'
-  }, [title])
   const [description, setDescription] = useState(topic?.description ?? '')
-  const [done, setDone] = useState(topic?.done ?? false)
+  const [progress, setProgress] = useState<Pick<Topic, 'done' | 'inProgress'>>({
+    done: topic?.done ?? false,
+    inProgress: topic?.inProgress,
+  })
   const [taskValid, setTaskValid] = useState(true)
-  const [taskFields, setTaskFields] = useState<
+  const initialFields = useRef<
     Pick<Topic, 'scheduledAt' | 'durationMinutes' | 'priority' | 'assignee' | 'tags'>
   >({
     scheduledAt: topic?.scheduledAt ?? initialSchedule,
@@ -448,6 +436,7 @@ export function TopicEditor({
     assignee: topic?.assignee,
     tags: topic?.tags,
   })
+  const [taskFields, setTaskFields] = useState(initialFields.current)
   const [related, setRelated] = useState(topic?.related ?? [])
   const [created, setCreated] = useState<Topic[]>([])
   const persisted = useRef(new Set<string>())
@@ -459,6 +448,7 @@ export function TopicEditor({
     () => objectIndex(entries, prefs),
     [entries, prefs.showObjects, prefs.showTasks],
   )
+  const group = topic ? index.groups.get(topicKey(topic)) : undefined
   const catalog = [...index.groups.values()].filter((group) => group.key !== (topic && topicKey(topic)))
   // Use the canonical occurrence ID for the combobox, retaining unknown or hidden links.
   const linked = related.map((id) => index.groups.get(index.byId.get(id) ?? '')?.primary.topic.id ?? id)
@@ -467,8 +457,60 @@ export function TopicEditor({
       [...catalog.map((group) => group.primary.topic), ...created].map((object) => [object.id, object]),
     ).values(),
   ].sort((a, b) => a.title.localeCompare(b.title, locale()))
+  const incoming = [...(group?.links ?? [])]
+    .map((key) => index.groups.get(key)!.primary.topic)
+    .filter(
+      (target) =>
+        !linked.includes(target.id) &&
+        !topic?.related?.some((id) => index.byId.get(id) === topicKey(target)),
+    )
+  const dirty =
+    topic &&
+    (type !== topicTypeKey(topic) ||
+      title !== topic.title ||
+      description !== (topic.description ?? '') ||
+      progress.done !== !!topic.done ||
+      progress.inProgress !== topic.inProgress ||
+      differs(taskFields, initialFields.current) ||
+      differs(related, topic.related ?? []) ||
+      !taskValid)
+  const [navigationBlocked, setNavigationBlocked] = useState(false)
+  function leave(action?: () => void) {
+    if (!action || saving) return
+    if (dirty) setNavigationBlocked(true)
+    else action()
+  }
+  useEffect(() => {
+    if (!navigation) return
+    function shortcuts(event: KeyboardEvent) {
+      const back = (event.metaKey && event.key === '[') || (event.altKey && event.key === 'ArrowLeft')
+      const forward =
+        (event.metaKey && event.key === ']') || (event.altKey && event.key === 'ArrowRight')
+      if (!back && !forward) return
+      event.preventDefault()
+      event.stopPropagation()
+      leave(back ? navigation?.back : navigation?.forward)
+    }
+    function mouse(event: MouseEvent) {
+      if (event.button !== 3 && event.button !== 4) return
+      event.preventDefault()
+      event.stopPropagation()
+      if (event.type === 'mouseup') leave(event.button === 3 ? navigation?.back : navigation?.forward)
+    }
+    window.addEventListener('keydown', shortcuts, true)
+    window.addEventListener('mouseup', mouse, true)
+    window.addEventListener('mousedown', mouse, true)
+    return () => {
+      window.removeEventListener('keydown', shortcuts, true)
+      window.removeEventListener('mouseup', mouse, true)
+      window.removeEventListener('mousedown', mouse, true)
+    }
+  }, [navigation, dirty, saving])
   const canSave =
-    (type !== 'task' || taskValid) && !!title.trim() && (type !== newCustomType || !!customType.trim())
+    !locked &&
+    (type !== 'task' || taskValid) &&
+    !!title.trim() &&
+    (type !== newCustomType || !!customType.trim())
   const sourceIndex =
     row ??
     (topic && sources && hasTopicSegment(topic, sources)
@@ -495,8 +537,7 @@ export function TopicEditor({
       description: description.trim() || undefined,
       at: topic?.at ?? sourceSegment?.start ?? 0,
       channel: topic?.channel ?? sourceSegment?.channel,
-      done: type === 'task' ? done : undefined,
-      ...(type === 'task' ? taskFields : {}),
+      ...(type === 'task' ? { ...progress, ...taskFields } : {}),
       related: related.length ? [...new Set(related)] : undefined,
       origin: 'manual',
       evidence: topic?.evidence,
@@ -529,121 +570,214 @@ export function TopicEditor({
       }}
     >
       <form className="rd-form rd-topic-form object-editor" onSubmit={(event) => void submit(event)}>
-        <fieldset disabled={saving} className="object-editor-fields">
-          <div className="object-editor-heading">
-            {type === 'task' && (
-              <label className="object-task-check">
+        <div className="object-editor-body">
+          {(navigation?.back || navigation?.forward) && (
+            <nav className="object-detail-nav" aria-label={t('История объектов', 'Object history')}>
+              <button
+                type="button"
+                disabled={!navigation.back || saving}
+                onClick={() => leave(navigation.back)}
+                aria-keyshortcuts="Meta+[ Alt+ArrowLeft"
+              >
+                {t('← Назад', '← Back')}
+              </button>
+              <button
+                type="button"
+                disabled={!navigation.forward || saving}
+                onClick={() => leave(navigation.forward)}
+                aria-keyshortcuts="Meta+] Alt+ArrowRight"
+              >
+                {t('Вперёд →', 'Forward →')}
+              </button>
+            </nav>
+          )}
+          <fieldset disabled={saving || locked} className="object-editor-fields">
+            <div className="object-editor-heading">
+              <textarea
+                rows={1}
+                aria-label={t('Название', 'Title')}
+                data-initial-field
+                placeholder={
+                  type === 'task'
+                    ? t('Название задачи', 'Task title')
+                    : t('Название объекта', 'Object title')
+                }
+                value={title}
+                onChange={(event) => setTitle(event.target.value)}
+                maxLength={Math.max(maxTopicTitle, topic?.title.length ?? 0)}
+                required
+                autoFocus
+              />
+            </div>
+            <div className="object-editor-types">
+              {initialType !== 'task' && (
+                <Select
+                  aria-label={t('Тип объекта', 'Object type')}
+                  value={type}
+                  onChange={(event) => setType(event.target.value)}
+                >
+                  {builtInTopicTypes
+                    .filter(
+                      (value) =>
+                        (value !== 'task' || prefs.showTasks) &&
+                        (value !== 'fact' || topic?.type === 'fact'),
+                    )
+                    .map((value) => (
+                      <option key={value} value={value}>
+                        {topicName(value)}
+                      </option>
+                    ))}
+                  {labels.map(({ name, key }) => (
+                    <option key={key} value={key}>
+                      {name}
+                    </option>
+                  ))}
+                  <option value={newCustomType}>{t('Новый тип…', 'New type…')}</option>
+                </Select>
+              )}
+              {type === 'task' && <TaskStatus topic={progress} onChange={setProgress} />}
+            </div>
+            {type === newCustomType && (
+              <label className="object-custom-type">
+                <span>{t('Название типа', 'Type name')}</span>
                 <input
-                  type="checkbox"
-                  checked={done}
-                  onChange={(event) => setDone(event.target.checked)}
-                  aria-label={t('Выполнено', 'Done')}
+                  aria-label={t('Название типа', 'Type name')}
+                  placeholder={t('Например, Компания', 'For example, Company')}
+                  value={customType}
+                  maxLength={maxCustomType}
+                  onChange={(event) => setCustomType(event.target.value)}
+                  required
                 />
-                <span aria-hidden>{done && <Check size={14} />}</span>
+                <small>
+                  {t(
+                    'Одинаковые названия объединяются без учёта регистра.',
+                    'Names are matched regardless of case.',
+                  )}
+                </small>
               </label>
             )}
             <textarea
-              ref={titleField}
-              rows={1}
-              aria-label={t('Название', 'Title')}
-              data-initial-field
-              placeholder={
-                type === 'task'
-                  ? t('Название задачи', 'Task title')
-                  : t('Название объекта', 'Object title')
-              }
-              value={title}
-              onChange={(event) => setTitle(event.target.value)}
-              maxLength={Math.max(maxTopicTitle, topic?.title.length ?? 0)}
-              required
-              autoFocus
+              aria-label={t('Описание', 'Description')}
+              placeholder={t('Описание', 'Description')}
+              value={description}
+              rows={3}
+              maxLength={maxTopicDescription}
+              onChange={(event) => setDescription(event.target.value)}
             />
-          </div>
-          {initialType !== 'task' && (
-            <Select
-              aria-label={t('Тип объекта', 'Object type')}
-              value={type}
-              onChange={(event) => setType(event.target.value)}
-            >
-              {builtInTopicTypes
-                .filter(
-                  (value) =>
-                    (value !== 'task' || prefs.showTasks) &&
-                    (value !== 'fact' || topic?.type === 'fact'),
-                )
-                .map((value) => (
-                  <option key={value} value={value}>
-                    {topicName(value)}
-                  </option>
-                ))}
-              {labels.map(({ name, key }) => (
-                <option key={key} value={key}>
-                  {name}
-                </option>
-              ))}
-              <option value={newCustomType}>{t('Новый тип…', 'New type…')}</option>
-            </Select>
-          )}
-          {type === newCustomType && (
-            <label className="object-custom-type">
-              <span>{t('Название типа', 'Type name')}</span>
-              <input
-                aria-label={t('Название типа', 'Type name')}
-                placeholder={t('Например, Компания', 'For example, Company')}
-                value={customType}
-                maxLength={maxCustomType}
-                onChange={(event) => setCustomType(event.target.value)}
-                required
-              />
-              <small>
-                {t(
-                  'Одинаковые названия объединяются без учёта регистра.',
-                  'Names are matched regardless of case.',
-                )}
-              </small>
-            </label>
-          )}
-          <textarea
-            aria-label={t('Описание', 'Description')}
-            placeholder={t('Описание', 'Description')}
-            value={description}
-            rows={3}
-            maxLength={maxTopicDescription}
-            onChange={(event) => setDescription(event.target.value)}
-          />
-          {type === 'task' && (
-            <TaskFields value={taskFields} onChange={setTaskFields} onValidityChange={setTaskValid} />
-          )}
-          {prefs.showObjects && (
-            <ObjectRelations
-              objects={choices}
-              value={[...new Set(linked)]}
-              customTypes={names}
-              disabled={saving}
-              onChange={setRelated}
-              onCreate={(title, type, customType) => {
-                const object: Topic = {
-                  id: crypto.randomUUID(),
-                  type,
-                  customType,
-                  title,
-                  at: 0,
-                  origin: 'manual',
+            {type === 'task' && (
+              <TaskFields value={taskFields} onChange={setTaskFields} onValidityChange={setTaskValid} />
+            )}
+            {prefs.showObjects && (
+              <ObjectRelations
+                objects={choices}
+                incoming={incoming}
+                tasksEnabled={prefs.showTasks}
+                inspect={
+                  navigation ? (target) => leave(() => navigation.inspect(topicKey(target))) : undefined
                 }
-                setCreated((current) => [...current, object])
-                setRelated((current) => [...current, object.id])
-              }}
-            />
-          )}
-          {sources && (
-            <section className="object-source-preview" aria-label={t('Источник', 'Source')}>
-              <small>{t('Источник', 'Source')}</small>
-              <strong>{sources.title}</strong>
-              {sourceSegment && <p>{sourceSegment.text}</p>}
+                created={created}
+                value={[...new Set(linked)]}
+                customTypes={names}
+                disabled={saving}
+                onChange={(ids) => {
+                  // Keep the original occurrence IDs for links that did not change.
+                  const retained = related.filter((_, n) => ids.includes(linked[n]))
+                  setRelated([...retained, ...ids.filter((id) => !linked.includes(id))])
+                }}
+                onCreate={(title, type, customType) => {
+                  const object: Topic = {
+                    id: crypto.randomUUID(),
+                    type,
+                    customType,
+                    title,
+                    at: 0,
+                    origin: 'manual',
+                  }
+                  setCreated((current) => [...current, object])
+                  setRelated((current) => [...current, object.id])
+                }}
+              />
+            )}
+            {sources && !navigation && (
+              <section className="object-source-preview" aria-label={t('Источник', 'Source')}>
+                <small>{t('Источник', 'Source')}</small>
+                <strong>{sources.title}</strong>
+                {sourceSegment && <p>{sourceSegment.text}</p>}
+              </section>
+            )}
+          </fieldset>
+          {navigation && group && !!topicSources(group).length && (
+            <section className="object-source-preview">
+              <small>{mentionCount(topicSources(group).length)}</small>
+              {topicSources(group).map((item) => {
+                const selected = item.entry.id === entry?.id && item.topic.id === topic?.id
+                const preview =
+                  selected && !item.topic.evidence?.length ? sourceSegment?.text : undefined
+                return (
+                  <div key={item.entry.id + ':' + item.topic.id}>
+                    <button type="button" onClick={() => leave(() => navigation.openSource(item))}>
+                      <ArrowUpRight size={14} />
+                      <strong>{item.entry.title}</strong>
+                      {item.topic.channel && item.entry.kind !== 'dictation' && (
+                        <time>{time(item.topic.at)}</time>
+                      )}
+                    </button>
+                    {!selected && (
+                      <button
+                        type="button"
+                        className="object-source-occurrence"
+                        onClick={() => leave(() => navigation.inspect(group.key, item))}
+                      >
+                        <ObjectSymbol topic={item.topic} />
+                        {item.topic.title}
+                      </button>
+                    )}
+                    {preview && <p>{preview}</p>}
+                    {item.topic.evidence?.map((quote, i) => (
+                      <button
+                        key={i}
+                        className="object-source-quote"
+                        type="button"
+                        onClick={() => leave(() => navigation.openSource(item, quote))}
+                      >
+                        {item.entry.kind !== 'dictation' && <time>{time(quote.at)}</time>}
+                        <span>{quote.quote}</span>
+                      </button>
+                    ))}
+                  </div>
+                )
+              })}
             </section>
           )}
-        </fieldset>
+          {locked && (
+            <p role="status">
+              {t(
+                'Редактирование доступно после обработки записи.',
+                'Editing will be available after the recording is processed.',
+              )}
+            </p>
+          )}
+        </div>
+        {navigationBlocked && dirty && (
+          <p role="status">
+            {t('Сначала сохраните изменения или отмените их.', 'Save or cancel your changes first.')}
+          </p>
+        )}
         <div className="actions">
+          {remove && (
+            <IconButton
+              className="object-delete"
+              label={
+                type === 'task'
+                  ? t('Удалить задачу', 'Delete task')
+                  : t('Удалить объект', 'Delete object')
+              }
+              disabled={saving || locked}
+              onClick={() => leave(remove)}
+            >
+              <Trash2 size={16} />
+            </IconButton>
+          )}
           <button type="button" className="secondary" disabled={saving} onClick={close}>
             {t('Отмена', 'Cancel')}
           </button>
@@ -848,7 +982,7 @@ function Rewrite({
 }
 
 type Dialog =
-  | { kind: 'title' | 'date' | 'rewrite' | 'transcribe' | 'delete' }
+  | { kind: 'date' | 'rewrite' | 'transcribe' | 'delete' }
   | { kind: 'dictation' }
   | { kind: 'segment'; row: number }
   | { kind: 'topic'; topic?: Topic; row?: number }
@@ -873,6 +1007,10 @@ export function Detail({
   const [saved, setSaved] = useState<Entry>()
   const [saving, setSaving] = useState(false)
   const [dialog, setDialog] = useState<Dialog | null>(null)
+  const [editing, setEditing] = useState(false)
+  const [deleting, setDeleting] = useState<Topic>()
+  const [seekRequest, setSeekRequest] = useState(0)
+  const followedRequest = useRef(0)
   const [tab, setTab] = useState<Tab>(() => {
     if (at >= 0 && e.segments.length) return 'transcript'
     return notesFirst || (!e.segments.length && !!e.notes) || (e.kind === 'note' && !e.tracks.length)
@@ -903,12 +1041,15 @@ export function Detail({
     const channel =
       objectTarget?.id === e.id && objectTarget.at === at ? objectTarget.channel : undefined
     setTab('transcript')
+    setSeekRequest((n) => n + 1)
     setSelected(segmentIndex(entry.segments, at, channel))
     player.current?.seek(at)
   }, [at, e.id, entry.segments])
   useEffect(() => {
-    if (tab === 'transcript' && selected >= 0) target.current?.scrollIntoView({ block: 'nearest' })
-  }, [tab, selected])
+    if (seekRequest === followedRequest.current) return
+    followedRequest.current = seekRequest
+    if (selected >= 0) target.current?.scrollIntoView({ block: 'nearest' })
+  }, [seekRequest, selected])
 
   function keep(next: Draft | undefined) {
     if (next) drafts.set(e.id, next)
@@ -939,6 +1080,22 @@ export function Detail({
       }
     }
     keep(Object.keys(changes).length ? { base: original, patch: changes } : undefined)
+  }
+  async function rename(value: string) {
+    setEditing(false)
+    const title = value.trim()
+    if (!title || title === entry.title) return
+    if (draft) return stage({ title })
+    setSaving(true)
+    const updated = await call<Entry>({
+      op: 'save',
+      id: e.id,
+      revision: base.updatedAt,
+      patch: { title },
+    })
+    setSaving(false)
+    if (updated) setSaved(updated)
+    else stage({ title })
   }
   async function save() {
     if (!draft || saving) return
@@ -976,6 +1133,7 @@ export function Detail({
     const row = segmentIndex(entry.segments, at, channel)
     if (row >= 0) {
       setSelected(row)
+      setSeekRequest((n) => n + 1)
       setTab('transcript')
     }
   }
@@ -1006,18 +1164,78 @@ export function Detail({
               {typeof entry.endedAt === 'number' ? ' – ' + stamp(entry.endedAt) : ''}
             </span>
           </button>
+          <div className="rd-heading-actions">
+            {(hasAudio || busy(e)) && (
+              <button
+                className={entry.segments.length ? 'secondary' : 'primary'}
+                disabled={locked || saving || !!draft}
+                onClick={() => {
+                  if (entry.segments.length) setDialog({ kind: 'transcribe' })
+                  else void call({ op: 'transcribe', id: e.id })
+                }}
+              >
+                <RotateCcw size={14} />
+                {busy(e)
+                  ? t('Обработка…', 'Processing…')
+                  : entry.segments.length
+                    ? t('Расшифровать снова', 'Transcribe again')
+                    : t('Расшифровать', 'Transcribe')}
+              </button>
+            )}
+            {!!entry.segments.length && (
+              <button
+                className={entry.analysisSummary ? 'secondary' : 'primary'}
+                disabled={locked || saving || !!draft}
+                onClick={() => void analyze()}
+              >
+                <Sparkles size={14} />
+                {analyzing ? t('Анализируем…', 'Analyzing…') : t('Анализ с ИИ', 'Analyze with AI')}
+              </button>
+            )}
+            <IconButton
+              label={t('Удалить запись', 'Delete recording')}
+              disabled={locked || saving}
+              onClick={() => setDialog({ kind: 'delete' })}
+            >
+              <Trash2 size={16} />
+            </IconButton>
+          </div>
         </div>
         <div className="rd-title">
           <h1>
-            <button
-              type="button"
-              className="rd-title-edit"
-              disabled={saving}
-              onClick={() => setDialog({ kind: 'title' })}
-              data-hint={t('Изменить название', 'Edit title')}
-            >
-              {entry.title}
-            </button>
+            {editing ? (
+              <textarea
+                rows={1}
+                className="rd-title-edit"
+                aria-label={t('Название записи', 'Recording title')}
+                autoFocus
+                defaultValue={entry.title}
+                onFocus={(event) => event.target.select()}
+                onBlur={(event) => void rename(event.currentTarget.value)}
+                onKeyDown={(event) => {
+                  if (event.nativeEvent.isComposing) return
+                  if (event.key === 'Escape') {
+                    event.preventDefault()
+                    event.currentTarget.value = entry.title
+                    event.currentTarget.blur()
+                  }
+                  if (event.key === 'Enter') {
+                    event.preventDefault()
+                    event.currentTarget.blur()
+                  }
+                }}
+              />
+            ) : (
+              <button
+                type="button"
+                className="rd-title-edit"
+                disabled={saving}
+                onClick={() => setEditing(true)}
+                data-hint={t('Изменить название', 'Edit title')}
+              >
+                {entry.title}
+              </button>
+            )}
           </h1>
         </div>
       </header>
@@ -1103,13 +1321,6 @@ export function Detail({
               <Plus size={17} />
             </IconButton>
           )}
-          <IconButton
-            label={t('Удалить запись', 'Delete recording')}
-            disabled={locked || saving}
-            onClick={() => setDialog({ kind: 'delete' })}
-          >
-            <Trash2 size={16} />
-          </IconButton>
         </div>
       </div>
 
@@ -1252,13 +1463,14 @@ export function Detail({
                     <div className="rd-topic-symbol" data-type={topic.type}>
                       <Icon size={17} />
                     </div>
-                    <div className="rd-topic-text">
+                    <button
+                      className="rd-topic-text rd-topic-open"
+                      disabled={saving}
+                      onClick={() => setDialog({ kind: 'topic', topic })}
+                    >
                       <strong>{topic.title}</strong>
-                      <span>
-                        {topicLabel(topic)}
-                        {topic.done && t(' · Выполнено', ' · Done')}
-                      </span>
-                    </div>
+                      <span>{topicLabel(topic)}</span>
+                    </button>
                     <div className="rd-topic-actions">
                       {row >= 0 && entry.kind !== 'dictation' && (
                         <button
@@ -1270,30 +1482,12 @@ export function Detail({
                         </button>
                       )}
                       {topic.type === 'task' && (
-                        <IconButton
-                          label={
-                            topic.done
-                              ? t('Вернуть в работу', 'Reopen task')
-                              : t('Отметить выполненной', 'Mark as done')
-                          }
-                          aria-pressed={!!topic.done}
+                        <TaskStatus
+                          topic={topic}
                           disabled={saving}
-                          onClick={() => putTopic({ ...topic, done: !topic.done })}
-                        >
-                          <Check size={16} />
-                        </IconButton>
+                          onChange={(patch) => putTopic({ ...topic, ...patch })}
+                        />
                       )}
-                      <IconButton
-                        label={
-                          topic.type === 'task'
-                            ? t('Изменить задачу', 'Edit task')
-                            : t('Редактировать объект', 'Edit object')
-                        }
-                        disabled={saving}
-                        onClick={() => setDialog({ kind: 'topic', topic })}
-                      >
-                        <Pencil size={14} />
-                      </IconButton>
                       <IconButton
                         label={
                           topic.type === 'task'
@@ -1301,9 +1495,7 @@ export function Detail({
                             : t('Удалить объект', 'Delete object')
                         }
                         disabled={saving}
-                        onClick={() =>
-                          stage({ objects: entry.objects.filter((item) => item.id !== topic.id) })
-                        }
+                        onClick={() => setDeleting(topic)}
                       >
                         <Trash2 size={14} />
                       </IconButton>
@@ -1328,8 +1520,16 @@ export function Detail({
         </section>
       )}
 
-      {(dialog?.kind === 'title' || dialog?.kind === 'date') && (
-        <MetadataEditor entry={entry} field={dialog.kind} close={close} save={stage} />
+      {dialog?.kind === 'date' && <DateEditor entry={entry} close={close} save={stage} />}
+      {deleting && (
+        <ObjectDelete
+          item={{ entry, topic: deleting, when: entry.createdAt + deleting.at }}
+          close={() => setDeleting(undefined)}
+          remove={() => {
+            stage({ objects: entry.objects.filter((item) => item.id !== deleting.id) })
+            return true
+          }}
+        />
       )}
       {dialog?.kind === 'dictation' && (
         <DictationEditor
@@ -1415,43 +1615,7 @@ export function Detail({
           </div>
         </Modal>
       )}
-      {dockHost &&
-        createPortal(
-          <div className="rd-dock">
-            {' '}
-            <div className="rd-dock-actions">
-              {(hasAudio || busy(e)) && (
-                <button
-                  className="secondary"
-                  disabled={locked || saving || !!draft}
-                  onClick={() => {
-                    if (entry.segments.length) setDialog({ kind: 'transcribe' })
-                    else void call({ op: 'transcribe', id: e.id })
-                  }}
-                >
-                  <RotateCcw size={14} />
-                  {busy(e)
-                    ? t('Обработка…', 'Processing…')
-                    : entry.segments.length
-                      ? t('Расшифровать снова', 'Transcribe again')
-                      : t('Расшифровать', 'Transcribe')}
-                </button>
-              )}
-              {!!entry.segments.length && (
-                <button
-                  className="secondary"
-                  disabled={locked || saving || !!draft}
-                  onClick={() => void analyze()}
-                >
-                  <Sparkles size={14} />
-                  {analyzing ? t('Анализируем…', 'Analyzing…') : t('Анализ с ИИ', 'Analyze with AI')}
-                </button>
-              )}
-            </div>
-            {dock}
-          </div>,
-          dockHost,
-        )}
+      {dockHost && createPortal(<div className="rd-dock">{dock}</div>, dockHost)}
     </article>
   )
 }
@@ -1480,167 +1644,10 @@ function ObjectSymbol({ topic }: { topic: Topic }) {
   )
 }
 
-type GraphNode = {
-  key: string
-  label: string
-  caption: string
-  icon: typeof Shapes
-  type: string
-  activate: () => void
-  links: Set<string>
-}
-
-function ObjectGraph({
-  group,
-  linked,
-  all,
-  select,
-  jump,
-  inspect,
-}: {
-  group: TopicGroup
-  linked: TopicGroup[]
-  all: Map<string, TopicGroup>
-  select: (key: string) => void
-  jump: (occurrence: TopicOccurrence) => void
-  inspect: () => void
-}) {
-  const [offset, setOffset] = useState(0)
-  const [hover, setHover] = useState('')
-  const sources = [...new Map(topicSources(group).map((source) => [source.entry.id, source])).values()]
-  // Six slots keep labels readable without a physics loop or a constantly running canvas.
-  const pageSize = 6
-  const pages = Math.ceil(linked.length / pageSize)
-  const page = Math.min(offset, Math.max(0, pages - 1))
-  const start = page * pageSize
-  const describe = (node: TopicGroup): GraphNode => {
-    const { topic } = node.primary
-    return {
-      key: node.key,
-      label: topic.title,
-      caption: topicLabel(topic),
-      icon: topicIcons[topic.type],
-      type: topic.type,
-      activate: node === group ? inspect : () => select(node.key),
-      links: node.links,
-    }
-  }
-  const adjacent = linked.slice(start, start + pageSize)
-  const nodes = [describe(group), ...adjacent.map(describe)]
-  if (pages === 1) {
-    const visible = new Set(nodes.map((n) => n.key))
-    outer: for (const n of adjacent) {
-      for (const key of n.links) {
-        if (nodes.length > pageSize) break outer
-        const target = all.get(key)
-        if (target && !visible.has(key)) {
-          nodes.push(describe(target))
-          visible.add(key)
-        }
-      }
-    }
-  }
-  const chain =
-    nodes.length === 3 && !nodes[0].links.has(nodes[2].key) && !nodes[2].links.has(nodes[0].key)
-  const positions = nodes.map((_, i) => {
-    if (nodes.length === 2) return { x: i ? 71 : 29, y: i ? 41 : 59 }
-    if (chain) return { x: 18 + 32 * i, y: i === 1 ? 32 : 63 }
-    if (!i) return { x: 50, y: 50 }
-    const step = (2 * Math.PI) / (nodes.length - 1)
-    const angle = (i - 1) * step - (nodes.length === 3 ? 0 : Math.PI / 2)
-    return { x: 50 + 32 * Math.cos(angle), y: 50 + 36 * Math.sin(angle) }
-  })
-  const connected = (n: GraphNode, m: GraphNode) => n.links.has(m.key) || m.links.has(n.key)
-  const highlighted = nodes.find((node) => node.key === hover)
-  return (
-    <section
-      className="rd-graph"
-      aria-label={t('Граф объектов и источников', 'Objects and sources graph')}
-    >
-      <div className="rd-graph-layout" data-small={nodes.length < 4}>
-        <svg
-          className="rd-graph-edges"
-          viewBox="0 0 100 100"
-          preserveAspectRatio="none"
-          aria-hidden="true"
-        >
-          {nodes.map((node, i) =>
-            nodes
-              .slice(0, i)
-              .map(
-                (other, j) =>
-                  connected(node, other) && (
-                    <line
-                      key={i + '-' + j}
-                      data-highlight={node === highlighted || other === highlighted}
-                      data-source={node.type === 'source' || other.type === 'source'}
-                      x1={positions[i].x}
-                      y1={positions[i].y}
-                      x2={positions[j].x}
-                      y2={positions[j].y}
-                      vectorEffect="non-scaling-stroke"
-                    />
-                  ),
-              ),
-          )}
-        </svg>
-        {nodes.map((node, i) => {
-          const Icon = node.icon
-          return (
-            <button
-              key={node.key}
-              type="button"
-              className={'rd-graph-node' + (i === 0 ? ' rd-graph-center' : '')}
-              style={{ left: positions[i].x + '%', top: positions[i].y + '%' }}
-              data-type={node.type}
-              data-dim={!!highlighted && node !== highlighted && !connected(highlighted, node)}
-              data-hint={node.label + ' · ' + node.caption}
-              onPointerEnter={() => setHover(node.key)}
-              onPointerLeave={() => setHover('')}
-              onClick={node.activate}
-            >
-              <span className="rd-graph-icon">
-                <Icon size={17} aria-hidden="true" />
-              </span>
-              <strong>{node.label}</strong>
-              <small>{node.caption}</small>
-            </button>
-          )
-        })}
-      </div>
-      {!!sources.length && (
-        <div className="object-graph-sources">
-          <h3>{t('Источники', 'Sources')}</h3>
-          {sources.map((source) => (
-            <button key={source.entry.id} onClick={() => jump(source)}>
-              <ArrowUpRight size={14} />
-              <span>{source.entry.title}</span>
-            </button>
-          ))}
-        </div>
-      )}
-      {pages > 1 && (
-        <div className="rd-graph-pagination">
-          <button type="button" disabled={page === 0} onClick={() => setOffset(page - 1)}>
-            {t('Назад', 'Previous')}
-          </button>
-          <span aria-live="polite">
-            {page + 1} / {pages}
-          </span>
-          <button type="button" disabled={page >= pages - 1} onClick={() => setOffset(page + 1)}>
-            {t('Далее', 'Next')}
-          </button>
-        </div>
-      )}
-    </section>
-  )
-}
-
 type ObjectsFilters = {
   mode: 'timeline' | 'cloud' | 'graph'
   filter: string
   query: string
-  active?: string
 }
 let objectsFilters: ObjectsFilters = { mode: 'timeline', filter: 'all', query: '' }
 const objectViews = [
@@ -1649,18 +1656,17 @@ const objectViews = [
   { key: 'graph', Icon: Network, label: () => t('Граф', 'Graph') },
 ] as const
 
-type ObjectDialog = { kind: 'create' } | { kind: 'edit' | 'remove'; occurrence: TopicOccurrence }
+type ObjectDialog = { kind: 'create' } | { kind: 'remove'; occurrence: TopicOccurrence }
 
 export function ObjectsView({ s, open }: { s: Snapshot; open: (id: string, at?: number) => void }) {
   const [mode, setMode] = useState(objectsFilters.mode)
   const [filter, setFilter] = useState(objectsFilters.filter)
   const [query, setQuery] = useState(objectsFilters.query)
-  const [active, setActive] = useState(objectsFilters.active)
-  const [inspected, setInspected] = useState<{ key: string; occurrence?: TopicOccurrence }>()
   const [dialog, setDialog] = useState<ObjectDialog>()
-  const history = useRef<{ key: string; occurrence?: TopicOccurrence }[]>([])
+  const [history, setHistory] = useState<TopicOccurrence[]>([])
   const [historyIndex, setHistoryIndex] = useState(-1)
-  const [removing, setRemoving] = useState(false)
+  // Freeze the source revision while editing. A concurrent sync must not rebase a draft silently.
+  const displayed = history[historyIndex]
   const language = locale()
   const index = useMemo(
     () => objectIndex(s.entries, s.prefs),
@@ -1693,13 +1699,6 @@ export function ObjectsView({ s, open }: { s: Snapshot; open: (id: string, at?: 
     const keys = new Set(visible.map(({ topic }) => topicKey(topic)))
     return [...keys].map((key) => index.groups.get(key)!)
   }, [index, visible])
-  const focus = (active && index.groups.get(active)) || groups[0]
-  const inspector = inspected ? index.groups.get(inspected.key) : undefined
-  const displayed =
-    inspector?.occurrences.find(
-      ({ entry, topic }) =>
-        entry.id === inspected?.occurrence?.entry.id && topic.id === inspected.occurrence.topic.id,
-    ) ?? inspector?.primary
   const types = [
     ...builtInTopicTypes
       .filter(
@@ -1711,8 +1710,8 @@ export function ObjectsView({ s, open }: { s: Snapshot; open: (id: string, at?: 
     ...customTypes,
   ]
   useEffect(() => {
-    objectsFilters = { mode, filter: filterKey, query, active }
-  }, [mode, filterKey, query, active])
+    objectsFilters = { mode, filter: filterKey, query }
+  }, [mode, filterKey, query])
 
   const days = useMemo(() => {
     const dayLabels = new Intl.DateTimeFormat(language, {
@@ -1738,110 +1737,32 @@ export function ObjectsView({ s, open }: { s: Snapshot; open: (id: string, at?: 
     open(entry.id, hasSegment ? at : undefined)
   }
 
-  function linkedGroups(group: TopicGroup) {
-    return [...group.links]
-      .map((key) => index.groups.get(key)!)
-      .sort((a, b) => a.primary.topic.title.localeCompare(b.primary.topic.title, language))
+  function inspect(key: string, occurrence = index.groups.get(key)?.primary) {
+    if (!occurrence) return
+    setDialog(undefined)
+    setHistory([...history.slice(0, historyIndex + 1), occurrence])
+    setHistoryIndex(historyIndex + 1)
   }
 
-  function inspect(key: string, occurrence?: TopicOccurrence) {
-    setActive(key)
-    const next = { key, occurrence }
-    if (history.current[historyIndex]?.key !== key) {
-      history.current = [...history.current.slice(0, historyIndex + 1), next]
-      setHistoryIndex(history.current.length - 1)
-    }
-    setInspected(next)
-  }
-  function go(delta: number) {
-    const next = historyIndex + delta
-    if (next < 0 || next >= history.current.length) return
-    setHistoryIndex(next)
-    setActive(history.current[next].key)
-    setInspected(history.current[next])
-  }
   function closeInspector() {
-    setInspected(undefined)
-    history.current = []
+    setHistory([])
     setHistoryIndex(-1)
+    setDialog(undefined)
   }
-  useEffect(() => {
-    if (!inspected || dialog) return
-    function navigate(event: KeyboardEvent) {
-      if ((event.metaKey && event.key === '[') || (event.altKey && event.key === 'ArrowLeft')) {
-        event.preventDefault()
-        event.stopPropagation()
-        go(-1)
-      } else if ((event.metaKey && event.key === ']') || (event.altKey && event.key === 'ArrowRight')) {
-        event.preventDefault()
-        event.stopPropagation()
-        go(1)
-      }
-    }
-    function mouse(event: MouseEvent) {
-      if (event.button !== 3 && event.button !== 4) return
-      event.preventDefault()
-      event.stopPropagation()
-      go(event.button === 3 ? -1 : 1)
-    }
-    function suppressMouseNavigation(event: MouseEvent) {
-      if (event.button === 3 || event.button === 4) event.preventDefault()
-    }
-    window.addEventListener('keydown', navigate, true)
-    window.addEventListener('mouseup', mouse, true)
-    window.addEventListener('mousedown', suppressMouseNavigation, true)
-    return () => {
-      window.removeEventListener('keydown', navigate, true)
-      window.removeEventListener('mouseup', mouse, true)
-      window.removeEventListener('mousedown', suppressMouseNavigation, true)
-    }
-  }, [inspected, dialog, historyIndex])
 
   async function save(topic: Topic) {
-    const occurrence = dialog?.kind === 'edit' ? dialog.occurrence : undefined
-    const saved = await saveTopic(occurrence, topic)
-    if (!saved) return false
-    if (!occurrence) {
+    if (!(await saveTopic(displayed, topic))) return false
+    if (!displayed) {
       setQuery('')
       setFilter('all')
     }
-    inspect(topicKey(topic), { entry: saved, topic, when: saved.createdAt + topic.at })
     return true
   }
 
-  async function remove(occurrence: TopicOccurrence) {
-    if (removing) return
-    setRemoving(true)
-    try {
-      if (!(await removeTopic(occurrence))) return
-      setDialog(undefined)
-      if (inspector?.occurrences.length === 1) setInspected(undefined)
-    } finally {
-      setRemoving(false)
-    }
-  }
-
-  function occurrenceActions(occurrence: TopicOccurrence) {
-    const { entry } = occurrence
-    const locked = busy(entry) || s.analyzing.includes(entry.id)
-    return (
-      <div className="rd-object-actions">
-        <IconButton
-          label={t('Редактировать объект', 'Edit object')}
-          disabled={locked}
-          onClick={() => setDialog({ kind: 'edit', occurrence })}
-        >
-          <Pencil size={15} />
-        </IconButton>
-        <IconButton
-          label={t('Удалить объект', 'Delete object')}
-          disabled={locked}
-          onClick={() => setDialog({ kind: 'remove', occurrence })}
-        >
-          <Trash2 size={15} />
-        </IconButton>
-      </div>
-    )
+  const locked = ({ entry }: TopicOccurrence) => busy(entry) || s.analyzing.includes(entry.id)
+  function requestRemoval(occurrence: TopicOccurrence) {
+    closeInspector()
+    setDialog({ kind: 'remove', occurrence })
   }
 
   function occurrenceRow(occurrence: TopicOccurrence) {
@@ -1855,10 +1776,16 @@ export function ObjectsView({ s, open }: { s: Snapshot; open: (id: string, at?: 
             <span>
               {entry.objectRecord ? topicLabel(topic) : entry.title}
               {topic.channel && entry.kind !== 'dictation' && ' · ' + time(topic.at)}
-              {topic.done && t(' · Выполнено', ' · Done')}
             </span>
           </span>
         </button>
+        {topic.type === 'task' && (
+          <TaskStatus
+            topic={topic}
+            disabled={locked(occurrence)}
+            onChange={(patch) => void saveTopic(occurrence, { ...topic, ...patch, origin: 'manual' })}
+          />
+        )}
         {!entry.objectRecord && (
           <IconButton
             label={t('Открыть источник', 'Open source') + ' · ' + entry.title}
@@ -1867,6 +1794,18 @@ export function ObjectsView({ s, open }: { s: Snapshot; open: (id: string, at?: 
             <ArrowUpRight size={16} />
           </IconButton>
         )}
+        <IconButton
+          className="object-delete"
+          label={
+            topic.type === 'task'
+              ? t('Удалить задачу', 'Delete task')
+              : t('Удалить объект', 'Delete object')
+          }
+          disabled={locked(occurrence)}
+          onClick={() => requestRemoval(occurrence)}
+        >
+          <Trash2 size={15} />
+        </IconButton>
       </li>
     )
   }
@@ -1892,7 +1831,6 @@ export function ObjectsView({ s, open }: { s: Snapshot; open: (id: string, at?: 
               value={query}
               onChange={(event) => {
                 setQuery(event.target.value)
-                setActive(undefined)
               }}
             />
           </label>
@@ -1903,7 +1841,6 @@ export function ObjectsView({ s, open }: { s: Snapshot; open: (id: string, at?: 
             value={filterKey}
             onChange={(event) => {
               setFilter(event.target.value)
-              setActive(undefined)
             }}
           >
             <option value="all">{t('Все типы', 'All types')}</option>
@@ -1957,215 +1894,38 @@ export function ObjectsView({ s, open }: { s: Snapshot; open: (id: string, at?: 
         ))}
 
       {mode === 'cloud' && !!groups.length && (
-        <div className="rd-cloud">
-          {types.map(({ key, name }) => {
-            const nodes = groups.filter(({ primary }) => topicTypeKey(primary.topic) === key)
-            if (!nodes.length) return null
-            return (
-              <section key={key} className="rd-cloud-cluster">
-                <h2>{name}</h2>
-                <div className="rd-cloud-nodes">
-                  {nodes.map((node) => {
-                    const sources = topicSources(node).length
-                    return (
-                      <button
-                        key={node.key}
-                        className="rd-cloud-node"
-                        onClick={() => inspect(node.key)}
-                      >
-                        <span>{node.primary.topic.title}</span>
-                        {sources > 0 && <small aria-label={mentionCount(sources)}>{sources}</small>}
-                      </button>
-                    )
-                  })}
-                </div>
-              </section>
-            )
-          })}
-        </div>
+        <ObjectCloud groups={groups} inspect={inspect} label={topicLabel} />
       )}
-
-      {mode === 'graph' && focus && !!groups.length && (
-        <div className="rd-graph-section">
-          <Select
-            className="rd-graph-picker"
-            value={focus.key}
-            aria-label={t('Объект в центре графа', 'Graph focus')}
-            onChange={(event) => setActive(event.target.value)}
-          >
-            {(groups.includes(focus) ? groups : [focus, ...groups]).map(({ key, primary }) => (
-              <option key={key} value={key}>
-                {primary.topic.title} · {topicLabel(primary.topic)}
-              </option>
-            ))}
-          </Select>
-          <ObjectGraph
-            key={focus.key}
-            group={focus}
-            linked={linkedGroups(focus)}
-            all={index.groups}
-            select={inspect}
-            jump={openSource}
-            inspect={() => inspect(focus.key)}
-          />
-        </div>
+      {mode === 'graph' && !!groups.length && (
+        <ObjectGraph groups={groups} inspect={inspect} label={topicLabel} icons={topicIcons} />
       )}
-
-      {inspector && displayed && !dialog && (
-        <Modal title={displayed.topic.title} close={closeInspector}>
-          <div className="rd-object-inspector object-detail-sheet">
-            <nav className="object-detail-nav" aria-label={t('История объектов', 'Object history')}>
-              <button
-                disabled={historyIndex <= 0}
-                onClick={() => go(-1)}
-                aria-keyshortcuts="Meta+[ Alt+ArrowLeft"
-              >
-                {t('← Назад', '← Back')}
-              </button>
-              <button
-                disabled={historyIndex >= history.current.length - 1}
-                onClick={() => go(1)}
-                aria-keyshortcuts="Meta+] Alt+ArrowRight"
-              >
-                {t('Вперёд →', 'Forward →')}
-              </button>
-              <span>{mentionCount(topicSources(inspector).length)}</span>
-            </nav>
-            <div className="rd-object-meta">
-              <ObjectSymbol topic={displayed.topic} />
-              <span>
-                {topicLabel(displayed.topic)}
-                {displayed.topic.done && t(' · Выполнено', ' · Done')}
-              </span>
-              {occurrenceActions(displayed)}
-            </div>
-            {displayed.topic.type === 'task' &&
-              (displayed.topic.scheduledAt || displayed.topic.assignee || displayed.topic.priority) && (
-                <div className="rd-task-meta">
-                  {displayed.topic.scheduledAt && (
-                    <span>
-                      <CalendarClock size={14} />
-                      {new Date(displayed.topic.scheduledAt).toLocaleString(locale(), {
-                        dateStyle: 'medium',
-                        timeStyle: 'short',
-                      })}
-                    </span>
-                  )}
-                  {displayed.topic.priority && (
-                    <span>
-                      {t('Приоритет: ', 'Priority: ')}
-                      {displayed.topic.priority === 'high'
-                        ? t('Высокий', 'High')
-                        : displayed.topic.priority === 'raised'
-                          ? t('Повышенный', 'Elevated')
-                          : displayed.topic.priority === 'low'
-                            ? t('Низкий', 'Low')
-                            : t('Обычный', 'Normal')}
-                    </span>
-                  )}
-                  {displayed.topic.assignee && (
-                    <span>
-                      <User size={14} />
-                      {displayed.topic.assignee}
-                    </span>
-                  )}
-                </div>
-              )}
-            {displayed.topic.description && (
-              <p className="rd-object-description">{displayed.topic.description}</p>
-            )}
-            {inspector.links.size > 0 && (
-              <section>
-                <h3>{t('Связи', 'Links')}</h3>
-                <div className="object-linked-grid">
-                  {linkedGroups(inspector).map(({ key, primary }) => (
-                    <button className="rd-cloud-node" key={key} onClick={() => inspect(key)}>
-                      <ObjectSymbol topic={primary.topic} />
-                      <span>
-                        {primary.topic.title}
-                        <small>{topicLabel(primary.topic)}</small>
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </section>
-            )}
-            {topicSources(inspector).length > 0 && (
-              <section>
-                <h3>{t('Источники', 'Sources')}</h3>
-                <ul className="rd-timeline rd-source-list">
-                  {topicSources(inspector).map((occurrence) => {
-                    const { entry, topic } = occurrence
-                    const evidence = topic.evidence ?? []
-                    return (
-                      <li key={entry.id + ':' + topic.id}>
-                        <div className="rd-source-title">
-                          <button onClick={() => openSource(occurrence)}>
-                            <ArrowUpRight size={15} aria-hidden="true" />
-                            <span>{entry.title}</span>
-                            {topic.channel && evidence.length === 0 && entry.kind !== 'dictation' && (
-                              <time>{time(topic.at)}</time>
-                            )}
-                          </button>
-                          {displayed !== occurrence && occurrenceActions(occurrence)}
-                        </div>
-                        {evidence.map((quote) => (
-                          <button
-                            key={quote.channel + ':' + quote.at}
-                            className="rd-evidence"
-                            onClick={() => openSource(occurrence, quote)}
-                          >
-                            {entry.kind !== 'dictation' && <time>{time(quote.at)}</time>}
-                            <span>{quote.quote}</span>
-                          </button>
-                        ))}
-                      </li>
-                    )
-                  })}
-                </ul>
-              </section>
-            )}
-          </div>
-        </Modal>
-      )}
-
-      {(dialog?.kind === 'create' || dialog?.kind === 'edit') && (
+      {(dialog?.kind === 'create' || displayed) && (
         <TopicEditor
+          key={displayed ? displayed.entry.id + ':' + displayed.topic.id : 'create'}
           prefs={s.prefs}
-          entry={dialog.kind === 'edit' ? dialog.occurrence.entry : undefined}
-          topic={dialog.kind === 'edit' ? dialog.occurrence.topic : undefined}
+          entry={displayed?.entry}
+          topic={displayed?.topic}
           entries={s.entries}
-          close={() => setDialog(undefined)}
+          close={closeInspector}
           save={save}
+          locked={!!displayed && locked(displayed)}
+          remove={displayed ? () => requestRemoval(displayed) : undefined}
+          navigation={
+            displayed
+              ? {
+                  openSource,
+                  inspect,
+                  back: historyIndex > 0 ? () => setHistoryIndex(historyIndex - 1) : undefined,
+                  forward:
+                    historyIndex + 1 < history.length
+                      ? () => setHistoryIndex(historyIndex + 1)
+                      : undefined,
+                }
+              : undefined
+          }
         />
       )}
-      {dialog?.kind === 'remove' && (
-        <Modal
-          title={t('Удалить объект?', 'Delete object?')}
-          close={() => {
-            if (!removing) setDialog(undefined)
-          }}
-        >
-          <div className="rd-form">
-            <p>
-              {dialog.occurrence.topic.title}
-              {!dialog.occurrence.entry.objectRecord && ' · ' + dialog.occurrence.entry.title}
-            </p>
-            <div className="actions">
-              <button className="secondary" disabled={removing} onClick={() => setDialog(undefined)}>
-                {t('Отмена', 'Cancel')}
-              </button>
-              <button
-                className="primary"
-                disabled={removing}
-                onClick={() => void remove(dialog.occurrence)}
-              >
-                {t('Удалить', 'Delete')}
-              </button>
-            </div>
-          </div>
-        </Modal>
-      )}
+      {dialog?.kind === 'remove' && <ObjectDelete item={dialog.occurrence} close={closeInspector} />}
     </article>
   )
 }

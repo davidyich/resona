@@ -6,18 +6,15 @@ import { Select } from './controls'
 import { LanguagePicker } from './language'
 
 const themes = ['system', 'light', 'dark'] as const
-const styles = ['standard', 'clean'] as const
 const storageKey = 'resona.appearance'
 
-type AppearancePrefs = Pick<Preferences, 'theme' | 'style' | 'accent' | 'glass' | 'dense'>
+type AppearancePrefs = Pick<Preferences, 'theme' | 'accent' | 'glass'>
 
-function setAppearance({ theme, style, accent, glass, dense }: AppearancePrefs) {
+function setAppearance({ theme, accent, glass }: AppearancePrefs) {
   Object.assign(document.documentElement.dataset, {
     theme,
-    style,
     accent,
     glass: String(glass),
-    dense: String(dense),
   })
 }
 
@@ -28,14 +25,12 @@ try {
 } catch {}
 setAppearance({
   theme: saved?.theme && themes.includes(saved.theme) ? saved.theme : defaults.theme,
-  style: saved?.style && styles.includes(saved.style) ? saved.style : defaults.style,
   accent: normalizeAccent(saved?.accent ?? defaults.accent),
-  dense: saved?.dense === true,
   glass: typeof saved?.glass === 'boolean' ? saved.glass : defaults.glass,
 })
 
-export function applyAppearance({ theme, style, accent, glass, dense }: Preferences): void {
-  const appearance = { theme, style, accent, glass, dense }
+export function applyAppearance({ theme, accent, glass }: Preferences): void {
+  const appearance = { theme, accent, glass }
   setAppearance(appearance)
   try {
     const value = JSON.stringify(appearance)
@@ -46,7 +41,9 @@ export function applyAppearance({ theme, style, accent, glass, dense }: Preferen
 function Row({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="row">
-      <span>{title}</span>
+      <span>
+        <strong>{title}</strong>
+      </span>
       {children}
     </div>
   )
@@ -69,22 +66,19 @@ export function Appearance({
     red: t('Красный', 'Red'),
   }
   const theme = t('Тема', 'Theme')
-  const style = t('Палитра', 'Palette')
   const accentColor = t('Цвет акцента', 'Accent color')
-  const density = t('Компактный интерфейс', 'Compact layout')
   const glass = t('Полупрозрачность', 'Translucency')
-  const pinned = t('Компактная панель поверх окон', 'Keep the compact bar on top')
-
   return (
     <div className="appearance">
+      <h2>{t('Язык', 'Language')}</h2>
       <div className="group">
         <Row title={t('Язык интерфейса', 'Interface language')}>
           <LanguagePicker />
         </Row>
       </div>
+      <h2>{t('Внешний вид', 'Appearance')}</h2>
       <div className="group appearance-options">
-        <div className="field">
-          {theme}
+        <Row title={theme}>
           <Select
             aria-label={theme}
             value={prefs.theme}
@@ -94,20 +88,8 @@ export function Appearance({
             <option value="light">{t('Светлая', 'Light')}</option>
             <option value="dark">{t('Тёмная', 'Dark')}</option>
           </Select>
-        </div>
-        <div className="field">
-          {style}
-          <Select
-            aria-label={style}
-            value={prefs.style}
-            onChange={(event) => change({ style: event.target.value as Preferences['style'] })}
-          >
-            <option value="standard">{t('Холодная', 'Cool')}</option>
-            <option value="clean">{t('Контрастная', 'Monochrome')}</option>
-          </Select>
-        </div>
-        <div className="field appearance-accent">
-          <span>{accentColor}</span>
+        </Row>
+        <Row title={accentColor}>
           <div className="appearance-swatches" role="radiogroup" aria-label={accentColor}>
             {accents.map((accent) => (
               <label key={accent} data-accent={accent} data-hint={labels[accent]}>
@@ -122,25 +104,9 @@ export function Appearance({
               </label>
             ))}
           </div>
-        </div>
-      </div>
-      <div className="group">
+        </Row>
         <Row title={glass}>
           <Toggle label={glass} checked={prefs.glass} onChange={(value) => change({ glass: value })} />
-        </Row>
-        <Row title={density}>
-          <Toggle
-            label={density}
-            checked={prefs.dense}
-            onChange={(value) => change({ dense: value })}
-          />
-        </Row>
-        <Row title={pinned}>
-          <Toggle
-            label={pinned}
-            checked={prefs.pinned}
-            onChange={(value) => change({ pinned: value })}
-          />
         </Row>
       </div>
     </div>

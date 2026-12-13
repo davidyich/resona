@@ -1,9 +1,10 @@
+import { SummarySettings, Reasoning } from './summary-settings'
+import { Spinner } from './spinner'
 import { GitHubSettings } from './sync-setup'
 import { AccessGuide, type AccessKind } from './access-guide'
 import './access-permissions.css'
 import { Appearance } from './appearance'
 import { SectionOrder } from './section-order'
-import { Vocabulary } from './vocabulary'
 import {
   isDefaultSummaryPrompt,
   t,
@@ -12,7 +13,7 @@ import {
   summaryPromptFor,
   translateMessage,
 } from '../desktop/i18n'
-import { DictationShortcut, lockLabel, shortcutConflictHint, shortcutLabel, Shortcut } from './shortcut'
+import { DictationBindings, Shortcut } from './shortcut'
 import { Select } from './controls'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
@@ -24,10 +25,10 @@ import {
   Keyboard,
   Download,
   RefreshCw,
-  LoaderCircle,
   Trash2,
   RotateCcw,
   CircleAlert,
+  CircleHelp,
   AudioLines,
   Link2,
 } from 'lucide-react'
@@ -42,7 +43,7 @@ export const settingsTabs = {
     return t('Доступ', 'Access')
   },
   get appearance() {
-    return t('Интерфейс', 'Interface')
+    return t('Оформление', 'Appearance')
   },
   get sections() {
     return t('Разделы', 'Sections')
@@ -50,14 +51,14 @@ export const settingsTabs = {
   get voice() {
     return t('Голос', 'Voice')
   },
-  get vocabulary() {
-    return t('Словарь', 'Dictionary')
-  },
   get shortcuts() {
     return t('Клавиши', 'Shortcuts')
   },
   get ai() {
     return t('ИИ', 'AI')
+  },
+  get summaries() {
+    return t('Выжимки', 'Summaries')
   },
   get github() {
     return t('Синхронизация', 'Sync')
@@ -123,31 +124,25 @@ export function Access({ s, done }: { s: AccessState; done?: () => void }) {
     }
   }
   const help = !first && s.mac && (
-    <button className="quiet" disabled={pending} onClick={() => showGuide(true)}>
-      {t('Помощь с доступом', 'Permission help')}
-    </button>
+    <IconButton
+      label={t('Помощь с доступом', 'Permission help')}
+      disabled={pending}
+      onClick={() => showGuide(true)}
+    >
+      <CircleHelp size={16} />
+    </IconButton>
   )
   const fields = [
     {
       id: 'mic',
       label: t('Микрофон', 'Microphone'),
-      hint: s.mac
-        ? t('Ваш голос', 'Your voice')
-        : t(
-            'Включите доступ к микрофону и классическим приложениям. Разрешение общее для всех классических приложений. Resona может отсутствовать в списке.',
-            'Enable microphone access for desktop apps. This permission covers all desktop apps. Resona may not appear in the list.',
-          ),
+      hint: t('Ваш голос', 'Your voice'),
       Icon: Mic,
     },
     {
       id: 'system',
       label: t('Системный звук', 'System audio'),
-      hint: s.mac
-        ? t('Звук приложений и собеседников', 'App audio and other voices')
-        : t(
-            'Записывает звук выбранного в Windows устройства вывода. Выберите его в настройках звука и включите музыку для проверки.',
-            'Records audio from the Windows output device. Choose it in Sound settings and play music to test.',
-          ),
+      hint: t('Звук приложений и собеседников', 'App audio and other voices'),
       Icon: Volume2,
     },
     {
@@ -162,14 +157,7 @@ export function Access({ s, done }: { s: AccessState; done?: () => void }) {
               ? t('Не удалось запустить обработчик клавиш', 'The shortcut listener could not start')
               : s.mac && !s.permissions.keys
                 ? t('Нужен универсальный доступ', 'Allow Accessibility')
-                : locked
-                  ? t('Для диктовки', 'For dictation')
-                  : (s.mac
-                      ? t('Вставка текста · ', 'Insert text · ')
-                      : t(
-                          'Нажмите для начала и ещё раз для завершения · ',
-                          'Press to start and again to finish · ',
-                        )) + shortcutLabel(s.prefs.hotkey, s.mac),
+                : t('Вставка текста', 'Insert text'),
       Icon: Keyboard,
     },
   ] as const
@@ -192,6 +180,16 @@ export function Access({ s, done }: { s: AccessState; done?: () => void }) {
             )}
           </p>
         </>
+      )}
+      {!first && (
+        <div className="settings-title">
+          <h2>
+            {s.mac
+              ? t('Разрешения системы', 'System permissions')
+              : t('Проверка устройств', 'Device check')}
+          </h2>
+          {help}
+        </div>
       )}
       <div className="group">
         {s.outsideApplications && <AppLocation />}
@@ -244,7 +242,7 @@ export function Access({ s, done }: { s: AccessState; done?: () => void }) {
                           : t('Настроить', 'Set up')}
                     </button>
                   )}
-                  {!s.mac && id !== 'keys' && (
+                  {!s.mac && id !== 'keys' && checked && !s.verified[id] && (
                     <button className="secondary" disabled={pending} onClick={() => void allow(id)}>
                       {id === 'mic'
                         ? t('Доступ к микрофону', 'Microphone access')
@@ -253,25 +251,10 @@ export function Access({ s, done }: { s: AccessState; done?: () => void }) {
                   )}
                 </div>
               </div>
-              {id === 'keys' && first && !locked && (
-                <div className="permission-shortcut">
-                  <DictationShortcut
-                    value={s.prefs.hotkey}
-                    mac={s.mac}
-                    native={s.permissions.keys}
-                    disabled={pending || s.outsideApplications}
-                    change={(value) => void call({ op: 'dictationShortcut', value })}
-                  />
-                  {shortcutConflictHint(s.prefs.hotkey, s.mac) && (
-                    <small>{shortcutConflictHint(s.prefs.hotkey, s.mac)}</small>
-                  )}
-                </div>
-              )}
             </div>
           )
         })}
       </div>
-      {guide && <AccessGuide s={s} check={check} checking={checking} close={() => showGuide(false)} />}
       <div className="sound-test">
         <p role="status">
           {checked && !checking
@@ -297,17 +280,26 @@ export function Access({ s, done }: { s: AccessState; done?: () => void }) {
               )}
         </p>
         <button className="secondary" onClick={() => check()} disabled={pending}>
-          <RefreshCw className={checking ? 'spin' : ''} />
+          {checking ? <Spinner /> : <RefreshCw />}
           {checking ? t('Проверяем', 'Checking') : t('Проверить звук', 'Check audio')}
         </button>
       </div>
+      {!locked && (
+        <DictationBindings
+          hotkey={s.prefs.hotkey}
+          handsFreeHotkey={s.prefs.handsFreeHotkey}
+          mac={s.mac}
+          native={s.permissions.keys}
+          disabled={pending || s.outsideApplications}
+          change={(mode, value) => void call({ op: 'dictationShortcut', mode, value })}
+        />
+      )}
+      {guide && <AccessGuide s={s} check={check} checking={checking} close={() => showGuide(false)} />}
       {first ? (
         <button className="primary big" onClick={done}>
           {t('Продолжить', 'Continue')}
         </button>
-      ) : (
-        help && <div className="actions access-controls">{help}</div>
-      )}
+      ) : null}
     </div>
   )
 }
@@ -324,10 +316,15 @@ export function Settings({
     [keys, change] = useState<Partial<Secrets>>({})
   const [testing, test] = useState<Probe>()
   const [removing, askRemoval] = useState<Model>()
+  const [cleanup, askCleanup] = useState<'models' | 'application'>()
+  const [cleaning, setCleaning] = useState(false)
   useEffect(() => {
     // A microphone choice from the recorder applies immediately, even with other edits pending.
     set((draft) => (draft.micId === s.prefs.micId ? draft : { ...draft, micId: s.prefs.micId }))
   }, [s.prefs.micId])
+  useEffect(() => {
+    set((draft) => ({ ...draft, hotkey: s.prefs.hotkey, handsFreeHotkey: s.prefs.handsFreeHotkey }))
+  }, [s.prefs.hotkey, s.prefs.handsFreeHotkey])
   const [outcome, show] = useState<ProbeResult & { target: Probe }>()
   const generation = useRef(0)
   const tabs = useRef<HTMLDivElement>(null)
@@ -369,9 +366,9 @@ export function Settings({
   function editable(prefs: Preferences) {
     const {
       uiLanguage: language,
+      hotkey,
+      handsFreeHotkey,
       theme,
-      style,
-      dense,
       accent,
       glass,
       pinned,
@@ -413,7 +410,7 @@ export function Settings({
   function probeButton(target: Probe) {
     const running = testing === target
     const service = target === 'provider' || target === 'assistant' || target === 'github'
-    const Icon = running ? LoaderCircle : service ? Link2 : AudioLines
+    const Icon = running ? Spinner : service ? Link2 : AudioLines
     const label =
       target === 'github'
         ? t('Проверить подключение', 'Test connection')
@@ -438,7 +435,7 @@ export function Settings({
         disabled={!!testing || (target === 'github' && s.syncing)}
         onClick={() => probe(target)}
       >
-        <Icon size={15} className={running ? 'spin' : ''} />
+        <Icon size={15} />
         {running ? t('Проверяем…', 'Testing…') : target === 'github' ? label : t('Проверить', 'Test')}
       </button>
     )
@@ -619,7 +616,7 @@ export function Settings({
             )}
             <Toggle
               label={title}
-              checked={checked}
+              checked={installed && checked}
               disabled={!installed}
               onChange={(value) => patch(id === 'silero' ? { silence: value } : { separate: value })}
             />
@@ -641,6 +638,56 @@ export function Settings({
 
   return (
     <div className="settings">
+      {cleanup && (
+        <Modal
+          title={
+            cleanup === 'application'
+              ? t('Удалить Resona и модели?', 'Remove Resona and models?')
+              : t('Удалить все модели?', 'Remove all models?')
+          }
+          close={() => {
+            if (!cleaning) askCleanup(undefined)
+          }}
+        >
+          <p className="hint">
+            {cleanup === 'application'
+              ? t(
+                  'Resona и загруженные модели перейдут в корзину. Приложение закроется. Записи, тексты и настройки сохранятся.',
+                  'Resona and downloaded models will move to the trash. The app will close. Recordings, transcripts and settings will stay.',
+                )
+              : t(
+                  'Загруженные модели перейдут в корзину. Записи и тексты сохранятся. Модели можно скачать снова.',
+                  'Downloaded models will move to the trash. Recordings and transcripts will stay. You can download models again.',
+                )}
+          </p>
+          <div className="actions">
+            <button disabled={cleaning} onClick={() => askCleanup(undefined)}>
+              {t('Отменить', 'Cancel')}
+            </button>
+            <button
+              className="primary"
+              disabled={cleaning}
+              onClick={async () => {
+                setCleaning(true)
+                try {
+                  if (
+                    await call<boolean>({ op: 'cleanupModels', uninstall: cleanup === 'application' })
+                  ) {
+                    askCleanup(undefined)
+                    if (cleanup === 'models')
+                      toast(t('Модели перемещены в корзину', 'Models moved to trash'))
+                  }
+                } finally {
+                  setCleaning(false)
+                }
+              }}
+            >
+              {cleaning ? <Spinner size={15} /> : <Trash2 size={15} />}
+              {t('В корзину', 'Move to trash')}
+            </button>
+          </div>
+        </Modal>
+      )}
       {removing && (
         <Modal
           title={t('Переместить модель в корзину?', 'Move model to trash?')}
@@ -682,45 +729,43 @@ export function Settings({
       <section key={tab} className="settings-scroll settings-layout" data-settings-tab={tab}>
         {tab === 'access' && (
           <>
-            <h2>{t('Разрешения системы', 'System permissions')}</h2>
             <Access s={s} />
-            <p className="hint">
-              {t(
-                'Звук проверки не сохраняется. Перезапустите Resona, если система попросит.',
-                'Test audio is discarded. Restart Resona if prompted.',
-              )}
-            </p>
           </>
         )}
         {tab === 'appearance' && (
           <Appearance prefs={s.prefs} change={(patch) => void call({ op: 'settings', prefs: patch })} />
         )}
-        {tab === 'vocabulary' && (
-          <Vocabulary s={s} value={draft.vocabulary} onChange={(vocabulary) => patch({ vocabulary })} />
-        )}
         {tab === 'sections' && (
           <>
             <SectionOrder prefs={draft} patch={patch} />
-            <p className="hint">
-              {t(
-                'Выбор действует на этом устройстве. ИИ пропускает отключённые задачи и объекты. Сохранённые данные останутся в библиотеке.',
-                'These settings apply on this device. AI skips disabled tasks and objects. Existing data stays in your library.',
+            <div className="sections-actions">
+              <p className="hint">
+                {t(
+                  'Скрытые задачи и объекты остаются в библиотеке. ИИ пропустит их при анализе.',
+                  'Hidden tasks and objects stay in your library. AI skips them during analysis.',
+                )}
+              </p>
+              {(draft.showDictations ||
+                draft.showCalendar ||
+                draft.showTasks ||
+                draft.showObjects ||
+                draft.showVocabulary) && (
+                <button
+                  className="secondary"
+                  onClick={() =>
+                    patch({
+                      showDictations: false,
+                      showVocabulary: false,
+                      showCalendar: false,
+                      showTasks: false,
+                      showObjects: false,
+                    })
+                  }
+                >
+                  {t('Оставить только записи', 'Show recordings only')}
+                </button>
               )}
-            </p>
-            {(draft.showCalendar || draft.showTasks || draft.showObjects) && (
-              <button
-                className="secondary"
-                onClick={() =>
-                  patch({
-                    showCalendar: false,
-                    showTasks: false,
-                    showObjects: false,
-                  })
-                }
-              >
-                {t('Оставить только записи', 'Show recordings only')}
-              </button>
-            )}
+            </div>
           </>
         )}
         {tab === 'shortcuts' && (
@@ -734,68 +779,17 @@ export function Settings({
                   label={t('Диктовка', 'Dictation')}
                 />
               </Row>
-              <Row
-                title={
-                  s.mac
-                    ? t('Удерживать для диктовки', 'Hold to dictate')
-                    : t('Нажать для диктовки', 'Press to dictate')
-                }
-                sub={
-                  <>
-                    {t(
-                      'Нажмите на кнопку справа и введите сочетание.',
-                      'Click the button and press your shortcut.',
-                    )}
-                    {shortcutConflictHint(draft.hotkey, s.mac) && (
-                      <> {shortcutConflictHint(draft.hotkey, s.mac)}</>
-                    )}
-                  </>
-                }
-              >
-                <DictationShortcut
-                  value={draft.hotkey}
-                  mac={s.mac}
-                  native={s.permissions.keys}
-                  disabled={s.active?.kind === 'dictation'}
-                  change={(hotkey) => patch({ hotkey })}
-                />
-              </Row>
-              <Row
-                title={t('Без рук', 'Hands-free')}
-                sub={
-                  s.mac
-                    ? t(
-                        'Для остановки снова нажмите клавишу диктовки.',
-                        'Press the dictation shortcut again to stop.',
-                      )
-                    : t(
-                        'Нажмите и отпустите сочетание, говорите. Для завершения нажмите его снова.',
-                        'Press and release the shortcut, then speak. Press it again to finish.',
-                      )
-                }
-              >
-                <span className="shortcut-input">
-                  <span
-                    className="key-entry lock-shortcut"
-                    aria-disabled="true"
-                    aria-label={t('Сочетание без рук', 'Hands-free shortcut')}
-                  >
-                    <kbd>{shortcutLabel(draft.hotkey, s.mac)}</kbd>
-                    {s.mac && (
-                      <>
-                        {' '}
-                        + <kbd>{lockLabel(draft.hotkey)}</kbd>
-                      </>
-                    )}
-                  </span>
-                </span>
+              <Row title={t('Клавиши диктовки', 'Dictation shortcuts')}>
+                <button className="secondary" onClick={() => select('access')}>
+                  {t('Настроить', 'Configure')}
+                </button>
               </Row>
             </div>
             {s.mac && (
               <div className="fn-advice hint">
                 <span>
                   {t(
-                    'Для Fn откройте «Клавиатура» → «Нажатие клавиши Fn» или клавиши с глобусом и выберите «Действие не требуется».',
+                    'Для клавиши Fn или глобуса выберите «Действие не требуется».',
                     'In Keyboard, set “Press fn key to” or the Globe key to “Do Nothing”.',
                   )}
                 </span>
@@ -826,8 +820,8 @@ export function Settings({
             </div>
             <p className="hint">
               {t(
-                'Сочетания работают в других приложениях. Для старта используются выбранные на панели источники звука.',
-                'These shortcuts work in other apps. Recording starts with the audio sources selected on the recording bar.',
+                'Сочетания работают и в других приложениях.',
+                'These shortcuts also work in other apps.',
               )}
             </p>
           </>
@@ -960,11 +954,52 @@ export function Settings({
                 ),
               )}
             </div>
+            <h2>{t('Хранилище моделей', 'Model storage')}</h2>
+            <div className="group">
+              <Row
+                title={t('Загруженные модели', 'Downloaded models')}
+                sub={t('Записи и тексты сохранятся.', 'Recordings and transcripts will stay.')}
+              >
+                <button
+                  className="secondary"
+                  disabled={
+                    !s.models.some((m) => m.id !== 'openai' && m.installed) ||
+                    cleaning ||
+                    !!testing ||
+                    !!s.active ||
+                    !!s.queue.length ||
+                    Object.keys(s.downloads).length > 0 ||
+                    s.syncing
+                  }
+                  onClick={() => askCleanup('models')}
+                >
+                  <Trash2 size={15} /> {t('Удалить все', 'Remove all')}
+                </button>
+              </Row>
+              {s.canUninstall && (
+                <Row title={t('Удаление приложения', 'Uninstall application')}>
+                  <button
+                    className="secondary"
+                    disabled={
+                      cleaning ||
+                      !!testing ||
+                      !!s.active ||
+                      !!s.queue.length ||
+                      Object.keys(s.downloads).length > 0 ||
+                      s.syncing
+                    }
+                    onClick={() => askCleanup('application')}
+                  >
+                    {t('Удалить Resona и модели', 'Remove Resona and models')}
+                  </button>
+                </Row>
+              )}
+            </div>
           </>
         )}
         {tab === 'ai' && (
           <>
-            <h2>{t('ИИ для анализа записей', 'AI for recording analysis')}</h2>
+            <h2>{t('Модель анализа', 'Analysis model')}</h2>
             <div className="group ai-connection">
               <div className="ai-pair">
                 <div className="field">
@@ -995,6 +1030,7 @@ export function Settings({
                 </label>
               </div>
               {modelHint(draft.provider)}
+              <Reasoning prefs={draft} patch={patch} />
               <div className="ai-auth">
                 {secret(draft.provider, t('Ключ ', 'API key for ') + providers[draft.provider])}
                 {probeButton('provider')}
@@ -1006,8 +1042,8 @@ export function Settings({
               <Row
                 title={t('Чат рядом с поиском', 'Chat alongside search')}
                 sub={t(
-                  'Обычный поиск работает на устройстве. В чате провайдер получит вопрос, недавнюю переписку и до восьми фрагментов из библиотеки, включая видимые диктовки.',
-                  'Search stays on this device. Chat sends your question, recent messages and up to eight library excerpts, including visible dictations, to the provider.',
+                  'Провайдер получит вопрос, недавнюю переписку и до восьми фрагментов записей и диктовок.',
+                  'Your provider receives the question, recent messages and up to eight recording or dictation excerpts.',
                 )}
               >
                 <Toggle
@@ -1089,8 +1125,8 @@ export function Settings({
               <Row
                 title={t('Автоматический анализ', 'Automatic analysis')}
                 sub={t(
-                  'Отправлять провайдеру текст новых встреч и заметок для выжимки. Задачи и объекты настраиваются во вкладке «Разделы».',
-                  'Send new meeting and note transcripts to your provider for summaries. Choose whether to extract tasks and objects in Sections.',
+                  'Отправлять провайдеру расшифровки новых встреч и заметок.',
+                  'Send new meeting and note transcripts to your provider.',
                 )}
               >
                 <Toggle
@@ -1102,8 +1138,8 @@ export function Settings({
               <Row
                 title={t('Задачи и объекты', 'Tasks and objects')}
                 sub={t(
-                  'При анализе извлекаются только типы из включённых разделов. Перед добавлением Resona проверит дубли. В чате создание всегда требует подтверждения.',
-                  'Only enabled types are extracted during analysis. Resona checks for duplicates first. Chat always asks before creating an item.',
+                  'Только из включённых разделов. В чате всегда нужно подтверждение.',
+                  'Only enabled sections. Chat always asks before creating items.',
                 )}
               >
                 <Select
@@ -1133,8 +1169,8 @@ export function Settings({
               <div className="check-inline">
                 <small>
                   {t(
-                    'Для встреч, заметок и итогов дня. Объекты и связи появятся в разделе «Объекты» со ссылками на запись.',
-                    'For meetings, notes and daily summaries. Find linked objects and their sources in Objects.',
+                    'Для встреч, заметок и итогов дня в календаре.',
+                    'For meetings, notes and daily summaries in Calendar.',
                   )}
                 </small>
                 <button
@@ -1148,21 +1184,24 @@ export function Settings({
               </div>
             </div>
             <h2>{t('Локальные агенты', 'Local agents')}</h2>
-            <Row
-              title={t('Доступ через CLI', 'CLI access')}
-              sub={t(
-                'Во время работы Resona локальные программы вашей учётной записи смогут искать и читать тексты видимых разделов. Только чтение, без аудио и ключей. Команды приведены в INSTALL.md.',
-                'While Resona is running, local programs under your account can search and read text in visible sections. Read-only, no audio or keys. See INSTALL.md for commands.',
-              )}
-            >
-              <Toggle
-                label={t('Доступ через CLI', 'CLI access')}
-                checked={draft.cliEnabled}
-                onChange={(cliEnabled) => patch({ cliEnabled })}
-              />
-            </Row>
+            <div className="group">
+              <Row
+                title={t('Доступ через CLI', 'CLI access')}
+                sub={t(
+                  'Программы вашей учётной записи смогут читать текст видимых разделов, без аудио и ключей.',
+                  'Programs under your account can read text from visible sections. Audio and keys stay private.',
+                )}
+              >
+                <Toggle
+                  label={t('Доступ через CLI', 'CLI access')}
+                  checked={draft.cliEnabled}
+                  onChange={(cliEnabled) => patch({ cliEnabled })}
+                />
+              </Row>
+            </div>
           </>
         )}
+        {tab === 'summaries' && <SummarySettings prefs={draft} patch={patch} />}
         {tab === 'github' && <GitHubSettings key={s.prefs.repo + String(s.keys.token)} s={s} />}
       </section>
       {changed && tab !== 'github' && (

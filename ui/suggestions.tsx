@@ -75,6 +75,7 @@ export function Suggestions({ entry, close }: { entry: Entry; close: () => void 
             ))}
           </Select>
           <button
+            className="secondary"
             disabled={busy || !visible.length}
             onClick={() => {
               const next = new Set(selected)

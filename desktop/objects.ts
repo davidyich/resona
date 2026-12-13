@@ -104,6 +104,7 @@ export function topicValid(value: unknown): value is Topic {
     Number.isFinite(o.at) &&
     (o.channel == null || o.channel === 'mic' || o.channel === 'system') &&
     (o.done == null || typeof o.done === 'boolean') &&
+    (o.inProgress == null || typeof o.inProgress === 'boolean') &&
     (o.scheduledAt == null ||
       (Number.isSafeInteger(o.scheduledAt) && Math.abs(o.scheduledAt) <= 253402300799999)) &&
     (o.durationMinutes == null || taskDurations.some((n) => n === o.durationMinutes)) &&

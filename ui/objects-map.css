@@ -1,0 +1,114 @@
+.object-cloud {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  margin: 20px auto;
+  min-height: min(65dvh, 520px);
+}
+.object-cloud > div {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  max-width: 100%;
+  gap: 4px;
+}
+.object-cloud button {
+  max-width: min(100%, 22em);
+  min-height: 38px;
+  gap: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  padding: 4px 9px;
+  color: var(--muted);
+  font-weight: 500;
+}
+.object-cloud button[data-weight='medium'] {
+  color: var(--ink);
+}
+.object-cloud button[data-weight='large'] {
+  color: var(--accent-ink);
+  font-weight: 640;
+}
+.object-cloud button:is(:hover:enabled, :focus-visible) {
+  background: var(--control-hover);
+  color: var(--ink);
+}
+.object-graph {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-width: 100%;
+  height: clamp(240px, calc(100dvh - var(--title-height, 54px) - 164px), 100dvh);
+}
+.object-graph-tools {
+  display: flex;
+  justify-content: flex-end;
+  gap: 2px;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.object-graph-viewport {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  overscroll-behavior: contain;
+}
+.object-graph-bounds {
+  flex: none;
+  margin: auto;
+  overflow: clip;
+}
+.object-graph-world {
+  position: relative;
+  transform-origin: top left;
+}
+.object-graph-world line {
+  stroke: color-mix(in srgb, var(--muted) 55%, transparent);
+  stroke-width: 1.25;
+}
+.object-graph-world line[data-highlight='true'] {
+  stroke: var(--accent-ink);
+  stroke-width: 2;
+}
+.object-graph-node {
+  position: absolute;
+  width: 156px;
+  height: 72px;
+  padding: 7px 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  background: var(--panel);
+  border-radius: 12px;
+  gap: 4px;
+  text-align: left;
+  font-size: 13px;
+}
+.object-graph-node:is([data-linked='true'], :hover:enabled, :focus-visible) {
+  box-shadow: inset 0 0 0 1.5px var(--accent-ink);
+}
+.object-graph-node span {
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted);
+  font-size: 12px;
+}
+.object-graph-node svg {
+  display: inline;
+  vertical-align: -2px;
+  margin-right: 5px;
+}
+.object-graph-node strong {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-weight: 600;
+}

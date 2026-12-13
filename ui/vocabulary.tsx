@@ -1,5 +1,6 @@
+import { Spinner } from './spinner'
 import { useRef, useState, type FormEvent } from 'react'
-import { ChevronRight, LoaderCircle, Mic, Pencil, Plus, Trash2 } from 'lucide-react'
+import { ChevronRight, Mic, Pencil, Plus, Trash2 } from 'lucide-react'
 import type { Snapshot } from '../desktop/domain'
 import { t } from '../desktop/i18n'
 import {
@@ -254,7 +255,7 @@ function VocabularyForm({
             disabled={sampling || !!sampleUnavailable || full}
             onClick={() => void sample()}
           >
-            {sampling ? <LoaderCircle size={16} className="spin" /> : <Mic size={16} />}
+            {sampling ? <Spinner size={16} /> : <Mic size={16} />}
             {sampling
               ? t('Запись и распознавание…', 'Recording and transcribing…')
               : t('Произнести', 'Speak')}

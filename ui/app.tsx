@@ -1,5 +1,7 @@
+import { Spinner } from './spinner'
 import { setUiLanguage, t, translateMessage, uiLanguage } from '../desktop/i18n'
-import { shortcutLabel, lockLabel } from './shortcut'
+import { Vocabulary } from './vocabulary'
+import { shortcutLabel } from './shortcut'
 import { ActionMenu, Segments } from './controls'
 import { ImportQueueBar } from './import-queue'
 import { LanguagePicker } from './language'
@@ -32,9 +34,9 @@ import {
   CalendarPlus,
   Play,
   Pause,
+  BookA,
   LibraryBig,
   X,
-  LoaderCircle,
 } from 'lucide-react'
 import {
   type BootState,
@@ -83,6 +85,7 @@ import './scroll-edges.css'
 import { Support } from './support'
 
 const screens = () => ({
+  vocabulary: t('Словарь', 'Dictionary'),
   all: t('Все записи', 'All recordings'),
   calendar: t('Календарь', 'Calendar'),
   tasks: t('Задачи', 'Tasks'),
@@ -93,6 +96,7 @@ const screens = () => ({
 type Page = keyof ReturnType<typeof screens>
 const sectionIcons = {
   all: LibraryBig,
+  vocabulary: BookA,
   dictation: AudioLines,
   calendar: CalendarDays,
   tasks: ListTodo,
@@ -119,20 +123,14 @@ function DictationTools({ s, settings }: { s: Snapshot; settings: (tab: Settings
       <div className="dictation-actions">
         <button
           className="dictation-help"
-          onClick={() => settings('shortcuts')}
+          onClick={() => settings('access')}
           data-hint={t('Настроить клавиши диктовки', 'Customize shortcuts')}
         >
           <span>
-            {s.mac ? t('Удерживайте', 'Hold') : t('Нажмите', 'Press')} <kbd>{key}</kbd>
+            {t('Удерживайте', 'Hold')} <kbd>{key}</kbd>
           </span>
           <span>
-            {s.mac ? (
-              <>
-                {t('Без рук', 'Hands-free')} <kbd>{key}</kbd> + <kbd>{lockLabel(s.prefs.hotkey)}</kbd>
-              </>
-            ) : (
-              t('Ещё раз для остановки', 'Press again to stop')
-            )}
+            {t('Без рук', 'Hands-free')} <kbd>{shortcutLabel(s.prefs.handsFreeHotkey, s.mac)}</kbd>
           </span>
         </button>
         {recording ? (
@@ -299,7 +297,7 @@ function List({
                 {e.syncConflictOf && <span>{t('Вторая версия', 'Conflict copy')}</span>}
                 {(busy(e) || e.status === 'pending' || e.status === 'failed') && (
                   <span className="small-status">
-                    {busy(e) && e.id !== s.imports?.entryId && <LoaderCircle className="spin" />}
+                    {busy(e) && e.id !== s.imports?.entryId && <Spinner />}
                     {e.status === 'processing' &&
                     e.id !== s.imports?.entryId &&
                     s.progress[e.id] != null
@@ -376,6 +374,7 @@ function ProcessingStatus({ s }: { s: Snapshot }) {
   const download = Object.values(s.downloads)[0]
   const text = [
     id && t('Расшифровка', 'Transcribing') + ' ' + (s.progress[id] ?? 0) + '%',
+    s.summarizing && t('Готовим выжимку', 'Preparing summary'),
     analyzing > 0 && t('Анализ с ИИ', 'AI analysis') + (analyzing > 1 ? ' · ' + analyzing : ''),
     download != null && t('Загрузка модели', 'Model download') + ' ' + Math.floor(download * 100) + '%',
   ]
@@ -384,7 +383,7 @@ function ProcessingStatus({ s }: { s: Snapshot }) {
   if (!text) return null
   return (
     <span className="job-progress" role="status" data-hint={text}>
-      <LoaderCircle size={13} className="spin" />
+      <Spinner size={13} />
       <span>{text}</span>
     </span>
   )
@@ -410,7 +409,7 @@ function SyncIndicator({ s }: { s: Snapshot }) {
   function status() {
     if (syncing)
       return {
-        Icon: RefreshCw,
+        Icon: Spinner,
         label: t('Синхронизация', 'Syncing'),
         detail: fileCount
           ? t('Файлов · ', 'Files · ') + fileCount
@@ -459,7 +458,7 @@ function SyncIndicator({ s }: { s: Snapshot }) {
   return (
     <span className={'sync-state ' + phase} role="status" aria-live="polite" data-hint={hint}>
       <span key={phase} className="sync-glyph">
-        <Icon size={16} className={phase === 'busy' ? 'spin' : ''} />
+        <Icon size={16} />
       </span>
       <span className="sync-label" key={label}>
         <span>{label}</span>
@@ -633,7 +632,6 @@ function Library({ s }: { s: Snapshot }) {
   const assistant = (
     <AssistantBar s={s} inline={inline} visible={dock} focusRequest={focusRequest} follow={follow} />
   )
-  const activity = s.queue.length > 0 || s.analyzing.length > 0
   return (
     <div
       onDragEnter={(event) => {
@@ -709,7 +707,6 @@ function Library({ s }: { s: Snapshot }) {
                 <button key={p} aria-pressed={p === section} onClick={() => go(p)}>
                   <Icon />
                   {titles[p]}
-                  {p === 'all' && activity && !s.imports?.entryId && <LoaderCircle className="spin" />}
                 </button>
               )
             })}
@@ -725,7 +722,7 @@ function Library({ s }: { s: Snapshot }) {
           <RecorderBar s={s} access={() => settings('access')} />
         </div>
       </aside>
-      <main className={activity ? 'working' : ''}>
+      <main>
         <div className="toolbar">
           {s.mac && <FrameButtons />}
           <IconButton
@@ -744,14 +741,6 @@ function Library({ s }: { s: Snapshot }) {
             <h1 className="section-title">{titles[section]}</h1>
           )}
           <div className="spacer" />
-          {page === 'settings' && (
-            <IconButton
-              label={t('Помощь и обновления', 'Help and updates')}
-              onClick={() => setSupport('help')}
-            >
-              <CircleHelp />
-            </IconButton>
-          )}
           {current && <ReviewButton entry={current} s={s} review={review} />}
           <IconButton label={t('Свернуть в панель', 'Collapse to bar')} onClick={act({ op: 'mini' })}>
             <Shrink />
@@ -776,6 +765,12 @@ function Library({ s }: { s: Snapshot }) {
                 <DictationTools s={s} settings={settings} />
                 <DictationList s={s} open={open} />
               </>
+            ) : page === 'vocabulary' ? (
+              <Vocabulary
+                s={s}
+                value={s.prefs.vocabulary}
+                onChange={(vocabulary) => void call({ op: 'settings', prefs: { vocabulary } })}
+              />
             ) : page === 'settings' ? (
               <Settings
                 s={s}
@@ -843,6 +838,7 @@ function Library({ s }: { s: Snapshot }) {
         </div>
         {support && <Support page={support} mac={s.mac} open={setSupport} />}
         <div id="detail-dock" />
+        <div id="object-action-slot" />
         {!inline && assistant}
         <footer className="status-bar">
           <div className="job-state">
@@ -858,9 +854,15 @@ function Library({ s }: { s: Snapshot }) {
               disabled={s.syncing}
               onClick={act({ op: 'sync' })}
             >
-              <RefreshCw size={14} className={s.syncing ? 'spin' : ''} />
+              <RefreshCw size={14} />
             </IconButton>
           )}
+          <IconButton
+            label={t('Помощь и обновления', 'Help and updates')}
+            onClick={() => setSupport('help')}
+          >
+            <CircleHelp size={14} />
+          </IconButton>
         </footer>
         {object && (
           <TopicEditor

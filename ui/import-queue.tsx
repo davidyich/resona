@@ -1,4 +1,5 @@
-import { Check, CircleAlert, LoaderCircle, Square, X } from 'lucide-react'
+import { Spinner } from './spinner'
+import { Check, CircleAlert, Square, X } from 'lucide-react'
 import type { Snapshot } from '../desktop/domain'
 import { t, translateMessage } from '../desktop/i18n'
 import { act, IconButton } from './common'
@@ -35,10 +36,10 @@ export function ImportQueueBar({ s, setup }: { s: Snapshot; setup: () => void })
       ? detail
       : (lastError && translateMessage(lastError)) || t('Файлы не добавлены', 'No files added')
   const position = ended ? completed : Math.min(completed + 1, total)
-  const Icon = !ended ? LoaderCircle : failed ? CircleAlert : phase === 'stopped' ? Square : Check
+  const Icon = !ended ? Spinner : failed ? CircleAlert : phase === 'stopped' ? Square : Check
   return (
     <div className="import-queue">
-      <Icon aria-hidden size={16} className={ended ? '' : 'spin'} />
+      <Icon aria-hidden size={16} />
       <div role="status" className="import-summary">
         <strong>
           {title} {position} / {total}

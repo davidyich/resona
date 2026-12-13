@@ -1,75 +1,114 @@
+dialog:has(.object-editor) {
+  width: min(620px, calc(100vw - 32px));
+}
+dialog:has(.object-editor) .modal {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 36px);
+  gap: 6px;
+}
+dialog:has(.object-editor) .modal > header {
+  flex: none;
+}
+.modal .rd-form.object-editor {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  gap: 14px;
+  --object-field: var(--field-surface, var(--control-fill));
+  --object-hover: var(--glass-hover, var(--control-hover));
+}
+.object-editor-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin-inline: -6px;
+  padding-inline: 6px;
+}
+.object-editor-body > * {
+  flex: none;
+}
 .object-editor-fields {
   display: grid;
-  gap: 14px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
   margin: 0;
   padding: 0;
   border: 0;
-  min-width: 0;
+  gap: 12px;
+}
+.object-editor-types,
+.object-detail-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.object-detail-nav button {
+  background: var(--object-field);
 }
 .object-editor-heading {
   display: flex;
-  align-items: flex-start;
-  gap: 10px;
   min-width: 0;
 }
-
-.object-editor .object-task-check {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 44px;
-  position: relative;
-  flex: none;
-}
-.object-task-check input {
-  position: absolute;
+:root .modal .rd-form.object-editor .object-editor-heading > textarea {
+  flex: 1;
   width: 100%;
-  height: 100%;
-  opacity: 0;
-  cursor: pointer;
-  margin: 0;
-}
-.object-task-check > span {
-  display: grid;
-  place-items: center;
-  border: 1.5px solid var(--muted);
-  border-radius: 6px;
-  width: 20px;
-  height: 20px;
-}
-.object-task-check:has(:checked) > span {
-  background: var(--green);
-  color: var(--bg);
-  border-color: transparent;
-}
-.object-task-check:has(:focus-visible) > span {
-  outline: 2px solid var(--ink);
-  outline-offset: 3px;
-}
-.object-editor-fields > textarea {
-  resize: vertical;
-  min-height: 82px;
-  max-width: 100%;
-}
-.object-editor-fields > .rs-select {
-  justify-self: start;
-  max-width: 100%;
-}
-.object-custom-type {
-  display: grid;
-  gap: 6px;
   min-width: 0;
+  min-height: 46px;
+  field-sizing: content;
+  max-height: 160px;
+  padding: 10px 12px;
+  font-size: 18px;
+  line-height: 1.45;
+  font-weight: 600;
+  resize: none;
+  overflow-wrap: anywhere;
 }
-.object-custom-type > span,
-.object-field-label {
-  color: var(--muted);
-  font-size: 12px;
+:root
+  .modal
+  .rd-form.object-editor
+  .object-editor-fields
+  :is(.rs-trigger, .rs-datetime, .object-editor-heading > textarea, .object-custom-type input),
+:root .modal .rd-form.object-editor .object-editor-fields > textarea {
+  background: var(--object-field);
 }
-.object-custom-type small,
-.object-relations > small {
-  color: var(--muted);
-  font-size: 12px;
+:root
+  .modal
+  .rd-form.object-editor
+  .object-editor-fields
+  :is(.rs-trigger, .rs-datetime, .object-editor-heading > textarea, .object-custom-type input):is(
+    :hover,
+    :focus-within
+  ),
+:root .modal .rd-form.object-editor .object-editor-fields > textarea:is(:hover, :focus) {
+  background: var(--object-hover);
 }
+:root .modal .rd-form.object-editor .object-editor-fields > textarea {
+  min-height: 84px;
+  resize: vertical;
+  padding: 10px 12px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+:root
+  .modal
+  .rd-form.object-editor
+  .object-editor-fields
+  :is(.task-tags-editor, .task-assignee, .rs-datetime, .object-combobox-input)
+  > input:not([type='hidden']) {
+  background: transparent;
+  box-shadow: none;
+  color: var(--ink);
+  padding: 0;
+}
+:root .modal .rd-form.object-editor .object-editor-fields .rs-datetime > input.rs-datetime-text {
+  padding-inline: 10px;
+}
+.object-custom-type,
 .object-relations {
   display: grid;
   gap: 8px;
@@ -80,317 +119,315 @@
   align-items: center;
   gap: 6px;
 }
+.object-field-label,
+.object-custom-type small,
+.object-relations > small,
+.object-source-preview small {
+  color: var(--muted);
+  font-size: 13px;
+}
 .object-relation-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
-  list-style: none;
-  padding: 0;
+  gap: 6px;
   margin: 0;
+  padding: 0;
+  list-style: none;
   min-width: 0;
 }
 .object-relation-chips li {
   display: flex;
   align-items: center;
-  gap: 3px;
-  padding: 2px 3px 2px 9px;
-  background: var(--panel);
-  border-radius: 8px;
   min-width: 0;
   max-width: 100%;
-  font-size: 13px;
-}
-.object-relation-chips li > span {
-  overflow-wrap: anywhere;
-  min-width: 0;
-}
-.object-relation-chips button {
-  padding: 0;
-  min-width: 28px;
-  min-height: 28px;
-  color: var(--muted);
-  flex: none;
-}
-.object-combobox {
-  min-width: 0;
   border-radius: 10px;
-  background: var(--panel);
+  padding: 2px;
+  background: var(--object-field);
 }
-.object-combobox-input {
+.object-relation-chips li > .object-relation-link {
   display: flex;
   align-items: center;
   gap: 6px;
+  min-height: 30px;
+  padding: 4px 8px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
   min-width: 0;
-  padding: 3px 6px 3px 10px;
+  text-align: left;
+  white-space: normal;
+}
+.object-relation-chips button {
+  min-height: 30px;
+  border-radius: 8px;
+  padding: 0 7px;
+}
+.object-relation-link svg,
+.object-relation-chips button:last-child:not(:only-child) {
   color: var(--muted);
 }
-.modal .object-combobox input {
+.object-combobox {
   min-width: 0;
-  width: 100%;
-  height: 36px;
-  padding: 0 3px;
-  background: transparent;
+}
+.object-combobox-input {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
 }
 .object-combobox-input > svg {
-  flex: none;
+  margin-left: 10px;
+  position: absolute;
+  pointer-events: none;
+}
+:root
+  .modal
+  .rd-form.object-editor
+  .object-editor-fields
+  .object-combobox
+  .object-combobox-input
+  > input[role='combobox'] {
+  background: var(--object-field);
+  padding: 0 10px 0 32px;
+  font-size: 13px;
+  width: 100%;
+  height: 36px;
+  flex: 1;
 }
 .object-combobox-input > .rs-select {
-  flex: 0 1 144px;
-  min-width: 94px;
+  flex: 0 0 min(38%, 160px);
+  font-size: 13px;
+  color: var(--ink);
 }
-.object-combobox .rs-trigger {
-  background: var(--bg);
-  min-height: 30px;
-  height: auto;
-  font-size: 12px;
+.object-combobox-results[popover] {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 5px;
+  background: var(--floating-fill);
+  backdrop-filter: var(--floating-filter);
+  box-shadow: var(--floating-edge);
+  color: var(--ink);
+  border: 0;
+  border-radius: 14px;
+  overflow: auto;
+  overscroll-behavior: contain;
 }
-.object-combobox-results {
+.object-combobox-results[popover]:popover-open {
   display: grid;
   gap: 2px;
-  max-height: 210px;
-  overflow-y: auto;
-  overflow-x: hidden;
-  overscroll-behavior: contain;
-  padding: 3px 6px 6px;
-  scrollbar-gutter: stable;
 }
 .object-combobox-results > button {
   justify-content: flex-start;
   text-align: left;
   min-height: 44px;
-  padding: 7px 8px;
+  padding: 7px 10px;
   white-space: normal;
   gap: 8px;
   width: 100%;
 }
 .object-combobox-results > button[aria-selected='true'] {
-  background: var(--active);
+  background: var(--object-hover);
 }
 .object-combobox-results > button > span {
   display: grid;
-  gap: 1px;
-  min-width: 0;
   flex: 1;
   overflow-wrap: anywhere;
+  min-width: 0;
 }
-.object-combobox-results small,
-.object-combobox-results p {
-  color: var(--muted);
+.object-combobox-results :is(p, small) {
   font-size: 12px;
-  font-weight: 400;
+  font-weight: 450;
+  color: var(--muted);
 }
-.object-combobox-results > button > svg {
-  flex: none;
+.object-combobox-results p {
+  padding: 8px;
 }
 .object-source-preview {
-  padding: 12px 14px;
-  border-radius: 10px;
-  background: var(--panel);
   display: grid;
-  gap: 5px;
+  gap: 6px;
   min-width: 0;
-}
-.object-source-preview small {
-  color: var(--muted);
-  font-size: 12px;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  font-size: 13px;
 }
 .object-source-preview strong {
-  font-weight: 500;
-  font-size: 13px;
+  font-weight: 550;
   overflow-wrap: anywhere;
 }
-.object-source-preview p {
-  margin: 0;
+.object-source-preview > div {
+  min-width: 0;
+}
+.object-source-preview button {
+  width: 100%;
+  min-width: 0;
+  padding: 7px 9px;
+  white-space: normal;
+  text-align: left;
+  justify-content: flex-start;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.object-source-preview button time {
+  flex: none;
+  font-variant-numeric: tabular-nums;
   color: var(--muted);
-  font-size: 13px;
-  line-height: 1.5;
+}
+.object-source-preview p,
+.object-source-preview .object-source-quote {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  line-height: 1.5;
+  color: var(--muted);
   max-height: 160px;
-  overflow-y: auto;
+  overflow: auto;
+  font-weight: 400;
+  padding: 6px 9px;
 }
-/* Object details use a broad sheet while preserving native dialog focus and Escape. */
-dialog:has(.object-detail-sheet) {
-  width: min(840px, calc(100vw - 48px));
-  max-width: calc(100vw - 32px);
+.object-editor .actions .object-delete {
+  margin-right: auto;
 }
-.object-detail-sheet {
-  min-width: 0;
-  display: grid;
-  gap: 24px;
-}
-.object-detail-sheet .rd-object-meta {
-  flex-wrap: wrap;
-}
-.object-detail-sheet .rd-object-meta > span:nth-child(2) {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.object-detail-sheet .rd-source-list {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-  gap: 16px;
-}
-.object-detail-sheet .rd-source-list > li {
-  border: 0;
-  padding: 0;
-  min-width: 0;
-}
-.object-detail-sheet .rd-source-title {
-  min-width: 0;
-}
-.object-detail-sheet .rd-source-title > button {
-  flex: 1;
-  justify-content: flex-start;
-  padding-left: 0;
-}
-.object-detail-sheet .rd-source-title > button > span {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.object-detail-sheet .rd-evidence {
-  padding: 6px 0;
-  gap: 10px;
-}
-.object-detail-nav {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-}
-.object-detail-nav button {
-  font-size: 13px;
-  min-height: 34px;
-}
-.object-detail-nav span {
+.object-delete {
   color: var(--muted);
-  font-size: 12px;
-  margin-left: auto;
 }
-.object-linked-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
-  gap: 6px;
+.object-delete:hover:enabled {
+  color: var(--red);
 }
-.object-linked-grid > button {
-  min-width: 0;
-  justify-content: flex-start;
-  text-align: left;
-  white-space: normal;
-  padding: 10px;
-  background: var(--panel);
-  gap: 8px;
-}
-.object-linked-grid > button > span:last-child {
-  display: grid;
-  min-width: 0;
-  gap: 3px;
-  overflow-wrap: anywhere;
-}
-.object-linked-grid small {
-  color: var(--muted);
-  font-size: 12px;
+:root
+  .modal
+  .rd-form.object-editor
+  .object-editor-fields
+  :is(
+    .rs-trigger:focus-visible,
+    .task-tags-editor:focus-within,
+    .task-assignee:focus-within,
+    .rs-datetime:focus-within,
+    textarea:focus,
+    .object-custom-type input:focus,
+    .object-combobox .object-combobox-input input:focus
+  ),
+:root :is(.object-editor, .rd-objects-page, .object-delete-bar, .tasks-page) button:focus-visible {
+  box-shadow: inset 0 0 0 1.5px var(--accent-ink);
 }
 .rd-objects-page,
 .rd-objects-page > *,
 .rd-objects-page .rd-filters {
   min-width: 0;
 }
-.rd-objects-page .rd-graph-node {
-  max-width: 28%;
+.rd-objects-page .rd-timeline-row {
+  display: flex;
+  position: relative;
+  border-radius: 12px;
+  gap: 6px;
+  padding: 10px 12px;
   min-width: 0;
 }
-.rd-objects-page .rd-graph-node strong {
-  white-space: normal;
-  overflow-wrap: anywhere;
-  max-height: 4.2em;
-  overflow: hidden;
+.rd-objects-page .rd-timeline-row:is(:hover, :focus-within) {
+  background: var(--control-fill);
 }
-.rd-objects-page .rd-graph-node small {
-  white-space: normal;
+.rd-objects-page .rd-timeline-row .rd-occurrence {
+  flex: 1;
+  padding: 0;
+  gap: 12px;
+  min-height: 36px;
+  background: transparent;
+  transform: none;
+  transition: none;
+}
+.rd-objects-page .rd-occurrence::after,
+.tasks-page .task-title::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 12px;
+}
+.rd-objects-page .rd-occurrence .rd-topic-text > * {
   overflow-wrap: anywhere;
 }
-.rd-objects-page .rd-topic-text > * {
-  overflow-wrap: anywhere;
+.rd-objects-page .rd-timeline-row > :not(.rd-occurrence) {
+  position: relative;
 }
-@media (max-width: 520px) {
-  dialog:has(.object-detail-sheet) {
-    width: calc(100vw - 24px);
-    max-width: calc(100vw - 24px);
-  }
-  .object-combobox-input {
+.rd-objects-page .rd-timeline-row .icon {
+  flex: none;
+}
+.rd-objects-page .rd-timeline-row > .task-status {
+  flex: none;
+  max-width: 45%;
+}
+@container main (max-width:500px) {
+  .rd-objects-page .rd-timeline-row {
     flex-wrap: wrap;
   }
-  .object-combobox-input > input {
-    flex: 1;
+  .rd-objects-page .rd-timeline-row .rd-occurrence {
+    flex-basis: 100%;
   }
-  .object-combobox-input > .rs-select {
-    flex: 1 0 100%;
+  .rd-objects-page .rd-timeline-row > .task-status {
+    max-width: 65%;
+    margin-right: auto;
   }
 }
-.object-graph-sources {
-  display: grid;
-  gap: 3px;
-  margin-top: 16px;
+#object-action-slot:not(:empty) ~ .library-bar {
+  display: none;
 }
-.object-graph-sources h3 {
-  margin: 0 0 3px;
+#object-action-slot:not(:empty) {
+  position: absolute;
+  bottom: calc(var(--status-height, 0px) + 12px);
+  inset-inline: 0;
+  margin-inline: auto;
+  width: min(500px, calc(100% - 32px));
+  z-index: 4;
+}
+.object-delete-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px 6px 16px;
+  background: var(--floating-fill);
+  backdrop-filter: var(--floating-filter);
+  box-shadow: var(--floating-edge);
+  border-radius: 18px;
+  font-size: 13px;
+}
+.object-delete-bar > div {
+  flex: 1;
+  min-width: 0;
+}
+.object-delete-bar strong,
+.object-delete-bar span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.object-delete-bar span {
   color: var(--muted);
   font-size: 12px;
-  font-weight: 500;
 }
-.object-graph-sources > button {
-  justify-content: flex-start;
-  text-align: left;
-  min-width: 0;
-  white-space: normal;
-  gap: 6px;
+.object-delete-bar .object-confirm {
+  background: var(--red);
+  color: var(--bg);
+  min-height: 34px;
+  padding-inline: 14px;
 }
-.object-graph-sources > button > span {
-  min-width: 0;
-  overflow-wrap: anywhere;
+.object-delete-bar .object-confirm:hover:enabled {
+  background: color-mix(in srgb, var(--red) 90%, var(--ink));
 }
-dialog:has(.object-editor) {
-  width: min(620px, calc(100vw - 32px));
+@container main (max-width:420px) {
+  .object-delete-bar {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    padding: 12px;
+  }
+  .object-delete-bar > div {
+    flex-basis: 100%;
+  }
 }
-
-.object-combobox-results[popover] {
-  position: fixed;
-  inset: auto;
-  margin: 0;
-  padding: 5px;
-  background: var(--bg);
-  color: var(--ink);
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  box-shadow: 0 8px 28px #0002;
-}
-.object-combobox-results[popover]:popover-open {
-  display: grid;
-}
-.object-relations :is(input, button):focus-visible,
-.object-detail-sheet button:focus-visible {
-  box-shadow: inset 0 0 0 2px var(--ink);
-}
-.modal .rd-form.object-editor .object-editor-heading > textarea {
-  flex: 1;
-  width: 100%;
-  min-width: 0;
-  min-height: 44px;
-  max-height: 160px;
-  padding: 8px 0;
-  font-size: 19px;
-  font-weight: 600;
-  line-height: 1.4;
-  background: transparent;
-  resize: none;
-  overflow-x: hidden;
-  overflow-wrap: anywhere;
-}
-dialog:has(.object-detail-sheet) .modal > header h2 {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-dialog:has(.object-detail-sheet) .modal > header .icon {
-  flex: none;
+@media (max-width: 500px), (max-height: 490px) {
+  dialog:has(.object-editor) .modal {
+    padding: 12px 14px;
+    gap: 8px;
+  }
+  .modal .rd-form.object-editor {
+    gap: 8px;
+  }
 }

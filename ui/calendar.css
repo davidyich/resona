@@ -1,7 +1,7 @@
 .calendar-view {
   --calendar-today: light-dark(#cf293b, #ff6b76);
   --calendar-today-fill: light-dark(#cf293b, #cf293b);
-  --calendar-grid-line: color-mix(in srgb, var(--line) 78%, transparent);
+  --calendar-grid-line: color-mix(in srgb, var(--line) 48%, transparent);
   --calendar-grid-bg: color-mix(in srgb, var(--panel) 26%, var(--bg));
   --calendar-header-bg: color-mix(in srgb, var(--panel) 50%, var(--bg));
   container-type: inline-size;
