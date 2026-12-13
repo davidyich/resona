@@ -1,4 +1,4 @@
-# Install Resona 0.1.15
+# Install Resona 0.1.16
 
 [Русский](INSTALL.ru.md) · [Guide](GUIDE.md) · [Руководство](GUIDE.ru.md)
 
@@ -18,16 +18,16 @@ Resona runs on Windows 11 x64 and Apple Silicon Macs with macOS 13 or later. Rec
 
 ## Download and build origin
 
-Open the public [Resona releases](https://github.com/davidyich/resona/releases) page and expand **Assets** for version **0.1.15**. Downloading, installing, and checking for updates do not require a GitHub account, a token, Git, or GitHub CLI. Use the **Source code** archives to build the application yourself.
+Open the public [Resona releases](https://github.com/davidyich/resona/releases) page and expand **Assets** for version **0.1.16**. Downloading, installing, and checking for updates do not require a GitHub account, a token, Git, or GitHub CLI. Use the **Source code** archives to build the application yourself.
 
 Choose the package for your computer.
 
 | Computer                      | Package                           |
 | ----------------------------- | --------------------------------- |
-| Windows x64, installer        | `Resona-Setup-0.1.15-win-x64.exe` |
-| Windows x64, portable copy    | `Resona-0.1.15-win-x64.zip`       |
-| Apple Silicon Mac, disk image | `Resona-0.1.15-mac-arm64.dmg`     |
-| Apple Silicon Mac, archive    | `Resona-0.1.15-mac-arm64.zip`     |
+| Windows x64, installer        | `Resona-Setup-0.1.16-win-x64.exe` |
+| Windows x64, portable copy    | `Resona-0.1.16-win-x64.zip`       |
+| Apple Silicon Mac, disk image | `Resona-0.1.16-mac-arm64.dmg`     |
+| Apple Silicon Mac, archive    | `Resona-0.1.16-mac-arm64.zip`     |
 
 Use the release's [GitHub attestations](https://github.com/davidyich/resona/attestations) to check the build origin of a package. They identify the workflow that built the package. Publisher certificates are separate.
 
@@ -61,7 +61,7 @@ Resona starts in Russian on a Russian-language system and in English elsewhere. 
 
 Choose a language in the upper-right corner and select **Set up**. **Skip setup** opens the library without downloading models. You can complete permissions and model setup later in Settings. GitHub sync is not part of the first-run flow.
 
-On the access screen, configure hold and hands-free dictation shortcuts separately before continuing. The audio test is optional. Play some audio, select **Test audio**, and speak for a few seconds. The test checks the microphone and system source without saving audio. **Access granted** confirms a system permission, **Silent** means data is arriving without a noticeable signal, and **Audible** confirms a signal. It does not distinguish speech from noise. The dictation status confirms that the keyboard listener is working.
+On the access screen, configure hold and hands-free dictation shortcuts separately before continuing. The audio test is optional. Play some audio, select **Check audio**, and speak for a few seconds. The test checks the microphone and system source without saving audio. **Allowed** confirms a system permission, **Silent** means data is arriving without a noticeable signal, and **Audio detected** confirms a signal. It does not distinguish speech from noise. The dictation status confirms that the keyboard listener is working.
 
 On a Mac, opening the library may trigger a Keychain prompt. Resona uses system protection for the key that encrypts your local library. macOS checks the password. If you declined access, you can still check permissions and audio. Select **Open library** to request access again. Recording and dictation become available after the library opens.
 
@@ -100,7 +100,7 @@ Speech models and provider API keys are set up separately on each computer. If y
 
 ## Updates
 
-Open **Settings → ? → Check for updates**, or use **Check for updates** from the Resona tray or menu-bar icon. Resona checks the public [release channel](https://github.com/davidyich/resona/releases), including prereleases, only when you request it. No token or GitHub CLI is needed.
+Click **?** in the bottom right and select **Check for updates**, or use **Check for updates** from the Resona tray or menu-bar icon. Resona checks the public [release channel](https://github.com/davidyich/resona/releases), including prereleases, only when you request it. No token or GitHub CLI is needed.
 
 Select **Download**. Resona checks the package size and SHA-256 against the GitHub release information, then checks the downloaded file again before opening it. Finish any recording and wait for processing to complete. Resona closes when it opens the update package.
 

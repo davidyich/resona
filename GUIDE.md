@@ -1,4 +1,4 @@
-# Using Resona 0.1.15
+# Using Resona 0.1.16
 
 [Русский](GUIDE.ru.md) · [Installation](INSTALL.md) · [Установка](INSTALL.ru.md)
 
@@ -126,7 +126,7 @@ Sync is not part of first-run setup. To connect it later, open **Settings → Sy
 4. Choose whether to **Include audio** and enable **Auto-sync every 2 minutes**. **Test connection** checks access without uploading recordings. Press **Connect and sync** to save the connection and start exchanging data.
 5. On another computer, select **Existing archive** and enter the same repository, a token with access to it, and the archive encryption key. Match the audio setting if you want to restore sound as well as text. The local library can already contain recordings: the first sync combines both libraries and keeps divergent versions separately. An empty local library receives the archive; an initialized empty archive receives local recordings. Models and provider keys are configured separately on each computer.
 
-The question-mark controls beside Repository and Token open the relevant GitHub pages and explain the required settings. Once connected, use **Sync** or **Save and sync** in this panel, or the sync button beside the sidebar settings button. Hover over the sidebar status for details. The status shows the transfer stage, last sync time, received records and sent records. When enabled, automatic sync checks at startup and every two minutes, skipping checks during recording or processing.
+The question-mark controls beside Repository and Token open the relevant GitHub pages and explain the required settings. Once connected, use **Sync** or **Save and sync** in this panel, or the sync button next to the status in the bottom right. Hover over the status for details. The status shows the transfer stage, last sync time, received records and sent records. When enabled, automatic sync checks at startup and every two minutes, skipping checks during recording or processing.
 
 Encryption is chosen before connecting and cannot be changed while connected. Turning it off makes archive contents readable to anyone with repository access. **Disconnect** asks for confirmation, removes the local token and archive key, and leaves recordings on the computer and GitHub. Simultaneous edits can produce two versions of a recording; previous remote versions remain in Git history. See the [archive format and sync details](sync/README.md).
 
@@ -136,7 +136,7 @@ Local speech models process audio on the device. OpenAI transcription sends audi
 
 ## Update Resona
 
-Use **Settings → ? → Check for updates** or **Check for updates** in the menu-bar or tray menu. Releases are published at [Resona releases](https://github.com/davidyich/resona/releases). Downloads and update checks do not require a GitHub token or GitHub CLI.
+Click **?** in the bottom right and select **Check for updates**. You can also use the menu bar or tray icon. Releases are published at [Resona releases](https://github.com/davidyich/resona/releases). Downloads and update checks do not require a GitHub token or GitHub CLI.
 
 The update window shows changes and package size. Press **Download**. Resona checks the size and SHA-256 and verifies the package again before opening it. Stop recording and wait for processing to finish first. Opening the package closes Resona.
 
