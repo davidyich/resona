@@ -81,6 +81,11 @@ try {
   await page.getByRole('button', { name: 'Открыть библиотеку', exact: true }).click()
   await page.getByRole('heading', { name: 'Модели речи' }).waitFor()
   const resources = await app.evaluate(() => process.resourcesPath)
+  if (process.platform === 'darwin') {
+    const dylib = join(resources, 'bin', 'libresona_audio.dylib')
+    const id = execFileSync('otool', ['-D', dylib], { encoding: 'utf8' }).trim().split('\n').at(-1)
+    assert.equal(id, '@rpath/libresona_audio.dylib', 'Avoid build paths in the Mach-O install name')
+  }
   assert.ok(
     !readdirSync(resources, { recursive: true }).some((path) =>
       /\.(gguf|onnx|safetensors)$/i.test(path),
