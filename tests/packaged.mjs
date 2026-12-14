@@ -298,11 +298,16 @@ try {
   await mini.getByRole('button', { name: 'Настроить звук встречи' }).click()
   const microphone = mini.getByRole('combobox', { name: 'Микрофон' })
   await microphone.waitFor()
+  // The popover scales in. Compare both controls at rest, including with reduced motion.
+  await mini.getByRole('dialog', { name: 'Источники звука' }).evaluate(async (dialog) => {
+    await Promise.all(dialog.getAnimations().map((animation) => animation.finished))
+  })
   const [picker, done] = await Promise.all([
     microphone.boundingBox(),
     mini.getByRole('button', { name: 'Готово' }).boundingBox(),
   ])
   assert.ok(picker && done && picker.x + picker.width <= done.x)
+  assert.equal(picker.height, 34)
   assert.equal(picker.height, done.height)
   assert.ok(Math.abs(picker.y - done.y) <= 1)
   assert.equal(await microphone.textContent(), 'Не использовать микрофон')
