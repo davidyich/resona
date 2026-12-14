@@ -57,6 +57,8 @@ jobs:
           security unlock-keychain -p "$keychain_password" "$keychain"
           security import "$cert" -k "$keychain" -P "$RESONA_SIGNING_P12_PASSWORD" -T /usr/bin/codesign
           security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain"
+          # codesign also looks up the private key in the runner's user search list.
+          security list-keychains -d user -s "$keychain"
           rm -f "$cert"
           {
             echo "RESONA_SIGN_MAC_LOCAL=1"
