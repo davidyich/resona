@@ -435,13 +435,6 @@ aside > .aside-recorder .recorder.dock.recording-workspace {
   padding-inline: 6px;
   flex: 1;
 }
-:root .recording-discard button.primary.danger:enabled {
-  background: #d62036;
-  color: white;
-}
-:root .recording-discard button.primary.danger:enabled:is(:hover, :focus-visible) {
-  background: #bf162b;
-}
 @media (prefers-reduced-motion: no-preference) {
   .recording-workspace .recording-content {
     animation: enter 0.17s var(--ease);

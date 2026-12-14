@@ -34,7 +34,9 @@ export function updateApplicationIcons({
   windows = [],
   ...state
 }: IconState & { windows?: readonly BrowserWindow[] }) {
-  const icon = applicationIcon(state)
+  // Generated assets contrast with the theme on Windows. The Dock tile
+  // follows the Mac appearance, including while recording.
+  const icon = applicationIcon(process.platform === 'darwin' ? { ...state, dark: !state.dark } : state)
   if (icon.isEmpty()) return
   if (process.platform === 'darwin') app.dock?.setIcon(icon)
   if (process.platform === 'win32') {

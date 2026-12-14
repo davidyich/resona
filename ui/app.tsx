@@ -29,6 +29,7 @@ import {
   CloudAlert,
   RefreshCw,
   LockKeyhole,
+  LockKeyholeOpen,
   Upload,
   ArrowUpRight,
   Copy,
@@ -433,7 +434,12 @@ function ProcessingStatus({ s }: { s: Snapshot }) {
 function SyncIndicator({ s }: { s: Snapshot }) {
   const { prefs, lastSync, syncing, syncFailed } = s
   const github = !!prefs.repo && s.keys.token
-  const cloudMode = prefs.meeting === 'openai' || prefs.autoIndex || prefs.dictationCleanup
+  const localEncrypted = s.libraryProtection !== 'plain'
+  const local = t('На устройстве', 'On device')
+  const protection = (encrypted: boolean) =>
+    encrypted ? t('Зашифровано', 'Encrypted') : t('Без шифрования', 'Unencrypted')
+  const LocalLock = localEncrypted ? LockKeyhole : LockKeyholeOpen
+  const ArchiveLock = prefs.encrypted ? LockKeyhole : LockKeyholeOpen
   const fileCount = s.syncText.match(/файлов: (\d+)/)?.[1]
   const time =
     lastSync &&
@@ -481,47 +487,44 @@ function SyncIndicator({ s }: { s: Snapshot }) {
             : t(`Каждые ${prefs.syncMinutes} мин`, `Every ${prefs.syncMinutes} min`)
           : t('Вручную', 'Manual'),
       }
-    if (cloudMode)
-      return {
-        Icon: Cloud,
-        label: t('На устройстве', 'On device'),
-        detail:
-          prefs.meeting === 'openai'
-            ? 'OpenAI'
-            : prefs.dictationCleanup
-              ? t('Правка диктовки с ИИ', 'AI dictation cleanup')
-              : t('Анализ с ИИ', 'AI analysis'),
-      }
-    return {
-      Icon: s.libraryProtection === 'plain' ? HardDrive : LockKeyhole,
-      label: t('На устройстве', 'On device'),
-      detail: '',
-    }
+    return { Icon: HardDrive, label: local, detail: protection(localEncrypted) }
   }
   const { Icon, label, detail } = status()
-  let hint = label + (detail ? ' · ' + detail : '')
-  if (phase === 'idle') {
-    hint = github
-      ? prefs.repo + ' · ' + detail
-      : prefs.dictationCleanup
-        ? t(
-            'Записи хранятся на устройстве. Текст диктовки отправляется выбранному провайдеру для правки.',
-            'Recordings stay on device. Dictated text is sent to your selected provider for cleanup.',
-          )
-        : t(
-            'Записи хранятся на этом устройстве. Подключить синхронизацию можно в «Настройки → Данные».',
-            'Recordings are stored on this device. Enable sync under Settings → Data.',
-          )
-  } else if (s.syncText && (syncing || phase !== 'busy')) {
-    hint = translateMessage(s.syncText)
+  const details = [local + ' · ' + protection(localEncrypted)]
+  if (github) {
+    details.push('GitHub · ' + prefs.repo + ' · ' + protection(prefs.encrypted))
+    if (s.syncText) details.push(translateMessage(s.syncText))
+    else if (detail) details.push(detail)
+  } else if (syncing) {
+    details.push(translateMessage(s.syncText) || label)
+  } else {
+    details.push(t('Синхронизация не подключена.', 'Sync is not connected.'))
   }
+  if (prefs.meeting === 'openai')
+    details.push(t('Расшифровка через OpenAI.', 'Transcription via OpenAI.'))
+  if (prefs.dictationCleanup)
+    details.push(
+      t(
+        'Текст диктовки отправляется провайдеру для правки.',
+        'Dictated text is sent to your provider for cleanup.',
+      ),
+    )
+  if (prefs.autoIndex) details.push(t('Включён анализ с ИИ.', 'AI analysis is on.'))
+  const hint = details.join('\n')
   return (
-    <span className={'sync-state ' + phase} role="status" aria-live="polite" data-hint={hint}>
-      <span key={phase} className="sync-glyph">
+    <span className={'sync-state ' + phase} role="status" aria-label={hint} data-hint={hint}>
+      {github && (
+        <span className="storage-location" aria-hidden>
+          <LocalLock size={13} />
+          <span>{local}</span>
+        </span>
+      )}
+      <span key={phase} className="sync-glyph" aria-hidden>
         <Icon size={16} />
       </span>
       <span className="sync-label" key={label}>
         <span>{label}</span>
+        {github ? <ArchiveLock size={13} aria-hidden /> : <LocalLock size={13} aria-hidden />}
         {detail && <small>{detail}</small>}
       </span>
     </span>
@@ -863,7 +866,6 @@ function Library({ s }: { s: Snapshot }) {
               </>
             ) : page === 'vocabulary' ? (
               <Vocabulary
-                s={s}
                 value={s.prefs.vocabulary}
                 onChange={(vocabulary) => void call({ op: 'settings', prefs: { vocabulary } })}
               />

@@ -83,6 +83,7 @@ export function RecorderBar({ s, access }: { s: Snapshot; access: () => void }) 
         width &&
         previous &&
         Math.abs(width - previous) > 1 &&
+        document.documentElement.dataset.glass !== 'true' &&
         !matchMedia('(prefers-reduced-motion: reduce)').matches
       ) {
         frame.getAnimations().forEach((a) => a.cancel())
@@ -191,7 +192,8 @@ export function RecorderBar({ s, access }: { s: Snapshot; access: () => void }) 
           'recorder ' +
           (compact ? 'floating' : 'dock') +
           (processing ? ' thinking' : '') +
-          (state ? ' live' : '')
+          (state ? ' live' : '') +
+          (!s.prefs.voiceNotesEnabled && !state && !processing ? ' meeting-only' : '')
         }
       >
         <span className="surface" aria-hidden="true" />
@@ -271,11 +273,6 @@ export function RecorderBar({ s, access }: { s: Snapshot; access: () => void }) 
                 ]}
                 onChange={(value) => void call({ op: 'recordMode', value })}
               />
-            ) : compact ? (
-              <span className="meeting-mode">
-                <Video size={15} />
-                {singular.meeting}
-              </span>
             ) : null}
             {choice === 'meeting' ? (
               <AudioSources input={s.input} micId={s.prefs.micId} />

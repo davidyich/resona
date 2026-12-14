@@ -84,7 +84,9 @@
   flex: 0 1 auto;
   width: max-content;
   min-width: 0;
-  padding: 0;
+  height: var(--calendar-control-height);
+  padding: 3px;
+  border-radius: 9px;
 }
 
 .calendar-view .calendar-today:hover:enabled {
@@ -155,9 +157,13 @@
 .calendar-view .calendar-toolbar .calendar-navigation .icon {
   width: 28px;
   min-width: 28px;
-  height: var(--calendar-control-height);
-  min-height: var(--calendar-control-height);
+  height: calc(var(--calendar-control-height) - 6px);
+  min-height: calc(var(--calendar-control-height) - 6px);
   border-radius: 6px;
+}
+.calendar-view .calendar-navigation .calendar-date-button {
+  height: calc(var(--calendar-control-height) - 6px);
+  min-height: calc(var(--calendar-control-height) - 6px);
 }
 .calendar-view
   .calendar-navigation
@@ -595,11 +601,11 @@
 }
 .calendar-view .calendar-switch .segments {
   height: var(--calendar-control-height);
-  padding: 0;
+  padding: 3px;
   border-radius: 9px;
 }
 .calendar-view .calendar-switch .segments :is(button, .segment-thumb) {
-  border-radius: 9px;
+  border-radius: 6px;
 }
 .calendar-view .calendar-switch .segments button {
   font-weight: var(--text-weight-regular);

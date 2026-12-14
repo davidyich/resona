@@ -393,7 +393,6 @@ export type Command =
   | { op: 'setupAccess'; language: UiLanguage }
   | { op: 'microphone'; id: string }
   | { op: 'dictationShortcut'; value: string; mode?: 'hold' | 'handsFree' }
-  | { op: 'vocabularySample'; language: 'ru' | 'en' }
   | { op: 'stopImports' | 'dismissImports' | 'transcribeImports' }
   | { op: 'import'; kind?: 'meeting' | 'note' }
   | { op: 'dropFiles'; paths: string[]; kind: 'note' | 'meeting' }
@@ -456,7 +455,13 @@ export type Command =
       apps?: SourceApp[]
     }
   | { op: 'settings'; prefs: Partial<Preferences>; keys?: Partial<Secrets> }
-  | { op: 'probe'; target: Probe; prefs: Preferences; keys: Partial<Secrets> }
+  | {
+      op: 'probe'
+      target: Probe
+      prefs: Preferences
+      keys: Partial<Secrets>
+      useLibraryPassword?: boolean
+    }
   | { op: 'copyPhrase'; value?: string }
   | { op: 'reviewObjects'; id: string; revision: number; accepted: string[]; rejected: string[] }
   | { op: 'search'; query: string }

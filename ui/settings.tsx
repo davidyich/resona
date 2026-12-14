@@ -1,8 +1,7 @@
-import { LibraryEncryption } from './library-encryption'
 import { DictationCleanupSettings } from './dictation-cleanup-settings'
 import { SummarySettings, Reasoning } from './summary-settings'
 import { Spinner } from './spinner'
-import { GitHubSettings } from './sync-setup'
+import { DataSettings } from './sync-setup'
 import { AccessGuide, type AccessKind } from './access-guide'
 import { keyPrivacyLabel } from '../desktop/key-access'
 import './access-permissions.css'
@@ -425,7 +424,6 @@ export function Settings({
 }) {
   const [draft, set] = useState(s.prefs),
     [keys, change] = useState<Partial<Secrets>>({})
-  const [libraryPassword, setLibraryPassword] = useState('')
   const [testing, test] = useState<Probe>()
   const [removing, askRemoval] = useState<Model>()
   const [cleanup, askCleanup] = useState<'models' | 'application'>()
@@ -937,6 +935,24 @@ export function Settings({
         )}
         {tab === 'voice' && (
           <>
+            <h2>{t('Режимы записи', 'Recording modes')}</h2>
+            <div className="group recording-mode-settings">
+              <Row
+                title={t('Голосовые заметки', 'Voice notes')}
+                sub={t(
+                  'Показывать на панели записи режим «Заметка». Он записывает только микрофон.',
+                  'Show Note on the recording bar to record just the microphone.',
+                )}
+              >
+                <Toggle
+                  label={t('Голосовые заметки', 'Voice notes')}
+                  checked={s.prefs.voiceNotesEnabled}
+                  onChange={(voiceNotesEnabled) =>
+                    void call({ op: 'settings', prefs: { voiceNotesEnabled } })
+                  }
+                />
+              </Row>
+            </div>
             <h2>{t('Ввод и язык', 'Input and language')}</h2>
             <div className="group">
               <Row
@@ -1019,21 +1035,6 @@ export function Settings({
             </div>
             <h2>{t('Встречи и заметки', 'Meetings and notes')}</h2>
             <div className="group">
-              <Row
-                title={t('Голосовые заметки', 'Voice notes')}
-                sub={t(
-                  'Показывать выбор между встречей и заметкой на панели записи.',
-                  'Show the meeting and note switch on the recording bar.',
-                )}
-              >
-                <Toggle
-                  label={t('Голосовые заметки', 'Voice notes')}
-                  checked={s.prefs.voiceNotesEnabled}
-                  onChange={(voiceNotesEnabled) =>
-                    void call({ op: 'settings', prefs: { voiceNotesEnabled } })
-                  }
-                />
-              </Row>
               <Row
                 title={t('Авторасшифровка', 'Automatic transcription')}
                 sub={t(
@@ -1361,25 +1362,7 @@ export function Settings({
             </div>
           </>
         )}
-        {tab === 'storage' && (
-          <>
-            <LibraryEncryption s={s} password={libraryPassword} setPassword={setLibraryPassword} />
-            {s.markdownError && s.libraryProtection === 'plain' && (
-              <p className="failed" role="alert">
-                {t(
-                  'Изменения сохранены в библиотеке. Не удалось обновить файлы в папке Objects.',
-                  'Changes were saved in the library. Files in the Objects folder could not be updated.',
-                )}
-              </p>
-            )}
-            <GitHubSettings
-              key={s.prefs.repo + String(s.keys.token)}
-              s={s}
-              password={libraryPassword}
-              setPassword={setLibraryPassword}
-            />
-          </>
-        )}
+        {tab === 'storage' && <DataSettings key={s.prefs.repo + String(s.keys.token)} s={s} />}
       </section>
       {changed && (
         <div className="actions save">

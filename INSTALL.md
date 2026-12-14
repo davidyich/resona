@@ -1,4 +1,4 @@
-# Install Resona 0.1.18
+# Install Resona 0.1.19
 
 [Русский](INSTALL.ru.md) · [Guide](GUIDE.md) · [Руководство](GUIDE.ru.md)
 
@@ -19,16 +19,16 @@ Resona runs on Windows 11 x64 and Apple Silicon Macs with macOS 13 or later. Rec
 
 ## Download and build origin
 
-Open the public [Resona releases](https://github.com/davidyich/resona/releases) page and expand **Assets** for version **0.1.18**. Downloading, installing, and checking for updates do not require a GitHub account, a token, Git, or GitHub CLI. Use the **Source code** archives to build the application yourself.
+Open the public [Resona releases](https://github.com/davidyich/resona/releases) page and expand **Assets** for version **0.1.19**. Downloading, installing, and checking for updates do not require a GitHub account, a token, Git, or GitHub CLI. Use the **Source code** archives to build the application yourself.
 
 Choose the package for your computer.
 
 | Computer                      | Package                           |
 | ----------------------------- | --------------------------------- |
-| Windows x64, installer        | `Resona-Setup-0.1.18-win-x64.exe` |
-| Windows x64, portable copy    | `Resona-0.1.18-win-x64.zip`       |
-| Apple Silicon Mac, disk image | `Resona-0.1.18-mac-arm64.dmg`     |
-| Apple Silicon Mac, archive    | `Resona-0.1.18-mac-arm64.zip`     |
+| Windows x64, installer        | `Resona-Setup-0.1.19-win-x64.exe` |
+| Windows x64, portable copy    | `Resona-0.1.19-win-x64.zip`       |
+| Apple Silicon Mac, disk image | `Resona-0.1.19-mac-arm64.dmg`     |
+| Apple Silicon Mac, archive    | `Resona-0.1.19-mac-arm64.zip`     |
 
 Use the release's [GitHub attestations](https://github.com/davidyich/resona/attestations) to check the build origin of a package. They identify the workflow that built the package. Publisher certificates are separate.
 
@@ -52,9 +52,9 @@ Use a Mac with an **M-series processor** and **macOS 13 or later**. Open the **D
 
 ### Gatekeeper
 
-If Resona opens, continue to permissions below. Version 0.1.18 uses a persistent self-signed certificate. Apple has not notarized the app, so macOS may say it cannot verify Resona when you first open it.
+If Resona opens, continue to permissions below. Version 0.1.19 uses a persistent self-signed certificate. Apple has not notarized the app, so macOS may say it cannot verify Resona when you first open it.
 
-1. Make sure the package came from the [0.1.18 release](https://github.com/davidyich/resona/releases/tag/v0.1.18). In the warning that Apple cannot verify the app, click **Done**.
+1. Make sure the package came from the [0.1.19 release](https://github.com/davidyich/resona/releases/tag/v0.1.19). In the warning that Apple cannot verify the app, click **Done**.
 2. Open **Apple menu → System Settings → Privacy & Security**. Scroll down to **Security** and find the message about **Resona** being blocked.
 3. Click **Open Anyway**. Use Touch ID or your Mac password if prompted. When the warning appears again, click **Open**.
 4. If the button is missing, try opening **Resona** from **Applications** again and return to this settings pane right away.
@@ -73,7 +73,7 @@ Use the copy in **Applications** and eject the installer disk. Using the same si
 
 ## First launch
 
-Resona starts in Russian on a Russian-language system and in English elsewhere. By default, the theme follows the system, the accent is blue and transparency is off. Change the theme, accent, transparency or language under **Settings → Appearance**. Speech language is a separate setting.
+Resona starts in Russian on a Russian-language system and in English elsewhere. By default, the theme follows the system, the accent is blue and transparency is off. Change the theme, accent, transparency or language under **Settings → Appearance**. Speech language is a separate setting. **Translucency** also applies to the compact recorder, dictation indicator and pop-ups. Background blur depends on system support and transparency settings. On Mac, the Dock icon follows the selected theme.
 
 Choose a language in the upper-right corner and select **Set up**. **Skip setup** opens the library without downloading models. You can complete permissions and model setup later in Settings. GitHub sync is not part of the first-run flow.
 
@@ -83,7 +83,7 @@ On the access screen, configure hold and hands-free dictation shortcuts separate
 
 A clean installation on Mac or Windows starts with an unencrypted local library. Resona uses ordinary JSON and FLAC files, without `master.key` or a request to the system keychain. Anyone who can read the library folder can read recordings, settings, saved API keys, GitHub token and archive password, sync state and audio.
 
-To protect the library, open **Settings → Data → Encrypt**. Resona generates a random encryption password and encrypts existing and new data, including recordings, settings and entered API keys, GitHub token and archive password, sync state and audio. It protects the password with Mac Keychain or Windows DPAPI. If needed, macOS asks for your account password. Resona never sees it. Your library normally opens automatically. Allow enough free disk space for another copy of the library during the change. Resona protects its generated Markdown files automatically. Files you added yourself remain unchanged.
+To protect the library, open **Settings → Data → Encryption → Encrypt**. Resona generates a random encryption password and encrypts existing and new data, including recordings, settings and entered API keys, GitHub token and archive password, sync state and audio. It protects the password with Mac Keychain or Windows DPAPI. If needed, macOS asks for your account password. Resona never sees it. Your library normally opens automatically. Allow enough free disk space for another copy of the library during the change. Resona protects its generated Markdown files automatically. Files you added yourself remain unchanged.
 
 After encryption is enabled, use **Copy password** in **Settings → Data** and save it in a password manager. The button remains available in settings. The clipboard copy is cleared after one minute if it has not changed. If system protection is unavailable, for example on a new device, choose **Use saved password** on the lock screen and paste the saved password. Then open **Settings → Data → Save on device**. If you lose both the saved password and access to system protection, Resona cannot recover your data.
 
@@ -116,11 +116,11 @@ Only the dictated text goes to the provider. The original stays in **Dictations*
 
 ## Optional GitHub sync
 
-Resona works without sync. To connect it later, open **Settings → Data → GitHub**. You do not need to install Git or GitHub CLI. Sync uses a token for your private archive, separate from the public download and update channel.
+Resona works without sync. To connect it later, open **Settings → Data → GitHub sync**. You do not need to install Git or GitHub CLI. Sync uses a token for your private archive, separate from the public download and update channel.
 
 1. Create **one separate private repository** for your Resona archive. The help button beside Repository opens GitHub's repository-creation page. Select **Private** and leave the repository empty for a new archive.
 2. Create a **fine-grained personal access token**. Under **Repository access**, choose **Only select repositories** and select only this private archive. Under **Repository permissions**, set **Contents → Read and write**. **Metadata → Read-only** is added automatically. Leave other permissions off. Copy the generated token into Resona's **Token** field.
-3. Choose **New archive** for an empty repository. Enter its URL or `owner/repo` and paste the token. Archive encryption is on by default. Choose **Use library password** or **Create password**, then **Copy password**. Save it in your password manager. Resona clears an unchanged clipboard after one minute.
+3. Choose **New archive** for an empty repository. Enter its URL or `owner/repo` and paste the token. In **Encryption**, protection for **GitHub archive** is on by default. If your library is encrypted, a new encrypted archive automatically uses its password. Otherwise click **Create password**, then **Copy archive password**. Save the password in your password manager. Resona clears an unchanged clipboard after one minute.
 4. **Auto-sync** defaults to every two minutes for a new connection. Select 5 or 10 minutes, daily or off if you prefer. Choose **Include audio** separately. **Test connection** checks access without uploading recordings. Select **Connect and sync** to save the connection and transfer the archive.
 5. On another computer, open the same settings, choose **Existing archive**, and enter the same repository, a token for it, and the same encryption key. If the archive includes audio, enable **Include audio** there too.
 
@@ -150,6 +150,6 @@ On Mac, **Settings → Voice → Remove Resona and models** is available for the
 - For missing microphone or system audio, open **Settings → Shortcuts & access**, check permissions, and repeat the audio test while sound is playing.
 - For dictation, check the selected model and shortcut in **Settings → Voice** and **Settings → Shortcuts & access**. **Dictations → Dictate here** tests recognition without relying on the global shortcut.
 - If a model download fails, retry it from **Settings → Voice**. The unfinished download is removed; completed models remain installed.
-- For a sync error, open **Settings → Data → GitHub**, check the repository, token, and archive password, then select **Test connection**.
+- For a sync error, open **Settings → Data → GitHub sync**, check the repository, token, and archive password, then select **Test connection**.
 
 Continue with the [Guide](GUIDE.md) or [Руководство](GUIDE.ru.md) for everyday use.

@@ -257,17 +257,28 @@ aside .aside-end {
 .status-bar .sync-state {
   gap: 6px;
 }
+.status-bar .storage-location {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding-inline-end: 10px;
+  border-inline-end: 1px solid var(--line);
+  margin-inline-end: 4px;
+}
+.status-bar .sync-label > svg {
+  flex: none;
+}
 .status-bar .sync-label {
   display: flex;
-  gap: 8px;
+  gap: 5px;
   align-items: center;
 }
 .status-bar button.sync-open {
-  max-width: 45%;
+  max-width: 64%;
   flex: none;
 }
 @container main (width < 700px) {
-  .status-bar .sync-label small,
+  .status-bar .sync-state:has(.storage-location) .sync-label small,
   .status-bar .import-summary span {
     display: none;
   }
@@ -279,7 +290,9 @@ aside .aside-end {
   }
 }
 @container main (width < 600px) {
-  .status-bar:has(.import-queue) .sync-label {
+  .status-bar .storage-location span,
+  .status-bar .sync-label small,
+  .status-bar:has(.import-queue) .sync-label > span {
     display: none;
   }
 }

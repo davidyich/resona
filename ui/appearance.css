@@ -223,9 +223,16 @@
   background: color-mix(in srgb, var(--floating-fill) 40%, var(--floating-solid));
   box-shadow: 0 2px 6px light-dark(rgb(0 0 0 / 0.16), rgb(0 0 0 / 0.32));
 }
-:root.mini[data-material] :is(.recorder .surface, .audio-sources) {
-  background: var(--floating-fill);
-  backdrop-filter: none;
+@media (prefers-reduced-transparency: no-preference) {
+  :root.mini[data-glass='true'] .toast[data-material] {
+    background: color-mix(in srgb, var(--ink) 72%, transparent);
+    backdrop-filter: none;
+  }
+  :root.mini[data-glass='true'] .recorder[data-material] .surface,
+  :root.mini[data-glass='true'] :is(.audio-sources, .rs-popover, .hint-bubble, dialog)[data-material] {
+    background: light-dark(rgb(255 255 255 / 0.34), rgb(24 24 24 / 0.44));
+    backdrop-filter: none;
+  }
 }
 
 .segments,
@@ -236,7 +243,6 @@
 }
 .segments .segment-thumb,
 .library-input .segments .segment-thumb,
-.calendar-view .calendar-switch button[aria-pressed='true'],
 .calendar-editor-scope button[aria-pressed='true'] {
   background: var(--selected-fill);
   box-shadow: none;
@@ -411,11 +417,11 @@ button.primary:hover:enabled {
 
 /* A destructive action keeps its semantic color with any accent or material. */
 :root button.primary.danger:enabled {
-  background: var(--red);
-  color: var(--bg);
+  background: var(--recording-red);
+  color: white;
 }
 :root button.primary.danger:enabled:is(:hover, :focus-visible) {
-  background: color-mix(in srgb, var(--red) 86%, var(--ink));
+  background: var(--recording-red-hover);
 }
 :root button.secondary.danger:enabled,
 :root .settings .settings-scroll .group button.secondary.danger:enabled {

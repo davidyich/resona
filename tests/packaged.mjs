@@ -1,7 +1,7 @@
 import { _electron as electron } from 'playwright'
 import { strict as assert } from 'node:assert'
 import { execFileSync } from 'node:child_process'
-import { tmpdir } from 'node:os'
+import { tmpdir, release } from 'node:os'
 import {
   existsSync,
   mkdtempSync,
@@ -295,7 +295,23 @@ try {
   await mini.locator('.floating').waitFor()
   await mini.waitForFunction(() => !document.hidden)
   assert.deepEqual(await visible(), ['#mini'])
+  const fullBarWidth = await mini.evaluate(() => innerWidth)
+  const materialSupported =
+    (await app.evaluate(({ nativeTheme }) => !nativeTheme.prefersReducedTransparency)) &&
+    (!windows || Number(release().split('.')[2]) >= 22621)
+  await mini.evaluate(() => window.resona.invoke({ op: 'settings', prefs: { glass: true } }))
+  await mini.waitForFunction(() => document.documentElement.dataset.glass === 'true')
+  if (materialSupported) await mini.locator('.recorder.floating[data-material]').waitFor()
   await mini.getByRole('button', { name: 'Настроить звук встречи' }).click()
+  if (materialSupported) await mini.locator('.audio-sources[data-material]').waitFor()
+  await mini.evaluate(() => window.resona.invoke({ op: 'settings', prefs: { glass: false } }))
+  await mini.waitForFunction(
+    () =>
+      document.documentElement.dataset.glass === 'false' && !document.querySelector('[data-material]'),
+  )
+  // Returning from a shaped acrylic window must preserve the open picker and its controls.
+  await mini.getByRole('button', { name: 'Готово' }).waitFor()
+
   const microphone = mini.getByRole('combobox', { name: 'Микрофон' })
   await microphone.waitFor()
   // The popover scales in. Compare both controls at rest, including with reduced motion.
@@ -346,6 +362,12 @@ try {
   await mini.waitForFunction(() => !document.hidden)
   await mini.getByRole('button', { name: 'Записать встречу' }).waitFor()
   assert.equal(await mini.locator('.recorder .segments').count(), 0)
+  await mini.waitForFunction((width) => innerWidth < width, fullBarWidth)
+  const narrowWidth = await mini.evaluate(() => innerWidth)
+  await mini.getByRole('button', { name: 'Настроить звук встречи' }).click()
+  await mini.getByRole('dialog', { name: 'Источники звука' }).waitFor()
+  await mini.keyboard.press('Escape')
+  await mini.waitForFunction((width) => innerWidth === width, narrowWidth)
   await mini.evaluate(() => window.resona.invoke({ op: 'recordMode', value: 'note' }))
   await mini.getByRole('button', { name: 'Развернуть приложение' }).click()
   await page.waitForFunction(() => !document.hidden)
@@ -370,10 +392,11 @@ try {
   })
   assert.ok(layout.heights.length >= 6 && layout.heights.every((h) => h === 34), JSON.stringify(layout))
   assert.ok(layout.overflow <= 1)
+  assert.ok((await page.locator('.sync-state').getAttribute('aria-label')).includes('Без шифрования'))
   const archiveBefore = await page.evaluate(() => window.resona.invoke({ op: 'snapshot' }))
   assert.equal(archiveBefore.keys.passphrase, false)
   await page.getByRole('button', { name: 'Создать пароль', exact: true }).click()
-  const draftPassword = await page.locator('input[aria-label="Пароль шифрования"]').inputValue()
+  const draftPassword = await page.locator('input[aria-label="Пароль архива"]').inputValue()
   assert.ok(/^[A-Za-z0-9_-]{43}$/.test(draftPassword), 'Expected a temporary generated password')
   assert.equal(
     (await page.evaluate(() => window.resona.invoke({ op: 'snapshot' }))).keys.passphrase,
@@ -454,6 +477,12 @@ try {
     .locator('.library-protection')
     .getByRole('button', { name: 'Copy password', exact: true })
     .waitFor()
+  assert.ok((await again.locator('.sync-state').getAttribute('aria-label')).includes('Encrypted'))
+  assert.equal(await again.locator('.archive-protection input').count(), 0)
+  await again.getByRole('button', { name: 'Existing archive', exact: true }).click()
+  const archiveKey = again.getByLabel('Archive password', { exact: true })
+  assert.equal(await archiveKey.inputValue(), '')
+  assert.equal(await archiveKey.isEditable(), true)
   const protectedState = await again.evaluate(() => window.resona.invoke({ op: 'snapshot' }))
   assert.equal(protectedState.libraryProtection, 'system')
   assert.equal(protectedState.entries.find((entry) => entry.id === item.id)?.duration, item.duration)

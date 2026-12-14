@@ -13,10 +13,12 @@
   @media (prefers-reduced-transparency: no-preference) {
     :root[data-glass='true'] {
       --floating-fill: light-dark(rgb(255 255 255 / 0.84), rgb(32 32 32 / 0.86));
-      /* Fill the remaining alpha in the blurred layer. Otherwise sharp text
-         leaks back through the filter on transparent Electron windows. */
-      --floating-filter: blur(24px) saturate(1.15) drop-shadow(0 0 0 var(--bg))
-        drop-shadow(0 0 0 var(--bg));
+      --floating-filter: blur(24px) saturate(1.15);
+    }
+    :root[data-glass='true'] .toast {
+      background: color-mix(in srgb, var(--ink) 78%, transparent);
+      backdrop-filter: var(--floating-filter);
+      box-shadow: var(--floating-edge);
     }
   }
 }
@@ -56,12 +58,8 @@
 @media (prefers-reduced-transparency: no-preference) {
   /* A modal belongs to the top layer. Blur the original pixels once, behind
      that layer, instead of drawing a blurred copy over the sharp window. */
-  :root:not(.mini) #root:has(dialog:modal) {
+  :root[data-glass='true']:not(.mini) #root:has(dialog:modal) {
     filter: blur(8px);
-  }
-  :root dialog:modal {
-    background: var(--floating-solid);
-    backdrop-filter: none;
   }
 }
 
@@ -96,4 +94,21 @@
       translate: 0 var(--floating-entry-offset, -3px);
     }
   }
+}
+
+/* Native geometry follows the final surface, without a moving rectangular
+   backing while a top-layer popup enters. */
+:root.mini
+  :is(
+    .recorder.floating,
+    .toast,
+    .audio-sources:popover-open,
+    .rs-popover:popover-open,
+    .hint-bubble:popover-open,
+    dialog:modal
+  ) {
+  translate: none;
+  transform: none;
+  animation: none;
+  transition: none;
 }

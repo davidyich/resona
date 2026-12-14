@@ -36,47 +36,45 @@ try {
     config,
     JSON.stringify(
       {
-        extends: null,
-        appId: 'run.devos.resona',
-        productName: 'Resona',
-        directories: { output: dirname(target), buildResources: resources },
-        mac: { identity: null, notarize: false, ...(existsSync(icon) ? { icon } : {}) },
-        dmg: {
-          title: 'Resona',
-          artifactName: target.split('/').pop(),
-          background,
-          format: 'UDZO',
-          writeUpdateInfo: false,
-          sign: false,
-          iconSize: 112,
-          iconTextSize: 14,
-          window: { width: 680, height: 460 },
-          contents: [
-            { x: 175, y: 240, type: 'file', path: app, name: 'Resona.app' },
-            { x: 505, y: 240, type: 'link', path: '/Applications', name: 'Applications' },
-          ],
-        },
+        title: 'Resona',
+        background,
+        format: 'UDZO',
+        'icon-size': 112,
+        'text-size': 14,
+        ...(existsSync(icon) ? { icon } : {}),
+        window: { size: { width: 680, height: 460 } },
+        contents: [
+          { x: 175, y: 210, type: 'file', path: app, name: 'Resona.app' },
+          { x: 505, y: 210, type: 'link', path: '/Applications', name: 'Applications' },
+          // Finder can reveal dotfiles globally. Keep the packager's own files
+          // beyond the opening viewport, even with hidden files enabled.
+          ...['.background.tiff', '.DS_Store', '.VolumeIcon.icns', '.fseventsd', '.Trashes'].map(
+            (name, index) => ({ x: 1000 + index * 160, y: 210, type: 'position', path: name, name }),
+          ),
+        ],
       },
       null,
       2,
     ),
   )
-  // electron-builder's pinned dmgbuild writes the Finder .DS_Store directly.
-  // It needs no Finder, AppleScript, Apple Events permission or GUI session in CI.
+  // Use electron-builder's pinned dmgbuild directly: its JSON supports
+  // position-only entries, which electron-builder's config schema rejects.
+  // dmgbuild writes .DS_Store without Finder, AppleScript or a GUI session.
   const require = createRequire(import.meta.url)
-  run(
-    process.execPath,
-    require.resolve('electron-builder/cli.js'),
-    '--prepackaged',
-    app,
-    '--mac',
-    'dmg',
-    '--arm64',
-    '--publish',
-    'never',
-    '--config',
-    config,
-  )
+  const { downloadBuilderToolset } = require('app-builder-lib/out/util/electronGet.js')
+  const { withToolsetLock } = require('app-builder-lib/out/util/toolsetLock.js')
+  const arch = process.arch === 'arm64' ? 'arm64' : 'x86_64'
+  const vendor = await downloadBuilderToolset({
+    releaseName: 'dmg-builder@1.2.5',
+    filenameWithExt: `dmgbuild-bundle-${arch}-75c8a6c.tar.gz`,
+    checksums: {
+      'dmgbuild-bundle-arm64-75c8a6c.tar.gz':
+        '793404d0c96687e27d5ee40a668d498c92e36a64d6c2906df511031adb33cbeb',
+      'dmgbuild-bundle-x86_64-75c8a6c.tar.gz':
+        '1664972f9cc2d6e8fce3b63e42cd30078aff602669c5856939c4519921200433',
+    },
+  })
+  await withToolsetLock(() => run(join(vendor, 'dmgbuild'), '-s', config, 'Resona', target))
   run('hdiutil', 'verify', target)
   run('codesign', '--verify', '--deep', '--strict', from)
 } finally {

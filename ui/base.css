@@ -38,6 +38,8 @@
   --active: light-dark(#e5e7ec, #393c46);
   --green: light-dark(#147047, #80dcaa);
   --red: light-dark(#c22d3d, #ff9797);
+  --recording-red: #f04450;
+  --recording-red-hover: #de2736;
   --ease: cubic-bezier(0.22, 0.8, 0.26, 1);
   --rail: 216px;
   color: var(--ink);
@@ -961,18 +963,18 @@ article:is(:hover, :has(:popover-open)) .row-tools {
   width: 12px;
   height: 12px;
   border-radius: 50%;
-  background: #fd5257;
+  background: var(--recording-red);
 }
 .recorder .stop,
 .recorder.floating .record {
-  background: #e03641;
+  background: var(--recording-red);
   color: white;
   width: var(--bar-control);
   padding: 0;
 }
 .recorder .stop:hover:enabled,
 .recorder.floating .record:hover:enabled {
-  background: #c12332;
+  background: var(--recording-red-hover);
 }
 .recorder.floating .record span {
   background: white;
@@ -1030,6 +1032,11 @@ article:is(:hover, :has(:popover-open)) .row-tools {
   padding: 10px 12px;
   min-width: 0;
   flex-shrink: 0;
+}
+.floating.meeting-only {
+  width: 204px;
+  align-self: center;
+  justify-content: center;
 }
 .window-tools {
   display: flex;
@@ -1537,6 +1544,7 @@ textarea {
 }
 
 .hint-bubble {
+  white-space: pre-line;
   font: var(--text-caption);
   letter-spacing: var(--text-tracking);
   position: fixed;
@@ -1556,6 +1564,7 @@ textarea {
   animation: enter 100ms var(--ease);
 }
 .mini .hint-bubble {
+  white-space: pre-line;
   font: var(--text-caption);
   letter-spacing: var(--text-tracking);
   padding: 2px 6px;

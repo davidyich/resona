@@ -1,6 +1,7 @@
 import { BrowserWindow, ipcMain, screen } from 'electron'
 import { join } from 'node:path'
 import { uiLanguage } from './i18n'
+import { setupCompactMaterial } from './compact-material'
 import type { CaptureState } from './domain'
 
 export type Indicator = {
@@ -9,6 +10,7 @@ export type Indicator = {
   phase: 'starting' | 'recording' | 'paused' | 'processing' | 'done' | 'failed'
   noSpeech?: boolean
   handsFree: boolean
+  glass?: boolean
   elapsed: number
   mic: number
   percent: number
@@ -26,7 +28,10 @@ export class DictationOverlay {
   private session = 0
   private dismiss?: NodeJS.Timeout
   private id = ''
-  constructor(control: (cmd: OverlayCommand) => void) {
+  constructor(
+    control: (cmd: OverlayCommand) => void,
+    private appearance: () => { glass: boolean } = () => ({ glass: false }),
+  ) {
     ipcMain.on('dictation-control', (e, session: number, cmd: OverlayCommand) => {
       if (
         !this.win ||
@@ -65,6 +70,7 @@ export class DictationOverlay {
         preload: join(__dirname, 'indicator-preload.cjs'),
       },
     })
+    setupCompactMaterial(win)
     this.win = win
     this.loaded = false
     win.setAlwaysOnTop(true, 'screen-saver')
@@ -110,7 +116,7 @@ export class DictationOverlay {
   }
   private send() {
     if (!this.win || this.win.isDestroyed() || !this.loaded || !this.state) return
-    this.win.webContents.send('indicator', this.state)
+    this.win.webContents.send('indicator', { ...this.state, glass: this.appearance().glass })
     if (!this.win.isVisible()) this.win.showInactive()
   }
   tick(capture: CaptureState) {

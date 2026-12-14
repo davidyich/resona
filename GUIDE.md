@@ -1,12 +1,12 @@
-# Using Resona 0.1.18
+# Using Resona 0.1.19
 
 [Русский](GUIDE.ru.md) · [Installation](INSTALL.md) · [Установка](INSTALL.ru.md)
 
 ## Get started
 
-Resona starts in Russian on a Russian-language system and in English elsewhere. By default, the theme follows the system, the accent is blue and transparency is off. Change the theme, accent, transparency or language under **Settings → Appearance**. Speech language is a separate setting.
+Resona starts in Russian on a Russian-language system and in English elsewhere. By default, the theme follows the system, the accent is blue and transparency is off. Change the theme, accent, transparency or language under **Settings → Appearance**. Speech language is a separate setting. **Translucency** also applies to the compact recorder, dictation indicator and pop-ups. Background blur depends on system support and transparency settings. On Mac, the Dock icon follows the selected theme.
 
-First-run setup covers access, separate hold and hands-free dictation shortcuts, and speech models. Configure both shortcuts before finishing setup or later in **Settings → Shortcuts & access**. Sync is optional and is configured later in **Settings → Data → GitHub**.
+First-run setup covers access, separate hold and hands-free dictation shortcuts, and speech models. Configure both shortcuts before finishing setup or later in **Settings → Shortcuts & access**. Sync is optional and is configured later in **Settings → Data → GitHub sync**.
 
 In Windows setup, keep **System default** or choose a specific microphone before testing audio. Updates and installing over the app preserve setup. The Windows uninstaller and **Remove Resona and models** on Mac reset setup for the next install. Moving just the app to the Trash can leave setup data in place.
 
@@ -22,7 +22,7 @@ Choose speech models and confirm the download size with **Download**. You can sk
 
 ## Record a meeting or note
 
-Choose **Meeting** or **Note** at the bottom of the sidebar and press **Record**. For a meeting, open the audio-source control to choose **Entire computer** or specific apps. Select **System default**, choose a specific microphone, or select **Do not use microphone** for meetings. App audio is mixed into one track, with your microphone on a separate track. For a voice note, use the microphone control to choose your input. The microphone choice is shared by recording and dictation. In **Settings → Voice → Voice notes**, turn off the switch to record meetings only. Existing notes are kept.
+Choose **Meeting** or **Note** at the bottom of the sidebar and press **Record**. For a meeting, open the audio-source control to choose **Entire computer** or specific apps. Select **System default**, choose a specific microphone, or select **Do not use microphone** for meetings. App audio is mixed into one track, with your microphone on a separate track. For a voice note, use the microphone control to choose your input. The microphone choice is shared by recording and dictation. In **Settings → Voice → Recording modes → Voice notes**, turn off the switch to record meetings only. The compact recorder shrinks when the mode selector disappears. Existing notes are kept.
 
 When you start recording, the sidebar panel or compact window expands and the app icon changes. Type a title and press Enter to move to the notes field. You can switch between windows. Resona saves the title and notes as you type. Notes can contain up to 12,000 characters.
 
@@ -62,7 +62,7 @@ Only the dictated text goes to the provider. The original stays in **Dictations*
 
 ## Teach Resona your vocabulary
 
-Open **Dictionary** in the sidebar. Show, hide or reorder it in **Settings → Sections**. Enter the desired spelling, such as GitHub, and recognition variants separated by commas. You can paste several lines. In **Voice sample**, press **Speak** to record up to three seconds; the local model fills in the recognized variant.
+Open **Dictionary** in the sidebar. Show, hide or reorder it in **Settings → Sections**. Enter the desired spelling, such as GitHub, and recognition variants separated by commas. You can paste several lines.
 
 Review the variants and press **Add**. Changes are saved immediately. The pencil opens an existing entry for editing while preserving a draft for a new word. Vocabulary rules apply to new transcription and retranscription on that device.
 
@@ -138,7 +138,7 @@ A clean installation on Mac or Windows starts with an unencrypted local library.
 
 Attached copies and thumbnails stay on the device where you added them. Library encryption covers them. GitHub sync includes the notes, links and file details, including filenames. File contents stay local even when audio sync is on.
 
-To protect the library, open **Settings → Data → Encrypt**. Resona generates a random encryption password and encrypts existing and new data, including recordings, settings and entered API keys, GitHub token and archive password, sync state and audio. It protects the password with Mac Keychain or Windows DPAPI. If needed, macOS asks for your account password. Resona never sees it. Your library normally opens automatically. Allow enough free disk space for another copy of the library during the change. Resona protects its generated Markdown files automatically. Files you added yourself remain unchanged.
+To protect the library, open **Settings → Data → Encryption → Encrypt**. Resona generates a random encryption password and encrypts existing and new data, including recordings, settings and entered API keys, GitHub token and archive password, sync state and audio. It protects the password with Mac Keychain or Windows DPAPI. If needed, macOS asks for your account password. Resona never sees it. Your library normally opens automatically. Allow enough free disk space for another copy of the library during the change. Resona protects its generated Markdown files automatically. Files you added yourself remain unchanged.
 
 After encryption is enabled, use **Copy password** in **Settings → Data** and save it in a password manager. The button remains available in settings. The clipboard copy is cleared after one minute if it has not changed. If system protection is unavailable, for example on a new device, choose **Use saved password** on the lock screen and paste the saved password. Then open **Settings → Data → Save on device**. If you lose both the saved password and access to system protection, Resona cannot recover your data.
 
@@ -146,17 +146,17 @@ Turning off local encryption decrypts the library and removes its local key. If 
 
 New unencrypted libraries keep saved objects and tasks in Markdown under **Objects**, grouped by type. The files include aliases, links and descriptions. Edit items in Resona. The app regenerates its files and preserves the previous choice for existing libraries. Encrypting the library protects the generated files and their names. Other files you put in those folders remain untouched.
 
-Sync is not part of first-run setup. To connect it later, open **Settings → Data → GitHub**. Use one separate private repository for your recording archive. This archive is separate from the public Resona download channel.
+Sync is not part of first-run setup. To connect it later, open **Settings → Data → GitHub sync**. Use one separate private repository for your recording archive. This archive is separate from the public Resona download channel.
 
 1. Create an empty private repository on GitHub.
 2. Create a fine-grained personal access token. Under **Repository access**, choose **Only select repositories** and select only your private archive. Give **Contents → Read and write** permission. **Metadata** is added automatically; other permissions are not needed.
-3. Choose **New archive** for an empty repository. Enter its URL or `owner/repo` and paste the token. Archive encryption is on by default. Choose **Use library password** or **Create password**, then **Copy password**. Save it in your password manager. Resona clears an unchanged clipboard after one minute.
+3. Choose **New archive** for an empty repository. Enter its URL or `owner/repo` and paste the token. In **Encryption**, protection for **GitHub archive** is on by default. If your library is encrypted, a new encrypted archive automatically uses its password. Otherwise click **Create password**, then **Copy archive password**. Save the password in your password manager. Resona clears an unchanged clipboard after one minute.
 4. **Auto-sync** defaults to every two minutes for a new connection. Select 5 or 10 minutes, daily or off if you prefer. Choose **Include audio** separately. **Test connection** checks access without uploading recordings. Select **Connect and sync** to save the connection and transfer the archive.
 5. On another computer, select **Existing archive** and enter the same repository, a token with access to it, and the archive password. Match the audio setting if you want to restore sound as well as text. The local library can already contain recordings: the first sync combines both libraries and keeps divergent versions separately. An empty local library receives the archive; an initialized empty archive receives local recordings. Models and provider keys are configured separately on each computer.
 
-The question marks inside Repository and Token open the corresponding GitHub pages. Use **Connect another device or agent** for instructions. The sync status in the bottom right shows the last exchange and record counts. Automatic sync checks at launch and at the selected interval, waiting for recording and processing to finish.
+The question marks inside Repository and Token open the corresponding GitHub pages. Use **Connect another device or agent** for instructions. The status bar shows an open or closed lock for the library and, when connected, the GitHub archive. Hover to check each copy’s encryption status. After sync, the bar also shows the time and, if space permits, the record counts. Automatic sync checks at launch and at the selected interval, waiting for recording and processing to finish.
 
-Encryption is chosen before connecting and cannot be changed while connected. Turning it off makes archive contents readable to anyone with repository access. **Disconnect** asks for confirmation, removes the local token and archive password, and leaves recordings on the computer and GitHub. Simultaneous edits can produce two versions of a recording; previous remote versions remain in Git history. See the [archive format and sync details](sync/README.md).
+Choose archive encryption before connecting. It cannot change while connected. Turning it off makes archive contents readable to anyone with repository access. **Disconnect** asks for confirmation, removes the local token and archive password, and leaves recordings on the computer and GitHub. Simultaneous edits can produce two versions of a recording; previous remote versions remain in Git history. See the [archive format and sync details](sync/README.md).
 
 Removed objects and tasks are archived during sync. Removing an object from a recording keeps that recording and its audio; removing a standalone card keeps its deletion marker. Old versions from another device cannot return the removed occurrence to the active list, and concurrent object edits remain in the archive. Other occurrences with their own source recording or object ID stay active. All devices need a current version of Resona for this behavior. The archive uses the same encryption key; a local agent can read deleted snapshots with `node sync/read.mjs --repo ./library-clone --archived-objects`. There is no restore or purge control in the app.
 

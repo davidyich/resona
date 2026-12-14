@@ -5,9 +5,9 @@
 // The gap between them and the shadow margins must remain transparent.
 void resona_material(uintptr_t handle, int slot, double x, double y,
                      double width, double height, double radius) {
-    if (![NSThread isMainThread] || !handle || slot < 0 || slot > 1) return;
+    if (![NSThread isMainThread] || !handle || slot < 0 || slot > 15) return;
     NSView *host = (__bridge NSView *)(void *)handle;
-    static char keys[2];
+    static char keys[16];
     NSVisualEffectView *view = objc_getAssociatedObject(host, &keys[slot]);
     if (width <= 0 || height <= 0) {
         [view removeFromSuperview];

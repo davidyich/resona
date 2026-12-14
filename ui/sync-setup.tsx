@@ -5,6 +5,7 @@ import { t, translateMessage } from '../desktop/i18n'
 import { repositoryName, validRepository } from '../sync/repository'
 import { IconButton, Modal, Toggle, call, toast } from './common'
 import { Segments, Select } from './controls'
+import { LibraryEncryption } from './library-encryption'
 import { Spinner } from './spinner'
 import './sync-setup.css'
 
@@ -23,15 +24,8 @@ function Help({ hint, href }: { hint: string; href: string }) {
   )
 }
 
-export function GitHubSettings({
-  s,
-  password,
-  setPassword,
-}: {
-  s: Snapshot
-  password: string
-  setPassword: (value: string) => void
-}) {
+export function DataSettings({ s }: { s: Snapshot }) {
+  const [password, setPassword] = useState('')
   const connected = !!(s.prefs.repo && s.keys.token)
   const [repo, setRepo] = useState(s.prefs.repo)
   const [token, setToken] = useState('')
@@ -46,12 +40,13 @@ export function GitHubSettings({
   const [report, setReport] = useState<ProbeResult>()
   const [disconnecting, disconnect] = useState(false)
   const busy = working || s.syncing
+  const shared = encrypted && !existing && s.libraryProtection !== 'plain'
   const phrase = existing ? existingKey : password
   const name = repositoryName(repo)
   const valid =
     validRepository(name) &&
     (!!token.trim() || connected) &&
-    (!encrypted || !!phrase.trim() || (connected && s.keys.passphrase))
+    (!encrypted || shared || !!phrase.trim() || (connected && s.keys.passphrase))
   const changed = !!(
     token.trim() ||
     existingKey ||
@@ -80,21 +75,23 @@ export function GitHubSettings({
     }
     try {
       if (action === 'disconnect') {
-        if (
-          await call<boolean>(
-            {
-              op: 'settings',
-              prefs: { repo: '', autoSync: false, audio: false, encrypted: true },
-              keys: { token: '', passphrase: '' },
-            },
-            error,
-          )
-        ) {
-          if (s.libraryProtection === 'plain') setPassword('')
-        }
+        await call<boolean>(
+          {
+            op: 'settings',
+            prefs: { repo: '', autoSync: false, audio: false, encrypted: true },
+            keys: { token: '', passphrase: '' },
+          },
+          error,
+        )
       } else if (action === 'probe') {
         const response = await call<ProbeResult>(
-          { op: 'probe', target: 'github', prefs: { ...s.prefs, ...prefs }, keys },
+          {
+            op: 'probe',
+            target: 'github',
+            prefs: { ...s.prefs, ...prefs },
+            keys,
+            useLibraryPassword: shared,
+          },
           error,
         )
         if (response) setReport(response)
@@ -142,293 +139,305 @@ export function GitHubSettings({
   )
   const saved = t('Сохранён · введите для замены', 'Saved · type to replace')
   return (
-    <div className="sync-settings">
-      <div className="settings-title">
-        <h2>{t('Синхронизация GitHub', 'GitHub sync')}</h2>
-        {!connected && (
-          <Segments
-            label={t('Архив', 'Archive')}
-            options={[
-              { id: 'new', label: t('Новый архив', 'New archive') },
-              { id: 'existing', label: t('Существующий', 'Existing archive') },
-            ]}
-            value={mode}
-            disabled={busy}
-            onChange={(v) => {
-              setMode(v)
-              setReport(undefined)
-            }}
-          />
-        )}
-      </div>
-      <div className="group sync-block sync-connection">
-        <label className="sync-input">
-          <span>{t('Репозиторий', 'Repository')}</span>
-          <span className="sync-input-control">
-            <input
-              aria-label={t('Репозиторий GitHub', 'GitHub repository')}
-              readOnly={connected}
-              disabled={busy}
-              spellCheck={false}
-              autoCorrect="off"
-              placeholder="owner/repo"
-              value={repo}
-              onChange={(e) => {
-                const value = e.target.value
-                setRepo(value.includes('github.com') ? repositoryName(value) : value)
-                setReport(undefined)
-              }}
-              onBlur={() => setRepo(name)}
-            />
-            <Help href="https://github.com/new" hint={repoHint} />
-          </span>
-        </label>
-        <label className="sync-input">
-          <span>{t('Токен', 'Token')}</span>
-          <span className="sync-input-control">
-            <input
-              aria-label="GitHub token"
-              disabled={busy}
-              type="password"
-              autoComplete="new-password"
-              placeholder={connected ? saved : 'github_pat_…'}
-              value={token}
-              onChange={(e) => {
-                setToken(e.target.value)
-                setReport(undefined)
-              }}
-            />
-            <Help href="https://github.com/settings/personal-access-tokens/new" hint={tokenHint} />
-          </span>
-        </label>
-      </div>
-      <div className="group sync-block sync-encryption">
-        <div className="sync-line">
-          <div className="sync-caption">
-            <strong>{t('Шифрование архива', 'Archive encryption')}</strong>
-            <small>
-              {encrypted
-                ? existing
-                  ? t(
-                      'Для старого архива сохраните его прежний пароль.',
-                      'Keep the original password for an existing archive.',
-                    )
-                  : t(
-                      'Новый архив использует пароль локальной библиотеки.',
-                      'A new archive uses your local library password.',
-                    )
-                : t(
-                    'Записи доступны всем, у кого есть доступ к репозиторию.',
-                    'Anyone with repository access can read the recordings.',
-                  )}
-            </small>
-          </div>
-          <Toggle
-            label={t('Шифрование архива', 'Archive encryption')}
-            checked={encrypted}
-            disabled={busy || connected}
-            onChange={(v) => {
-              setEncrypted(v)
-              setReport(undefined)
-            }}
-          />
-        </div>
-        {encrypted && (
-          <div className="sync-input sync-key">
-            <label htmlFor="sync-key">
-              {existing
-                ? t('Пароль архива', 'Archive password')
-                : t('Пароль библиотеки', 'Library password')}
-            </label>
-            <div className="sync-key-control">
-              {!existing && !password ? (
-                <button
-                  className="secondary"
-                  disabled={busy}
-                  onClick={async () => {
-                    const value = await call<string>({ op: 'libraryPassword' }, error)
-                    if (value) setPassword(value)
-                  }}
-                >
-                  {s.libraryProtection === 'plain' && !(s.prefs.repo && s.prefs.encrypted)
-                    ? t('Создать пароль', 'Create password')
-                    : t('Использовать пароль библиотеки', 'Use library password')}
-                </button>
-              ) : (
-                <>
-                  <input
-                    id="sync-key"
-                    name="resona-archive-password"
-                    disabled={busy}
-                    type="password"
-                    readOnly={!existing}
-                    aria-label={t('Пароль шифрования', 'Encryption password')}
-                    autoComplete="new-password"
-                    value={phrase}
-                    placeholder={
-                      connected && s.keys.passphrase
-                        ? saved
-                        : t('Пароль с первого устройства', 'Password from first device')
-                    }
-                    onChange={(e) => {
-                      setExistingKey(e.target.value)
-                      setReport(undefined)
-                    }}
-                  />
-                  <IconButton
-                    label={t('Скопировать пароль', 'Copy password')}
-                    disabled={busy || (!phrase && !(connected && s.keys.passphrase))}
-                    onClick={async () => {
-                      if (await call({ op: 'copyPhrase', value: phrase || undefined }, error))
-                        toast(t('Пароль скопирован на минуту', 'Password copied for one minute'))
-                    }}
-                  >
-                    <Copy />
-                  </IconButton>
-                </>
-              )}
-            </div>
-          </div>
-        )}
-      </div>
-      <div className="group sync-block sync-options">
-        <label className="sync-input">
-          <span>{t('Автосинхронизация', 'Auto-sync')}</span>
-          <Select
-            aria-label={t('Автосинхронизация', 'Auto-sync')}
-            disabled={busy}
-            value={interval}
-            onChange={(e) => setInterval(Number(e.target.value))}
-          >
-            <option value={0}>{t('Выключено', 'Off')}</option>
-            <option value={2}>{t('Каждые 2 минуты', 'Every 2 minutes')}</option>
-            <option value={5}>{t('Каждые 5 минут', 'Every 5 minutes')}</option>
-            <option value={10}>{t('Каждые 10 минут', 'Every 10 minutes')}</option>
-            <option value={1440}>{t('Ежедневно', 'Daily')}</option>
-          </Select>
-        </label>
-        <div className="sync-line">
-          <span>{t('Включать аудио', 'Include audio')}</span>
-          <Toggle
-            label={t('Включать аудио', 'Include audio')}
-            checked={audio}
-            disabled={busy}
-            onChange={setAudio}
-          />
-        </div>
-      </div>
-      <div className="sync-submit">
-        <small
-          role="status"
-          className={
-            report
-              ? report.ok
-                ? 'good'
-                : 'failed'
-              : s.syncFailed
-                ? 'failed'
-                : s.lastSync && !s.syncing
-                  ? 'good'
-                  : ''
-          }
-        >
-          {translateMessage(report?.message || s.syncText || '')}
-        </small>
-        {disconnecting ? (
-          <div className="sync-disconnect">
-            <small>
-              {t(
-                'Записи останутся на компьютере и в GitHub. Токен будет удалён с устройства. Сохраните пароль архива перед отключением.',
-                'Recordings stay on this computer and GitHub. The token will be removed from this device. Save the archive password before disconnecting.',
-              )}
-            </small>
-            <div className="sync-submit-buttons">
-              <button className="secondary" disabled={busy} onClick={() => disconnect(false)}>
-                {t('Отмена', 'Cancel')}
-              </button>
-              <button
-                className="primary danger"
-                disabled={busy}
-                onClick={() => void submit('disconnect')}
-              >
-                {t('Отключить GitHub', 'Disconnect GitHub')}
-              </button>
-            </div>
-          </div>
-        ) : (
-          <div className="sync-submit-buttons">
-            {connected && (
-              <button className="secondary danger" disabled={busy} onClick={() => disconnect(true)}>
-                <Unplug size={15} />
-                {t('Отключить', 'Disconnect')}
-              </button>
-            )}
-            <button
-              className="secondary"
-              disabled={busy || !valid}
-              onClick={() => void submit('probe')}
-            >
-              {t('Проверить', 'Test connection')}
-            </button>
-            <button className="primary" disabled={busy || !valid} onClick={() => void submit('sync')}>
-              {busy ? <Spinner size={15} /> : <RefreshCw size={15} />}
-              {busy
-                ? t('Подождите…', 'Working…')
-                : connected
-                  ? changed
-                    ? t('Сохранить и синхронизировать', 'Save and sync')
-                    : t('Синхронизировать', 'Sync')
-                  : t('Подключить и синхронизировать', 'Connect and sync')}
-            </button>
-          </div>
-        )}
-      </div>
-      <button
-        className="secondary sync-guide-toggle"
-        aria-haspopup="dialog"
-        onClick={() => expand(true)}
+    <>
+      <LibraryEncryption
+        s={s}
+        password={password}
+        onChange={() => {
+          setPassword('')
+          setReport(undefined)
+        }}
       >
-        {t('Как подключить другое устройство или агента', 'Connect another device or agent')}
-      </button>
-      {guide && (
-        <Modal
-          title={t('Другое устройство или агент', 'Another device or agent')}
-          close={() => expand(false)}
-        >
-          <div className="sync-guide">
-            <p>
-              {t(
-                'На другом компьютере откройте «Данные» → «Синхронизация GitHub» → «Существующий». Вставьте адрес репозитория, токен для него и пароль архива. Записи объединятся; разные версии сохранятся отдельно. Git и GitHub CLI не нужны.',
-                'On your other computer, open Data → GitHub sync → Existing archive. Enter the repository URL, a token for it and the archive password. Recordings are combined; divergent versions stay separate. Git and GitHub CLI are not required.',
-              )}
-            </p>
-            <p>
-              {t(
-                'Для локального агента включите CLI в разделе «ИИ». Для чтения отдельной копии архива передайте агенту эту инструкцию.',
-                'For a local agent, enable the CLI in AI settings. For a separate copy of the archive, share these instructions with the agent.',
-              )}
-            </p>
-            <p>{prompt}</p>
-            <div className="actions">
+        <div className="row archive-protection">
+          <span>
+            <strong>{t('Архив GitHub', 'GitHub archive')}</strong>
+            <small>
+              {!encrypted
+                ? t(
+                    'Без шифрования. Записи доступны всем, кто может читать репозиторий.',
+                    'Unencrypted. Anyone with repository access can read the recordings.',
+                  )
+                : connected
+                  ? t('Архив зашифрован.', 'Archive encrypted.')
+                  : existing
+                    ? t(
+                        'Введите пароль с первого устройства.',
+                        'Enter the password from your first device.',
+                      )
+                    : shared
+                      ? t(
+                          'Новый архив будет защищён паролем библиотеки.',
+                          'The new archive will use your library password.',
+                        )
+                      : t(
+                          'Сохраните пароль для подключения других устройств.',
+                          'Save the password to connect other devices.',
+                        )}
+            </small>
+          </span>
+          {encrypted &&
+            !shared &&
+            (!existing && !password ? (
               <button
                 className="secondary"
-                onClick={() =>
-                  void navigator.clipboard.writeText(prompt).then(
-                    () => toast(t('Инструкция скопирована', 'Prompt copied')),
-                    () => toast(t('Буфер обмена недоступен', 'Clipboard unavailable')),
-                  )
-                }
+                disabled={busy}
+                onClick={async () => {
+                  const value = await call<string>({ op: 'libraryPassword' }, error)
+                  if (value) setPassword(value)
+                }}
               >
-                <Copy size={15} />
-                {t('Скопировать промпт', 'Copy prompt')}
+                {t('Создать пароль', 'Create password')}
               </button>
-              <button className="primary" onClick={() => expand(false)}>
-                {t('Готово', 'Done')}
+            ) : (
+              <div className="sync-key-control">
+                <input
+                  name="resona-archive-password"
+                  disabled={busy}
+                  type="password"
+                  readOnly={!existing}
+                  aria-label={t('Пароль архива', 'Archive password')}
+                  autoComplete="new-password"
+                  value={phrase}
+                  placeholder={
+                    connected && s.keys.passphrase ? saved : t('Пароль архива', 'Archive password')
+                  }
+                  onChange={(e) => {
+                    setExistingKey(e.target.value)
+                    setReport(undefined)
+                  }}
+                />
+                <IconButton
+                  label={t('Скопировать пароль архива', 'Copy archive password')}
+                  disabled={busy || (!phrase && !(connected && s.keys.passphrase))}
+                  onClick={async () => {
+                    if (await call({ op: 'copyPhrase', value: phrase || undefined }, error))
+                      toast(t('Пароль скопирован на минуту', 'Password copied for one minute'))
+                  }}
+                >
+                  <Copy />
+                </IconButton>
+              </div>
+            ))}
+          {!connected && (
+            <Toggle
+              label={t('Шифрование архива', 'Archive encryption')}
+              checked={encrypted}
+              disabled={busy}
+              onChange={(v) => {
+                setEncrypted(v)
+                setReport(undefined)
+              }}
+            />
+          )}
+        </div>
+      </LibraryEncryption>
+      {s.markdownError && s.libraryProtection === 'plain' && (
+        <p className="failed" role="alert">
+          {t(
+            'Изменения сохранены в библиотеке. Не удалось обновить файлы в папке Objects.',
+            'Changes were saved in the library. Files in the Objects folder could not be updated.',
+          )}
+        </p>
+      )}
+      <div className="sync-settings">
+        <div className="settings-title">
+          <h2>{t('Синхронизация GitHub', 'GitHub sync')}</h2>
+          {!connected && (
+            <Segments
+              label={t('Архив', 'Archive')}
+              options={[
+                { id: 'new', label: t('Новый архив', 'New archive') },
+                { id: 'existing', label: t('Существующий', 'Existing archive') },
+              ]}
+              value={mode}
+              disabled={busy}
+              onChange={(v) => {
+                setMode(v)
+                setReport(undefined)
+              }}
+            />
+          )}
+        </div>
+        <div className="group sync-block sync-connection">
+          <label className="sync-input">
+            <span>{t('Репозиторий', 'Repository')}</span>
+            <span className="sync-input-control">
+              <input
+                aria-label={t('Репозиторий GitHub', 'GitHub repository')}
+                readOnly={connected}
+                disabled={busy}
+                spellCheck={false}
+                autoCorrect="off"
+                placeholder="owner/repo"
+                value={repo}
+                onChange={(e) => {
+                  const value = e.target.value
+                  setRepo(value.includes('github.com') ? repositoryName(value) : value)
+                  setReport(undefined)
+                }}
+                onBlur={() => setRepo(name)}
+              />
+              <Help href="https://github.com/new" hint={repoHint} />
+            </span>
+          </label>
+          <label className="sync-input">
+            <span>{t('Токен', 'Token')}</span>
+            <span className="sync-input-control">
+              <input
+                aria-label="GitHub token"
+                disabled={busy}
+                type="password"
+                autoComplete="new-password"
+                placeholder={connected ? saved : 'github_pat_…'}
+                value={token}
+                onChange={(e) => {
+                  setToken(e.target.value)
+                  setReport(undefined)
+                }}
+              />
+              <Help href="https://github.com/settings/personal-access-tokens/new" hint={tokenHint} />
+            </span>
+          </label>
+        </div>
+        <div className="group sync-block sync-options">
+          <div className="sync-line sync-interval">
+            <span>{t('Автосинхронизация', 'Auto-sync')}</span>
+            <Select
+              aria-label={t('Автосинхронизация', 'Auto-sync')}
+              disabled={busy}
+              value={interval}
+              onChange={(e) => setInterval(Number(e.target.value))}
+            >
+              <option value={0}>{t('Выключено', 'Off')}</option>
+              <option value={2}>{t('Каждые 2 минуты', 'Every 2 minutes')}</option>
+              <option value={5}>{t('Каждые 5 минут', 'Every 5 minutes')}</option>
+              <option value={10}>{t('Каждые 10 минут', 'Every 10 minutes')}</option>
+              <option value={1440}>{t('Ежедневно', 'Daily')}</option>
+            </Select>
+          </div>
+          <div className="sync-line">
+            <span>{t('Включать аудио', 'Include audio')}</span>
+            <Toggle
+              label={t('Включать аудио', 'Include audio')}
+              checked={audio}
+              disabled={busy}
+              onChange={setAudio}
+            />
+          </div>
+        </div>
+        <div className="sync-submit">
+          <small
+            role="status"
+            className={
+              report
+                ? report.ok
+                  ? 'good'
+                  : 'failed'
+                : s.syncFailed
+                  ? 'failed'
+                  : s.lastSync && !s.syncing
+                    ? 'good'
+                    : ''
+            }
+          >
+            {translateMessage(report?.message || s.syncText || '')}
+          </small>
+          {disconnecting ? (
+            <div className="sync-disconnect">
+              <small>
+                {t(
+                  'Записи останутся на компьютере и в GitHub. Токен будет удалён с устройства. Сохраните пароль архива перед отключением.',
+                  'Recordings stay on this computer and GitHub. The token will be removed from this device. Save the archive password before disconnecting.',
+                )}
+              </small>
+              <div className="sync-submit-buttons">
+                <button className="secondary" disabled={busy} onClick={() => disconnect(false)}>
+                  {t('Отмена', 'Cancel')}
+                </button>
+                <button
+                  className="primary danger"
+                  disabled={busy}
+                  onClick={() => void submit('disconnect')}
+                >
+                  {t('Отключить GitHub', 'Disconnect GitHub')}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="sync-submit-buttons">
+              {connected && (
+                <button className="secondary danger" disabled={busy} onClick={() => disconnect(true)}>
+                  <Unplug size={15} />
+                  {t('Отключить', 'Disconnect')}
+                </button>
+              )}
+              <button
+                className="secondary"
+                disabled={busy || !valid}
+                onClick={() => void submit('probe')}
+              >
+                {t('Проверить', 'Test connection')}
+              </button>
+              <button className="primary" disabled={busy || !valid} onClick={() => void submit('sync')}>
+                {busy ? <Spinner size={15} /> : <RefreshCw size={15} />}
+                {busy
+                  ? t('Подождите…', 'Working…')
+                  : connected
+                    ? changed
+                      ? t('Сохранить и синхронизировать', 'Save and sync')
+                      : t('Синхронизировать', 'Sync')
+                    : t('Подключить и синхронизировать', 'Connect and sync')}
               </button>
             </div>
-          </div>
-        </Modal>
-      )}
-    </div>
+          )}
+        </div>
+        <button
+          className="secondary sync-guide-toggle"
+          aria-haspopup="dialog"
+          onClick={() => expand(true)}
+        >
+          {t('Как подключить другое устройство или агента', 'Connect another device or agent')}
+        </button>
+        {guide && (
+          <Modal
+            title={t('Другое устройство или агент', 'Another device or agent')}
+            close={() => expand(false)}
+          >
+            <div className="sync-guide">
+              <p>
+                {t(
+                  'На другом компьютере откройте «Данные» → «Синхронизация GitHub» → «Существующий». Вставьте адрес репозитория, токен для него и пароль архива. Записи объединятся; разные версии сохранятся отдельно. Git и GitHub CLI не нужны.',
+                  'On your other computer, open Data → GitHub sync → Existing archive. Enter the repository URL, a token for it and the archive password. Recordings are combined; divergent versions stay separate. Git and GitHub CLI are not required.',
+                )}
+              </p>
+              <p>
+                {t(
+                  'Для локального агента включите CLI в разделе «ИИ». Для чтения отдельной копии архива передайте агенту эту инструкцию.',
+                  'For a local agent, enable the CLI in AI settings. For a separate copy of the archive, share these instructions with the agent.',
+                )}
+              </p>
+              <p>{prompt}</p>
+              <div className="actions">
+                <button
+                  className="secondary"
+                  onClick={() =>
+                    void navigator.clipboard.writeText(prompt).then(
+                      () => toast(t('Инструкция скопирована', 'Prompt copied')),
+                      () => toast(t('Буфер обмена недоступен', 'Clipboard unavailable')),
+                    )
+                  }
+                >
+                  <Copy size={15} />
+                  {t('Скопировать промпт', 'Copy prompt')}
+                </button>
+                <button className="primary" onClick={() => expand(false)}>
+                  {t('Готово', 'Done')}
+                </button>
+              </div>
+            </div>
+          </Modal>
+        )}
+      </div>
+    </>
   )
 }

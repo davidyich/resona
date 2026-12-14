@@ -1,13 +1,9 @@
-import { spawn } from 'node:child_process'
-import { createInterface } from 'node:readline'
-import { listModels, transcribe } from '../speech'
+import { transcribe } from '../speech'
 import { SpeechActivity } from '../speech/runtime'
 import { samplesFromPCM, type Region } from '../speech/activity'
 import { SAMPLE_RATE } from '../speech/types'
 import type { Entry, Channel, Segment, Settings, Track } from './domain'
 import { renderAudio } from './media'
-import { t } from './i18n'
-import { vocabularyLimits, vocabularyModel } from './vocabulary'
 import type { Vault } from './vault'
 
 const samplesPerMs = SAMPLE_RATE / 1000
@@ -275,98 +271,4 @@ async function recognizeAudio(
   }
   signal?.throwIfAborted()
   return segments
-}
-
-const sampleSeconds = 3
-const sampleBytes = sampleSeconds * SAMPLE_RATE * 2
-
-// The native helper uses the same microphone and PCM format as dictation.
-function captureVocabularyAudio(capture: string, micId: string): Promise<Buffer> {
-  const child = spawn(capture, ['record', 'mic', '0', ...(micId ? [micId] : [])], { windowsHide: true })
-  child.stderr.resume()
-  child.stdin.on('error', () => {})
-  const reader = createInterface({ input: child.stdout })
-  return new Promise((resolve, reject) => {
-    const pcm = Buffer.alloc(sampleBytes)
-    let size = 0
-    let failure: Error | undefined
-    let lengthTimer: NodeJS.Timeout | undefined
-    let stopTimer: NodeJS.Timeout | undefined
-    function stop() {
-      if (stopTimer) return
-      child.stdin.end('stop\n')
-      stopTimer = setTimeout(() => child.kill('SIGKILL'), 1500).unref()
-    }
-    const startTimer = setTimeout(() => {
-      failure = Error(t('Микрофон не запустился.', 'The microphone did not start.'))
-      stop()
-    }, 5000).unref()
-
-    reader.on('line', (line) => {
-      if (failure || stopTimer) return
-      try {
-        const event = JSON.parse(line)
-        if (event.type === 'error') {
-          failure = Error(t('Проверьте доступ к микрофону.', 'Check microphone access.'))
-          stop()
-        } else if (event.type === 'ready' && !lengthTimer) {
-          clearTimeout(startTimer)
-          lengthTimer = setTimeout(stop, sampleSeconds * 1000).unref()
-        } else if (
-          event.type === 'audio' &&
-          lengthTimer &&
-          event.channel === 'mic' &&
-          typeof event.data === 'string'
-        ) {
-          size += pcm.write(event.data, size, sampleBytes - size, 'base64')
-          if (size >= sampleBytes) stop()
-        }
-      } catch {
-        failure = Error(t('Не удалось получить звук.', 'Could not receive microphone audio.'))
-        stop()
-      }
-    })
-    child.once('error', () => {
-      failure = Error(t('Не удалось открыть микрофон.', 'Could not open the microphone.'))
-    })
-    child.once('close', () => {
-      clearTimeout(startTimer)
-      clearTimeout(lengthTimer)
-      clearTimeout(stopTimer)
-      reader.close()
-      if (failure || !size)
-        reject(failure ?? Error(t('Микрофон не передал звук.', 'The microphone sent no audio.')))
-      else resolve(pcm.subarray(0, size - (size % 2)))
-    })
-  })
-}
-
-export async function vocabularySample(
-  capture: string,
-  dir: string,
-  prefs: Settings,
-  language: 'ru' | 'en',
-) {
-  if (language !== 'ru' && language !== 'en') throw Error('Unsupported language')
-  const model = vocabularyModel(await listModels(dir), [prefs.dictation, prefs.meeting], language)
-  if (!model)
-    throw Error(
-      t(
-        'Установите локальную модель для этого языка во вкладке «Голос».',
-        'Install a local model for this language under Voice.',
-      ),
-    )
-  const pcm = await captureVocabularyAudio(capture, prefs.micId)
-  if (pcm.every((sample) => sample === 0))
-    throw Error(t('Речь не распознана. Попробуйте ещё раз.', 'No speech detected. Try again.'))
-  const segments = await transcribe({ dir, model, pcm, language })
-  const phrase = segments
-    .map(({ text }) => text)
-    .join(' ')
-    .trim()
-    .replace(/^[\s"'«“]+|[\s"'»”.!?…]+$/gu, '')
-    .replace(/\s+/gu, ' ')
-  if (!/[\p{L}\p{N}]/u.test(phrase) || phrase.length > vocabularyLimits.length)
-    throw Error(t('Произнесите одно слово или короткую фразу.', 'Say one word or a short phrase.'))
-  return phrase
 }

@@ -66,16 +66,3 @@ export function vocabularyReplacer(value: unknown): (text: string) => string {
   // One pass over source text keeps generated output from triggering another rule.
   return (text) => text.replace(pattern, (match) => terms.get(fold(match)) ?? match)
 }
-
-export function vocabularyModel(
-  installed: readonly { id: string; installed: boolean }[],
-  preferred: readonly string[],
-  language: 'ru' | 'en',
-) {
-  const local = ['gigaam4', 'gigaam', 'parakeet', 'whisper'] as const
-  const supported = language === 'ru' ? local : (['parakeet', 'whisper'] as const)
-  for (const id of [...preferred, ...supported]) {
-    const model = supported.find((candidate) => candidate === id)
-    if (model && installed.some((item) => item.id === model && item.installed)) return model
-  }
-}

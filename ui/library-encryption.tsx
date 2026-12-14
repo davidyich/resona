@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Check, Copy } from 'lucide-react'
 import type { Snapshot } from '../desktop/domain'
 import { t, translateMessage } from '../desktop/i18n'
@@ -134,11 +134,13 @@ function CopyPassword() {
 export function LibraryEncryption({
   s,
   password,
-  setPassword,
+  onChange,
+  children,
 }: {
   s: Snapshot
   password: string
-  setPassword: (value: string) => void
+  onChange: () => void
+  children: ReactNode
 }) {
   const [dialog, open] = useState<'encrypt' | 'decrypt' | 'save' | 'done'>()
   const [busy, setBusy] = useState(false)
@@ -160,20 +162,16 @@ export function LibraryEncryption({
     if (busy) return
     setBusy(true)
     setError('')
-    let shared = password
-    if (plain && dialog === 'encrypt' && (!shared || (s.prefs.repo && s.prefs.encrypted))) {
-      shared = (await call<string>({ op: 'libraryPassword' }, setError)) || ''
-      if (!shared) {
-        setBusy(false)
-        return
-      }
-    }
     const saved = await call<boolean>(
-      { op: 'libraryEncryption', enabled: dialog !== 'decrypt', password: shared || undefined },
+      {
+        op: 'libraryEncryption',
+        enabled: dialog !== 'decrypt',
+        password: dialog === 'encrypt' && password ? password : undefined,
+      },
       setError,
     )
     if (saved) {
-      setPassword(dialog === 'decrypt' ? '' : shared)
+      onChange()
       open(dialog === 'encrypt' ? 'done' : undefined)
     }
     setBusy(false)
@@ -189,13 +187,13 @@ export function LibraryEncryption({
       )
   return (
     <>
-      <h2>{t('Локальная библиотека', 'Local library')}</h2>
+      <h2>{t('Шифрование', 'Encryption')}</h2>
       <div className="group library-protection">
         <div className="row">
           <span>
             <strong>
               {plain
-                ? t('Без шифрования', 'Unencrypted')
+                ? t('Библиотека без шифрования', 'Library unencrypted')
                 : t('Библиотека зашифрована', 'Library encrypted')}
             </strong>
             <small>
@@ -210,13 +208,10 @@ export function LibraryEncryption({
                       'You used a saved password. Save it on this device to unlock the library automatically.',
                     )
                   : s.mac
-                    ? t(
-                        'Пароль защищён Связкой ключей macOS. Новый архив GitHub использует тот же пароль.',
-                        'macOS Keychain protects the password. A new GitHub archive uses the same password.',
-                      )
+                    ? t('Пароль защищён Связкой ключей macOS.', 'macOS Keychain protects the password.')
                     : t(
-                        'Пароль защищён вашей учётной записью Windows. Новый архив GitHub использует тот же пароль.',
-                        'Your Windows account protects the password. A new GitHub archive uses the same password.',
+                        'Пароль защищён вашей учётной записью Windows.',
+                        'Your Windows account protects the password.',
                       )}
             </small>
           </span>
@@ -236,6 +231,7 @@ export function LibraryEncryption({
             <CopyPassword />
           </div>
         )}
+        {children}
       </div>
       {dialog && (
         <Modal
@@ -272,8 +268,8 @@ export function LibraryEncryption({
                 {dialog === 'encrypt' && (
                   <p className="hint">
                     {t(
-                      'Resona зашифрует записи, аудио, настройки и свои копии Markdown паролем библиотеки. Новый архив GitHub использует этот же пароль. После включения его можно скопировать.',
-                      'Resona will encrypt recordings, audio, settings and its Markdown copies with the library password. A new GitHub archive uses the same password. You can copy it after enabling encryption.',
+                      'Resona зашифрует записи, аудио, настройки и свои копии Markdown паролем библиотеки. После включения его можно скопировать.',
+                      'Resona will encrypt recordings, audio, settings and its Markdown copies with the library password. You can copy it after enabling encryption.',
                     )}
                   </p>
                 )}

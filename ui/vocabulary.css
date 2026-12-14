@@ -71,15 +71,13 @@
   background: var(--control-hover);
 }
 
-.vocabulary-editor button,
-.vocabulary-editor .rs-trigger {
+.vocabulary-editor button {
   height: 34px;
   min-height: 34px;
 }
 
 .vocabulary-editor small,
-.vocabulary-entries small,
-.vocabulary-sample-details summary {
+.vocabulary-entries small {
   color: var(--muted);
 }
 
@@ -87,33 +85,11 @@
   color: var(--red);
 }
 
-.vocabulary-sample-details summary {
-  width: fit-content;
-  max-width: 100%;
-  cursor: pointer;
-  list-style: none;
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}
-.vocabulary-sample-details[open] summary svg {
-  transform: rotate(90deg);
-}
-
-.vocabulary-sample-details summary:hover {
-  color: var(--ink);
-}
-
-.vocabulary-actions,
-.vocabulary-sample {
+.vocabulary-actions {
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
   align-items: center;
-}
-
-.vocabulary-sample {
-  margin-block: 8px 4px;
 }
 
 .vocabulary-actions {
@@ -177,17 +153,13 @@
     min-height: 44px;
   }
 
-  .vocabulary-editor :is(button, .rs-trigger, summary),
+  .vocabulary-editor button,
   .vocabulary-entries button {
     min-height: 44px;
   }
 
   .vocabulary-entries button {
     min-width: 44px;
-  }
-
-  .vocabulary-sample-details summary {
-    align-content: center;
   }
 }
 

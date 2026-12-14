@@ -6,12 +6,12 @@ Resona записывает встречи без бота, сохраняет �
 
 ## Скачать
 
-[![Скачать для macOS, Apple Silicon](assets/download-macos.svg)](https://github.com/davidyich/resona/releases/download/v0.1.18/Resona-0.1.18-mac-arm64.dmg)
-[![Скачать для Windows x64](assets/download-windows.svg)](https://github.com/davidyich/resona/releases/download/v0.1.18/Resona-Setup-0.1.18-win-x64.exe)
+[![Скачать для macOS, Apple Silicon](assets/download-macos.svg)](https://github.com/davidyich/resona/releases/download/v0.1.19/Resona-0.1.19-mac-arm64.dmg)
+[![Скачать для Windows x64](assets/download-windows.svg)](https://github.com/davidyich/resona/releases/download/v0.1.19/Resona-Setup-0.1.19-win-x64.exe)
 
-**Версия 0.1.18** — macOS 13 или новее на Apple Silicon либо Windows 11 x64. Для локального распознавания на Windows также нужен [Microsoft Visual C++ Redistributable x64](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170).
+**Версия 0.1.19** — macOS 13 или новее на Apple Silicon либо Windows 11 x64. Для локального распознавания на Windows также нужен [Microsoft Visual C++ Redistributable x64](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170).
 
-[ZIP для macOS](https://github.com/davidyich/resona/releases/download/v0.1.18/Resona-0.1.18-mac-arm64.zip) · [Портативный ZIP для Windows](https://github.com/davidyich/resona/releases/download/v0.1.18/Resona-0.1.18-win-x64.zip) · [Контрольные суммы SHA-256](https://github.com/davidyich/resona/releases/download/v0.1.18/SHA256SUMS.txt) · [Описание выпуска](https://github.com/davidyich/resona/releases/tag/v0.1.18) · [Все выпуски](https://github.com/davidyich/resona/releases)
+[ZIP для macOS](https://github.com/davidyich/resona/releases/download/v0.1.19/Resona-0.1.19-mac-arm64.zip) · [Портативный ZIP для Windows](https://github.com/davidyich/resona/releases/download/v0.1.19/Resona-0.1.19-win-x64.zip) · [Контрольные суммы SHA-256](https://github.com/davidyich/resona/releases/download/v0.1.19/SHA256SUMS.txt) · [Описание выпуска](https://github.com/davidyich/resona/releases/tag/v0.1.19) · [Все выпуски](https://github.com/davidyich/resona/releases)
 
 Сборка для Mac подписана самоподписанным сертификатом и не прошла нотарификацию Apple. [Как открыть Resona через Gatekeeper](INSTALL.ru.md#gatekeeper). [Пакеты для Windows](INSTALL.ru.md#windows-x64) без цифровой подписи.
 

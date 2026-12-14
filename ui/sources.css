@@ -220,14 +220,6 @@ aside > .aside-recorder .recorder.dock .processing {
   font-variant-numeric: tabular-nums;
 }
 
-.recorder .stop,
-.recorder.floating .record {
-  background: #f04450;
-}
-.recorder .stop:hover:enabled,
-.recorder.floating .record:hover:enabled {
-  background: #de2736;
-}
 .recorder .stop {
   display: grid;
   place-items: center;
@@ -238,12 +230,6 @@ aside > .aside-recorder .recorder.dock .processing {
   display: block;
   margin: 0;
   flex: none;
-}
-.recorder .record span {
-  background: #f04450;
-}
-.recorder.floating .record span {
-  background: white;
 }
 .recorder .recording-wave i {
   height: 25px;
@@ -285,15 +271,6 @@ aside > .aside-recorder .recorder.dock .current {
 }
 .recorder.floating:not(.live) .source-trigger {
   margin-left: auto;
-}
-.recorder.floating .meeting-mode {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-  justify-content: center;
-  flex: 1;
-  color: var(--muted);
-  font: var(--text-caption-strong);
 }
 .recorder.floating .segments > button {
   height: var(--bar-control);

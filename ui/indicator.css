@@ -185,3 +185,20 @@ button:disabled {
     animation: none !important;
   }
 }
+
+@media (prefers-reduced-transparency: no-preference) {
+  :root[data-glass='true'] #pill[data-material] {
+    background: rgb(70 70 76 / 0.5);
+    animation: none;
+    transition: none;
+  }
+  :root[data-glass='true'] #pill[data-material] #surface {
+    background: rgb(24 24 28 / 0.48);
+  }
+}
+
+/* The native backing is stationary; avoid measuring an entrance transform. */
+:root[data-glass='true'] #pill {
+  animation: none;
+  transition: none;
+}

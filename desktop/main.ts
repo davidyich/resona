@@ -84,7 +84,7 @@ import {
 } from './domain'
 import { audioResponse, Recorder } from './media'
 import { validateVocabulary } from './vocabulary'
-import { DictationDraft, vocabularySample } from './recognize'
+import { DictationDraft } from './recognize'
 import { Jobs, errorText, noSpeechMessage } from './processing'
 import { Summaries, validateSchedules } from './summaries'
 import { checkProvider, rewrite, daySummary } from './analysis'
@@ -322,10 +322,13 @@ function broadcast(channel: string, data: unknown) {
   for (const win of [library, mini])
     if (win && !win.isDestroyed() && win.isVisible()) win.webContents.send(channel, data)
 }
-const overlay = new DictationOverlay((cmd) => {
-  if (recorder?.state.kind === 'dictation')
-    void command({ op: cmd }).catch((err) => alertUser(errorText(err)))
-})
+const overlay = new DictationOverlay(
+  (cmd) => {
+    if (recorder?.state.kind === 'dictation')
+      void command({ op: cmd }).catch((err) => alertUser(errorText(err)))
+  },
+  () => vault.prefs,
+)
 let awake: number | undefined
 let reminderWindow = false
 // Large imports can change stages many times within a frame. Avoid cloning
@@ -355,21 +358,41 @@ function update() {
     library.webContents.send('state', sentRevision === vault.revision ? windowState() : snapshot())
     sentRevision = vault.revision
   }
+  fitIdleMini()
   if (mini && !mini.isDestroyed() && mini.isVisible()) mini.webContents.send('state', snapshot(true))
 }
 // Keep the full renderer mounted so a draft, scroll position or selection survives collapse.
 const bar = { width: 362, height: 76 }
+const meetingBarWidth = 222
 const expandedBar = { width: bar.width, height: 322 }
 let recordingBounds: Electron.Rectangle | undefined
 let miniReady = false
 let pendingMini: 'active' | 'inactive' | undefined
 let collapsedBounds: Electron.Rectangle | undefined
 let sourceSide: 'above' | 'below' = 'above'
+let sourceExpandedBounds: Electron.Rectangle | undefined
 function fit(bounds: Electron.Rectangle) {
   const area = screen.getDisplayMatching(bounds).workArea
   const x = Math.max(area.x, Math.min(bounds.x, area.x + area.width - bounds.width))
   const y = Math.max(area.y, Math.min(bounds.y, area.y + area.height - bounds.height))
   return { ...bounds, x, y }
+}
+function idleMiniWidth() {
+  return !vault.prefs.voiceNotesEnabled &&
+    !recorder &&
+    !jobs?.transcribing.size &&
+    !jobs?.analyzing.size
+    ? meetingBarWidth
+    : bar.width
+}
+function fitIdleMini() {
+  if (!mini || mini.isDestroyed() || recordingBounds) return
+  const bounds = collapsedBounds ?? mini.getBounds()
+  const width = idleMiniWidth()
+  if (bounds.width === width) return
+  const next = fit({ ...bounds, width, x: bounds.x + Math.round((bounds.width - width) / 2) })
+  if (collapsedBounds) collapsedBounds = next
+  else mini.setBounds(next)
 }
 function resizeMini(expanded: boolean) {
   if (!mini || mini.isDestroyed() || recordingBounds) return
@@ -383,12 +406,20 @@ function resizeMini(expanded: boolean) {
     const spaceBelow = area.height - spaceAbove - bar.height
     const below = spaceAbove < height - bar.height && spaceBelow > spaceAbove
     const y = collapsedBounds.y + (below ? 0 : bar.height - height)
-    mini.setBounds(fit({ ...collapsedBounds, height, y }))
+    const width = bar.width
+    const x = collapsedBounds.x + Math.round((collapsedBounds.width - width) / 2)
+    sourceExpandedBounds = fit({ ...collapsedBounds, width, height, x, y })
+    mini.setBounds(sourceExpandedBounds)
     sourceSide = below ? 'below' : 'above'
     return sourceSide
   } else if (collapsedBounds) {
-    mini.setBounds(fit(collapsedBounds))
+    const current = mini.getBounds()
+    const dx = sourceExpandedBounds ? current.x - sourceExpandedBounds.x : 0
+    const dy = sourceExpandedBounds ? current.y - sourceExpandedBounds.y : 0
+    mini.setBounds(fit({ ...collapsedBounds, x: collapsedBounds.x + dx, y: collapsedBounds.y + dy }))
     collapsedBounds = undefined
+    sourceExpandedBounds = undefined
+    fitIdleMini()
   }
 }
 function fitRecordingWidget() {
@@ -402,11 +433,11 @@ function fitRecordingWidget() {
     const x = previous.x + Math.round((previous.width - width) / 2)
     const y = previous.y + previous.height - height
     const next = fit({ x, y, width, height })
-    recordingBounds = { ...bar, x: previous.x - next.x, y: previous.y - next.y }
+    recordingBounds = { ...previous, x: previous.x - next.x, y: previous.y - next.y }
     mini.setBounds(next)
   } else if (!recordingDetails && recordingBounds) {
     const { x, y } = mini.getBounds()
-    mini.setBounds(fit({ ...bar, x: x + recordingBounds.x, y: y + recordingBounds.y }))
+    mini.setBounds(fit({ ...recordingBounds, x: x + recordingBounds.x, y: y + recordingBounds.y }))
     recordingBounds = undefined
   }
 }
@@ -432,6 +463,7 @@ function revealMini() {
   pendingMini = undefined
   if (inactive && library.isVisible() && !library.isMinimized()) return
   fitRecordingWidget()
+  fitIdleMini()
   library.hide()
   if (inactive) mini.showInactive()
   else mini.show()
@@ -536,7 +568,7 @@ function buildWindow(compact: boolean) {
     icon: applicationIcon({ dark: nativeTheme.shouldUseDarkColors, recording: !!recorder }),
     width: compact ? bar.width : 1030,
     height: compact ? bar.height : 748,
-    minWidth: compact ? bar.width : 560,
+    minWidth: compact ? meetingBarWidth : 560,
     minHeight: compact ? bar.height : 410,
     frame: false,
     show: false,
@@ -564,7 +596,7 @@ function buildWindow(compact: boolean) {
       spellcheck: false,
     },
   })
-  if (compact && mac) setupCompactMaterial(win)
+  if (compact) setupCompactMaterial(win)
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (
       !compact &&
@@ -1270,21 +1302,6 @@ async function command(cmd: Command) {
       if (mac)
         await shell.openExternal('x-apple.systempreferences:com.apple.Keyboard-Settings.extension')
       return
-    case 'vocabularySample':
-      if (checkingVoice || jobs.transcribing.size || recorder)
-        throw Error(
-          t(
-            'Дождитесь завершения записи или расшифровки.',
-            'Wait for recording or transcription to finish.',
-          ),
-        )
-      if (!['ru', 'en'].includes(cmd.language)) throw Error('Invalid language')
-      checkingVoice = true
-      try {
-        return await vocabularySample(helper('capture'), dir, vault.prefs, cmd.language)
-      } finally {
-        checkingVoice = false
-      }
     case 'dictate':
       begin('dictation', 0, true, 'Микрофон')
       return
@@ -1331,7 +1348,10 @@ async function command(cmd: Command) {
         keys: { ...vault.prefs.keys, ...cmd.keys },
       }
       try {
-        if (cmd.target === 'github') return { ok: true, message: await checkConnection(connection(p)) }
+        if (cmd.target === 'github') {
+          if (p.encrypted && cmd.useLibraryPassword) p.keys.passphrase = vault.recoveryPassword()
+          return { ok: true, message: await checkConnection(connection(p)) }
+        }
         if (cmd.target === 'cleanup') return { ok: true, message: await checkCleanup(p) }
         if (cmd.target === 'provider') return { ok: true, message: await checkProvider(p) }
         if (cmd.target === 'assistant')
@@ -1374,7 +1394,9 @@ async function command(cmd: Command) {
         typeof cmd.passphrase !== 'string' ||
         !cmd.repo.trim() ||
         !cmd.token.trim() ||
-        (cmd.encrypted && !cmd.passphrase.trim()) ||
+        (cmd.encrypted &&
+          (cmd.existing || vault.libraryProtection === 'plain') &&
+          !cmd.passphrase.trim()) ||
         ![cmd.encrypted, cmd.audio, cmd.autoSync, cmd.existing].every(
           (flag) => typeof flag === 'boolean',
         ) ||
@@ -2044,9 +2066,7 @@ async function startup() {
     }
     if (cmd.op === 'snapshot') return snapshot(mini?.webContents === e.sender)
     if (
-      (['ask', 'search', 'reviewObjects', 'createObject', 'vocabularySample', 'dropFiles'].includes(
-        cmd.op,
-      ) ||
+      (['ask', 'search', 'reviewObjects', 'createObject', 'dropFiles'].includes(cmd.op) ||
         cmd.op === 'libraryEncryption' ||
         cmd.op === 'exportAttachment' ||
         cmd.op === 'openLink' ||

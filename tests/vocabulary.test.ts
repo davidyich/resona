@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { validateVocabulary, vocabularyModel, vocabularyReplacer } from '../desktop/vocabulary'
+import { validateVocabulary, vocabularyReplacer } from '../desktop/vocabulary'
 
 test('dictionary replaces explicit Russian and English variants while preserving punctuation', () => {
   const replace = vocabularyReplacer([
@@ -43,16 +43,4 @@ test('settings validate vocabulary shape, duplicate aliases and single-line spel
     false,
   )
   assert.equal(vocabularyReplacer(undefined)('already stored'), 'already stored')
-})
-
-test('voice samples select only installed local models compatible with the sample language', () => {
-  const installed = [
-    { id: 'openai', installed: true },
-    { id: 'gigaam4', installed: true },
-    { id: 'parakeet', installed: true },
-    { id: 'whisper', installed: false },
-  ]
-  assert.equal(vocabularyModel(installed, ['openai', 'gigaam4'], 'ru'), 'gigaam4')
-  assert.equal(vocabularyModel(installed, ['gigaam4', 'openai'], 'en'), 'parakeet')
-  assert.equal(vocabularyModel(installed.slice(0, 2), ['gigaam4', 'openai'], 'en'), undefined)
 })
