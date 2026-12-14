@@ -204,3 +204,57 @@ test('Analysis requests and retains only enabled types, including preference cha
   disableInFlight = true
   assert.deepEqual((await analyze(prefs, recording, ['Private type'], () => prefs)).objects, [])
 })
+
+test('Untitled manual tasks keep separate groups and UUID relations in both languages', () => {
+  for (const title of ['Новая задача', 'New task']) {
+    const project: Topic = { id: 'project', type: 'project', title: 'Atlas', at: 0 }
+    const first: Topic = {
+      id: 'first-task',
+      type: 'task',
+      title,
+      at: 0,
+      origin: 'manual',
+      description: 'First independent task',
+      related: [project.id],
+    }
+    const second: Topic = {
+      id: 'second-task',
+      type: 'task',
+      title,
+      at: 0,
+      origin: 'manual',
+      tags: ['second'],
+    }
+    const firstEntry = { ...entry('note', title, ''), objects: [first], objectRecord: true as const }
+    const secondEntry = { ...entry('note', title, ''), objects: [second], objectRecord: true as const }
+    const source = { ...entry('meeting', 'Planning', ''), objects: [project] }
+    const index = objectIndex([firstEntry, secondEntry, source])
+    assert.notEqual(topicKey(first), topicKey(second))
+    assert.equal(
+      topicKey(first),
+      topicKey({ ...first, title: title === 'New task' ? 'Новая задача' : 'New task' }),
+    )
+    assert.equal(index.groups.get(topicKey(first))!.occurrences.length, 1)
+    assert.equal(index.groups.get(topicKey(second))!.occurrences.length, 1)
+    assert.deepEqual([...index.groups.get(topicKey(first))!.links], [topicKey(project)])
+    assert.equal(index.groups.get(topicKey(second))!.links.size, 0)
+    assert.deepEqual([...index.groups.get(topicKey(project))!.links], [topicKey(first)])
+    const afterRemoval = objectIndex([{ ...firstEntry, deleted: true }, secondEntry, source])
+    assert.equal(afterRemoval.groups.get(topicKey(second))!.primary.topic.id, second.id)
+    assert.equal(afterRemoval.groups.get(topicKey(project))!.links.size, 0)
+    const renamed = { ...first, title: 'Ship Atlas' }
+    const afterRename = objectIndex([{ ...firstEntry, objects: [renamed] }, secondEntry, source])
+    assert.deepEqual([...afterRename.groups.get(topicKey(project))!.links], [topicKey(renamed)])
+    assert.equal(afterRename.groups.get(topicKey(second))!.links.size, 0)
+  }
+  const named: Topic = { id: 'named-first', type: 'task', title: 'Ship Atlas', at: 0, origin: 'manual' }
+  assert.equal(topicKey(named), topicKey({ ...named, id: 'named-second', title: ' ship atlas ' }))
+  const person: Topic = {
+    id: 'person-first',
+    type: 'person',
+    title: 'New task',
+    at: 0,
+    origin: 'manual',
+  }
+  assert.equal(topicKey(person), topicKey({ ...person, id: 'person-second' }))
+})

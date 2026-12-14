@@ -90,3 +90,16 @@ test('Assistant requires opt-in and key; sends bounded excerpts and only returns
     undefined,
   )
 })
+
+test('Local index finds and refreshes recording notes independently from the generated summary', () => {
+  const index = new LibraryIndex()
+  const note = entry('meeting', 'Planning', '')
+  note.notes = 'Generated summary'
+  note.recordingNotes = 'User checklist context'
+  const hits = index.search([note], prefs, 'checklist')
+  assert.equal(hits[0].snippet, note.recordingNotes)
+  assert.equal(hits[0].at, undefined)
+  note.recordingNotes = 'Updated launch instructions'
+  assert.equal(index.search([note], prefs, 'checklist').length, 0)
+  assert.equal(index.search([note], prefs, 'launch')[0].snippet, note.recordingNotes)
+})

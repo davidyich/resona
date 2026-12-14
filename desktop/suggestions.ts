@@ -12,6 +12,7 @@ export function relevantObjectNames(all: Entry[], segments: Entry['segments'], p
   for (const e of all) {
     if (e.deleted || e.kind === 'dictation') continue
     for (const topic of e.objects) {
+      if (topic.type === 'file' || topic.type === 'link') continue
       if (prefs && !topicEnabled(prefs, topic)) continue
       const title = topic.title.slice(0, 240)
       const words =

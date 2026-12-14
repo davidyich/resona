@@ -10,21 +10,18 @@
 .dictation-row:first-child {
   padding-top: 6px;
 }
-.dictation-row-meta,
 .dictation-row-actions {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 12px;
 }
-.dictation-row-meta {
+.dictation-row-date {
   font: var(--text-caption);
   letter-spacing: var(--text-tracking);
-  margin-bottom: 6px;
   color: var(--muted);
 }
 .dictation-row-actions {
-  justify-content: space-between;
   margin-top: 7px;
 }
 .dictation-copy {
@@ -77,27 +74,12 @@
 .dictation-audio.compact {
   gap: 5px;
 }
-.dictation-audio .icon {
-  width: 36px;
-  min-width: 36px;
-  height: 36px;
-}
-.dictation-audio.compact .icon {
-  width: 32px;
-  min-width: 32px;
-  height: 32px;
-}
 .dictation-time {
   font: var(--text-caption);
   letter-spacing: var(--text-tracking);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-}
-.dictation-open {
-  font: var(--text-caption);
-  letter-spacing: var(--text-tracking);
-  color: var(--muted);
 }
 .dictation-status {
   font: var(--text-caption);

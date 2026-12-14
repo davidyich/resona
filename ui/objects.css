@@ -362,6 +362,26 @@ dialog:has(.object-editor) .modal > header {
 .rd-objects-page .rd-filters {
   min-width: 0;
 }
+.rd-objects-page .rd-object-toolbar {
+  --object-toolbar-height: 34px;
+}
+.rd-objects-page .rd-object-toolbar .rd-filters {
+  flex: 0 1 auto;
+  justify-content: flex-end;
+  margin-inline-start: auto;
+}
+.rd-objects-page .rd-object-type-filter {
+  max-width: 190px;
+}
+.rd-objects-page .rd-object-toolbar :is(.rd-create-object, .rs-trigger, .rd-views button) {
+  height: var(--object-toolbar-height);
+  min-height: var(--object-toolbar-height);
+}
+@container main (width < 445px) {
+  .rd-objects-page .rd-object-toolbar .rd-filters {
+    flex-basis: 100%;
+  }
+}
 .rd-objects-page .rd-timeline-row {
   display: flex;
   position: relative;

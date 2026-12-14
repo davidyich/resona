@@ -465,7 +465,7 @@
 }
 .rd-objects-page
   .rd-object-toolbar
-  :is(.rd-create-object, .rd-search, .rs-trigger, .rd-views button[aria-pressed='true']) {
+  :is(.rd-search, .rs-trigger, .rd-views button[aria-pressed='true']) {
   color: var(--ink);
   background: var(--panel);
   border-radius: 10px;
@@ -476,7 +476,7 @@
 .rd-page .rd-search svg {
   color: var(--muted);
 }
-.rd-objects-page .rd-object-toolbar :is(.rd-create-object, .rs-trigger, .rd-views button):hover:enabled,
+.rd-objects-page .rd-object-toolbar :is(.rs-trigger, .rd-views button):hover:enabled,
 .rd-objects-page .rd-object-toolbar .rd-search:focus-within {
   color: var(--ink);
   background: var(--hover);
@@ -897,13 +897,11 @@
   letter-spacing: var(--text-tracking);
   content: '✓';
 }
-.rd-page .rd-create-object,
-.rd-objects-page .rd-object-toolbar .rd-create-object {
+.rd-page .rd-create-object:not(.primary) {
   color: var(--bg);
   background: var(--ink);
 }
-.rd-page .rd-create-object:hover:enabled,
-.rd-objects-page .rd-object-toolbar .rd-create-object:hover:enabled {
+.rd-page .rd-create-object:not(.primary):hover:enabled {
   color: var(--bg);
   background: color-mix(in srgb, var(--ink) 85%, var(--bg));
 }

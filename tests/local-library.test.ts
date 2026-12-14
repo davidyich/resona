@@ -1,8 +1,9 @@
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
@@ -172,6 +173,9 @@ test('Aliases, linked Markdown copy lifecycle, and deleting a column shared by s
   const root = mkdtempSync(join(tmpdir(), 'resona-markdown-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))
   const store = await Vault.open(root, keychain)
+  // An existing opt-out must survive when the library is opened by a newer build.
+  store.settings({ ...store.prefs, markdownObjects: false })
+  assert.equal((await Vault.open(root, keychain)).prefs.markdownObjects, false)
   const project: Topic = { id: 'a', title: 'Release', type: 'project', at: 0 }
   const term: Topic = {
     id: '../b',
@@ -221,4 +225,167 @@ test('Aliases, linked Markdown copy lifecycle, and deleting a column shared by s
   store.remove(source.id)
   assert.equal(files().length, 1)
   assert.equal(readFileSync(join(folder, 'term', 'personal.md'), 'utf8'), 'personal')
+})
+
+test('One password protects a new archive and local files; opt-out leaves no unused library key', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'resona-password-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const vault = await Vault.open(root, keychain)
+  const { Envelope } = await import('../sync/crypto')
+  const password = vault.libraryPassword()
+  assert.ok(/^[A-Za-z0-9_-]{43}$/.test(password))
+  assert.equal(existsSync(join(root, 'master.key')), false)
+  assert.equal(existsSync(join(root, 'settings.json')), false, 'Generating a draft writes no secrets')
+  const note = vault.put({ ...entry('note', 'Synthetic note', ''), status: 'ready' })
+  const envelope = await Envelope.open(true, password)
+  const archive = envelope.pack(Buffer.from('synthetic archive'), 'manifest')
+  vault.settings({
+    ...vault.prefs,
+    repo: 'sample/archive',
+    keys: { ...vault.prefs.keys, passphrase: password, token: 'synthetic token' },
+  })
+  await vault.setEncryption(true)
+  assert.ok(vault.recoveryPassword() === password)
+  assert.ok(vault.libraryPassword() === password)
+  assert.ok(!readFileSync(join(root, 'settings.box')).includes(password))
+  const recovered = await Vault.open(root, keychain, password)
+  assert.equal(recovered.get(note.id).title, 'Synthetic note')
+  const otherDevice = await Envelope.open(true, recovered.recoveryPassword(), archive)
+  assert.equal(otherDevice.unpack(archive, 'manifest').toString(), 'synthetic archive')
+  const otherRoot = mkdtempSync(join(tmpdir(), 'resona-password-other-device-'))
+  t.after(() => rmSync(otherRoot, { recursive: true, force: true }))
+  const secondDevice = await Vault.open(otherRoot, keychain)
+  secondDevice.settings({
+    ...secondDevice.prefs,
+    repo: 'sample/archive',
+    keys: { ...secondDevice.prefs.keys, passphrase: password, token: 'second synthetic token' },
+  })
+  secondDevice.put({ ...note })
+  await secondDevice.setEncryption(true, randomBytes(32).toString('base64url'))
+  assert.ok(
+    secondDevice.recoveryPassword() === password,
+    'Restoring an existing new-format archive adopts its library password',
+  )
+  await vault.setEncryption(false)
+  assert.ok(vault.libraryPassword() === password, 'A connected archive retains its password')
+  assert.equal(existsSync(join(root, 'master.key')), false)
+  await vault.setEncryption(true)
+  assert.ok(
+    vault.recoveryPassword() === password,
+    'Re-enabling preserves the connected archive password',
+  )
+  // Disconnect while local encryption stays on: recovery still uses the same password.
+  vault.settings({
+    ...vault.prefs,
+    repo: '',
+    autoSync: false,
+    keys: { ...vault.prefs.keys, passphrase: '', token: '' },
+  })
+  assert.ok(vault.recoveryPassword() === password)
+  await vault.setEncryption(false)
+  assert.equal(existsSync(join(root, 'master.key')), false)
+  assert.equal(readFileSync(join(root, 'settings.json')).includes(password), false)
+})
+
+test('Encryption retains managed Markdown copies and never changes personal files', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'resona-markdown-encryption-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const vault = await Vault.open(root, keychain)
+  const note = vault.put({
+    ...entry('note', 'Source', ''),
+    status: 'ready',
+    objects: [
+      { id: 'term', type: 'term', title: 'Private term', at: 0 },
+      { id: 'custom', type: 'custom', customType: 'Private type', title: 'Private name', at: 0 },
+    ],
+  })
+  assert.equal(vault.prefs.markdownObjects, true)
+  const folder = join(vault.objectsFolder, 'term')
+  const generated = readdirSync(folder).find((name) => name.endsWith('.md'))!
+  const source = readFileSync(join(folder, generated))
+  writeFileSync(join(folder, 'personal.md'), 'personal content')
+  await vault.setEncryption(true)
+  assert.equal(vault.prefs.markdownObjects, true)
+  assert.equal(existsSync(join(folder, generated)), false)
+  const paths = readdirSync(vault.objectsFolder, { recursive: true, encoding: 'utf8' })
+  assert.ok(!paths.some((path) => /private/i.test(path)))
+  const boxes = paths.filter((path) => path.endsWith('.box'))
+  assert.equal(boxes.length, 2)
+  for (const file of boxes)
+    assert.equal(readFileSync(join(vault.objectsFolder, file)).includes('Private'), false)
+  assert.equal(readFileSync(join(folder, 'personal.md'), 'utf8'), 'personal content')
+  vault.update(note.id, { notes: 'Updated while encrypted' })
+  assert.equal(
+    existsSync(join(folder, generated)),
+    false,
+    'Protected libraries do not write open mirrors',
+  )
+  const reopened = await Vault.open(root, keychain)
+  assert.equal(
+    existsSync(join(folder, generated)),
+    false,
+    'Reopening does not recreate plaintext copies',
+  )
+  assert.equal(reopened.get(note.id).notes, 'Updated while encrypted')
+  await reopened.setEncryption(false)
+  assert.deepEqual(readFileSync(join(folder, generated)), source)
+  for (const file of boxes) assert.equal(existsSync(join(vault.objectsFolder, file)), false)
+  assert.ok(readdirSync(vault.objectsFolder).some((dir) => dir.includes('private type')))
+  assert.equal(readFileSync(join(folder, 'personal.md'), 'utf8'), 'personal content')
+})
+
+test('A legacy archive keeps its original passphrase when local protection is enabled', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'resona-legacy-archive-password-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const vault = await Vault.open(root, keychain)
+  vault.settings({
+    ...vault.prefs,
+    repo: 'sample/old',
+    keys: { ...vault.prefs.keys, passphrase: 'old phrase, keep exactly', token: 'synthetic token' },
+  })
+  await vault.setEncryption(true)
+  assert.equal(vault.prefs.keys.passphrase, 'old phrase, keep exactly')
+  const password = vault.recoveryPassword()
+  const reopened = await Vault.open(root, keychain, password)
+  assert.equal(reopened.prefs.keys.passphrase, 'old phrase, keep exactly')
+})
+
+test('Interrupted Markdown conversion keeps the committed copy and rejects personal-file journals', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'resona-markdown-recovery-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const vault = await Vault.open(root, keychain)
+  vault.put({
+    ...entry('note', 'Source', ''),
+    status: 'ready',
+    objects: [{ id: 'term', type: 'term', title: 'Recovery term', at: 0 }],
+  })
+  vault.settings({ ...vault.prefs, markdownObjects: true })
+  const folder = join(vault.objectsFolder, 'term')
+  const name = 'Objects/term/' + readdirSync(folder).find((file) => file.endsWith('.md'))!
+  const raw = readFileSync(join(root, name))
+  const box = join(
+    vault.objectsFolder,
+    'resona-' + createHash('sha256').update(name).digest('hex') + '.box',
+  )
+  const journal = join(root, '.resona-convert')
+  // Before the key commit, an incomplete encrypted destination is discarded.
+  writeFileSync(box, 'incomplete destination')
+  writeFileSync(journal, JSON.stringify([name]))
+  const plain = await Vault.open(root, keychain)
+  assert.deepEqual(readFileSync(join(root, name)), raw)
+  assert.equal(existsSync(box), false)
+  await plain.setEncryption(true)
+  // After the key commit, cleanup keeps the authenticated encrypted destination.
+  mkdirSync(folder, { recursive: true })
+  writeFileSync(join(root, name), 'incomplete cleanup')
+  writeFileSync(journal, JSON.stringify([name]))
+  const protectedVault = await Vault.open(root, keychain)
+  assert.equal(existsSync(join(root, name)), false)
+  await protectedVault.setEncryption(false)
+  assert.deepEqual(readFileSync(join(root, name)), raw)
+  writeFileSync(join(folder, 'personal.md'), 'personal content')
+  writeFileSync(join(folder, 'personal.md.box'), 'not owned by Resona')
+  writeFileSync(journal, JSON.stringify(['Objects/term/personal.md']))
+  await assert.rejects(Vault.open(root, keychain))
+  assert.equal(readFileSync(join(folder, 'personal.md.box'), 'utf8'), 'not owned by Resona')
 })

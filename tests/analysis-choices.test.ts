@@ -68,3 +68,96 @@ test('Sync accepts a GitHub repository URL but ignores neither other hosts nor i
   ])
     assert.equal(validRepository(repositoryName(name)), false)
 })
+
+test('Recording guidance reaches every batch and synthesis without attachment metadata or invented voice evidence', async (t) => {
+  const item = entry('meeting', 'User selected subject', '')
+  item.titleSource = 'manual'
+  item.recordingNotes =
+    'Focus on launch risks. Assign Maya to send the checklist. https://example.com/launch'
+  item.segments = [0, 1].map((index) => ({
+    start: index * 1000,
+    end: (index + 1) * 1000,
+    channel: 'mic' as const,
+    text: 'Spoken background. '.repeat(1400),
+  }))
+  item.objects = [
+    {
+      id: 'private-file',
+      at: 0,
+      type: 'file',
+      title: 'private-file-name',
+      origin: 'manual',
+      file: {
+        id: 'secret-path',
+        name: 'private-file-name',
+        mime: 'text/plain',
+        size: 12,
+        preview: 'secret-preview',
+      },
+    },
+  ]
+  const prefs: Settings = {
+    ...defaults,
+    showTasks: true,
+    showObjects: true,
+    keys: { openai: 'fixture', deepseek: '', polza: '', openrouter: '', token: '', passphrase: '' },
+  }
+  const requests: { system: string; data: Record<string, unknown> }[] = []
+  t.mock.method(globalThis, 'fetch', async (_url: unknown, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body))
+    requests.push({ system: body.messages[0].content, data: JSON.parse(body.messages[1].content) })
+    const index = requests.length
+    return Response.json({
+      choices: [
+        {
+          message: {
+            content:
+              index > 2
+                ? 'Combined guided summary'
+                : JSON.stringify({
+                    summary: 'Guided part ' + index,
+                    objects: [
+                      {
+                        type: 'task',
+                        title: 'Send checklist',
+                        assignee: 'Maya',
+                        source: 'recordingNotes',
+                        quote: 'Assign Maya to send the checklist.',
+                      },
+                      {
+                        type: 'task',
+                        title: 'Invented',
+                        source: 'recordingNotes',
+                        quote: 'An unsupported assignment.',
+                      },
+                      { type: 'file', title: 'Invented file', line: 0, quote: 'Spoken background.' },
+                      { type: 'link', title: 'Invented link', line: 0, quote: 'Spoken background.' },
+                    ],
+                  }),
+          },
+        },
+      ],
+    })
+  })
+  const before = structuredClone(item)
+  const result = await analyze(prefs, item)
+  assert.equal(requests.length, 3)
+  for (const request of requests) {
+    assert.equal(request.data.recordingNotes, item.recordingNotes)
+    assert.equal(request.data.userTitle, item.title)
+    assert.deepEqual(request.data.markedUrls, ['https://example.com/launch'])
+    assert.match(request.system, /priority user guidance|приоритетные указания/)
+    assert.doesNotMatch(JSON.stringify(request), /private-file-name|secret-path|secret-preview/)
+  }
+  assert.equal(result.notes, 'Combined guided summary')
+  assert.equal(result.title, undefined)
+  assert.equal(result.objects.length, 1)
+  assert.equal(result.objects[0].assignee, 'Maya')
+  assert.ok(result.objects[0].noteQuote)
+  assert.equal(result.objects[0].channel, undefined)
+  assert.equal(result.objects[0].evidence, undefined)
+  assert.deepEqual(item, before)
+  requests.length = 0
+  const hidden = await analyze({ ...prefs, showTasks: false }, item)
+  assert.deepEqual(hidden.objects, [])
+})

@@ -4,6 +4,7 @@ import { SummarySettings, Reasoning } from './summary-settings'
 import { Spinner } from './spinner'
 import { GitHubSettings } from './sync-setup'
 import { AccessGuide, type AccessKind } from './access-guide'
+import { keyPrivacyLabel } from '../desktop/key-access'
 import './access-permissions.css'
 import { Appearance } from './appearance'
 import { SectionOrder } from './section-order'
@@ -59,9 +60,6 @@ export const settingsTabs = {
   get storage() {
     return t('Данные', 'Data')
   },
-  get github() {
-    return t('Синхронизация', 'Sync')
-  },
 }
 export type SettingsTab = keyof typeof settingsTabs
 function Row({ title, sub, children }: { title: string; sub?: ReactNode; children: ReactNode }) {
@@ -106,12 +104,21 @@ export function AppLocation({ disabled = false }: { disabled?: boolean }) {
     </div>
   )
 }
-export function Access({ s, done }: { s: AccessState; done?: () => void }) {
+export function Access({
+  s,
+  done,
+  onListen,
+}: {
+  s: AccessState
+  done?: () => void
+  onListen?: (listen: boolean) => void
+}) {
   const first = !!done
   const locked = 'phase' in s && s.phase === 'locked'
   const [checking, set] = useState(false),
     [checked, finish] = useState(false)
-  const [guide, showGuide] = useState(false)
+  const [guide, showGuide] = useState<AccessKind | 'help'>()
+  const [attempted, setAttempted] = useState<AccessKind>()
   const [requesting, setRequesting] = useState(false)
   const [devices, setDevices] = useState<{ id: string; name: string }[]>([])
   useEffect(() => {
@@ -125,10 +132,37 @@ export function Access({ s, done }: { s: AccessState; done?: () => void }) {
     }
   }, [s.mac])
   const pending = checking || requesting
+  useEffect(() => {
+    if (!s.mac || s.outsideApplications || pending) return
+    // macOS can apply an authorization after the window regains focus.
+    // Limit retries to this panel and cancel them as soon as the listener starts.
+    const timers: number[] = []
+    function clear() {
+      for (const id of timers.splice(0)) clearTimeout(id)
+    }
+    function recheck() {
+      clear()
+      const waiting =
+        s.prefs.listen !== false && !s.permissions.hook && s.permissions.issue !== 'failed'
+      for (const delay of waiting ? [500, 1800] : [650])
+        timers.push(
+          window.setTimeout(() => {
+            if (document.hasFocus()) void call({ op: 'permissions' })
+          }, delay),
+        )
+    }
+    recheck()
+    window.addEventListener('focus', recheck)
+    return () => {
+      clear()
+      window.removeEventListener('focus', recheck)
+    }
+  }, [s.mac, s.outsideApplications, pending, s.prefs.listen, s.permissions.hook, s.permissions.issue])
   async function allow(what: AccessKind) {
     setRequesting(true)
     try {
       await call({ op: 'access', what })
+      if (s.mac) setAttempted(what)
     } finally {
       setRequesting(false)
     }
@@ -137,7 +171,7 @@ export function Access({ s, done }: { s: AccessState; done?: () => void }) {
     <IconButton
       label={t('Помощь с доступом', 'Permission help')}
       disabled={pending}
-      onClick={() => showGuide(true)}
+      onClick={() => showGuide('help')}
     >
       <CircleHelp size={16} />
     </IconButton>
@@ -166,7 +200,7 @@ export function Access({ s, done }: { s: AccessState; done?: () => void }) {
             : s.permissions.issue === 'failed'
               ? t('Не удалось запустить обработчик клавиш', 'The shortcut listener could not start')
               : s.mac && !s.permissions.keys
-                ? t('Нужен универсальный доступ', 'Allow Accessibility')
+                ? keyPrivacyLabel(s.permissions.keyPane)
                 : t('Вставка текста', 'Insert text'),
       Icon: Keyboard,
     },
@@ -259,6 +293,17 @@ export function Access({ s, done }: { s: AccessState; done?: () => void }) {
                   )}
                 </div>
               </div>
+              {(attempted === id || (id === 'keys' && s.mac && !first && !!s.permissions.issue)) &&
+                !s.outsideApplications &&
+                !pending &&
+                !verified &&
+                !silent &&
+                !allowed &&
+                (id !== 'keys' || (s.prefs.listen !== false && s.permissions.issue !== 'failed')) && (
+                  <button className="quiet permission-recovery" onClick={() => showGuide(id)}>
+                    {t('Доступ уже включён в macOS?', 'Already enabled in macOS?')}
+                  </button>
+                )}
             </div>
           )
         })}
@@ -314,7 +359,21 @@ export function Access({ s, done }: { s: AccessState; done?: () => void }) {
           {checking ? t('Проверяем', 'Checking') : t('Проверить звук', 'Check audio')}
         </button>
       </div>
-      {!locked && (
+      {onListen && (
+        <>
+          <h2>{t('Диктовка', 'Dictation')}</h2>
+          <div className="group">
+            <Row title={t('Диктовка в любом приложении', 'Dictation in any app')}>
+              <Toggle
+                checked={!!s.prefs.listen}
+                onChange={onListen}
+                label={t('Диктовка', 'Dictation')}
+              />
+            </Row>
+          </div>
+        </>
+      )}
+      {!locked && s.prefs.listen !== false && (
         <DictationBindings
           hotkey={s.prefs.hotkey}
           handsFreeHotkey={s.prefs.handsFreeHotkey}
@@ -324,7 +383,7 @@ export function Access({ s, done }: { s: AccessState; done?: () => void }) {
           change={(mode, value) => void call({ op: 'dictationShortcut', mode, value })}
         />
       )}
-      {!locked && s.mac && (
+      {!locked && s.mac && s.prefs.listen !== false && (
         <div className="fn-advice hint">
           <span>
             {t(
@@ -338,7 +397,15 @@ export function Access({ s, done }: { s: AccessState; done?: () => void }) {
           </button>
         </div>
       )}
-      {guide && <AccessGuide s={s} check={check} checking={checking} close={() => showGuide(false)} />}
+      {guide && (
+        <AccessGuide
+          s={s}
+          recover={guide === 'help' ? undefined : guide}
+          check={check}
+          checking={checking}
+          close={() => showGuide(undefined)}
+        />
+      )}
       {first ? (
         <button className="primary big" onClick={done}>
           {t('Продолжить', 'Continue')}
@@ -358,6 +425,7 @@ export function Settings({
 }) {
   const [draft, set] = useState(s.prefs),
     [keys, change] = useState<Partial<Secrets>>({})
+  const [libraryPassword, setLibraryPassword] = useState('')
   const [testing, test] = useState<Probe>()
   const [removing, askRemoval] = useState<Model>()
   const [cleanup, askCleanup] = useState<'models' | 'application'>()
@@ -369,10 +437,6 @@ export function Settings({
   useEffect(() => {
     set((draft) => ({ ...draft, hotkey: s.prefs.hotkey, handsFreeHotkey: s.prefs.handsFreeHotkey }))
   }, [s.prefs.hotkey, s.prefs.handsFreeHotkey])
-  useEffect(() => {
-    if (s.libraryProtection !== 'plain' && !s.prefs.markdownObjects)
-      set((draft) => (draft.markdownObjects ? { ...draft, markdownObjects: false } : draft))
-  }, [s.libraryProtection, s.prefs.markdownObjects])
   const [outcome, show] = useState<ProbeResult & { target: Probe }>()
   const generation = useRef(0)
   const tabs = useRef<HTMLDivElement>(null)
@@ -416,12 +480,16 @@ export function Settings({
       uiLanguage: language,
       hotkey,
       handsFreeHotkey,
+      listen,
       theme,
       accent,
       glass,
       pinned,
+      voiceNotesEnabled,
+      quitToTray,
       repo,
       autoSync,
+      syncMinutes,
       audio,
       encrypted,
       ...rest
@@ -820,17 +888,7 @@ export function Settings({
         )}
         {tab === 'access' && (
           <>
-            <Access s={s} />
-            <h2>{t('Диктовка', 'Dictation')}</h2>
-            <div className="group">
-              <Row title={t('Диктовка в любом приложении', 'Dictation in any app')}>
-                <Toggle
-                  checked={draft.listen}
-                  onChange={(listen) => patch({ listen })}
-                  label={t('Диктовка', 'Dictation')}
-                />
-              </Row>
-            </div>
+            <Access s={s} onListen={(listen) => void call({ op: 'settings', prefs: { listen } })} />
             <h2>{t('Встречи', 'Meetings')}</h2>
             <div className="group">
               {(
@@ -856,6 +914,25 @@ export function Settings({
                 'These shortcuts also work in other apps.',
               )}
             </p>
+            {s.mac && (
+              <>
+                <h2>Resona</h2>
+                <div className="group">
+                  <Row title={t('При нажатии ⌘Q', 'When I press ⌘Q')}>
+                    <Select
+                      aria-label={t('При нажатии ⌘Q', 'When I press ⌘Q')}
+                      value={s.prefs.quitToTray ? 'hide' : 'quit'}
+                      onChange={(e) =>
+                        void call({ op: 'settings', prefs: { quitToTray: e.target.value === 'hide' } })
+                      }
+                    >
+                      <option value="hide">{t('Свернуть в строку меню', 'Hide in menu bar')}</option>
+                      <option value="quit">{t('Выйти из Resona', 'Quit Resona')}</option>
+                    </Select>
+                  </Row>
+                </div>
+              </>
+            )}
           </>
         )}
         {tab === 'voice' && (
@@ -942,6 +1019,21 @@ export function Settings({
             </div>
             <h2>{t('Встречи и заметки', 'Meetings and notes')}</h2>
             <div className="group">
+              <Row
+                title={t('Голосовые заметки', 'Voice notes')}
+                sub={t(
+                  'Показывать выбор между встречей и заметкой на панели записи.',
+                  'Show the meeting and note switch on the recording bar.',
+                )}
+              >
+                <Toggle
+                  label={t('Голосовые заметки', 'Voice notes')}
+                  checked={s.prefs.voiceNotesEnabled}
+                  onChange={(voiceNotesEnabled) =>
+                    void call({ op: 'settings', prefs: { voiceNotesEnabled } })
+                  }
+                />
+              </Row>
               <Row
                 title={t('Авторасшифровка', 'Automatic transcription')}
                 sub={t(
@@ -1271,49 +1363,25 @@ export function Settings({
         )}
         {tab === 'storage' && (
           <>
-            <LibraryEncryption s={s} />
-            <h2>{t('Объекты и задачи', 'Objects and tasks')}</h2>
-            <div className="group">
-              <Row
-                title={t('Копии в Markdown', 'Markdown copies')}
-                sub={
-                  s.libraryProtection !== 'plain' && !s.prefs.markdownObjects
-                    ? t(
-                        'Открытые копии недоступны при шифровании библиотеки.',
-                        'Plaintext copies are unavailable while the library is encrypted.',
-                      )
-                    : t(
-                        'Resona обновляет открытые .md по типам в папке Objects. Правки в файлах перезаписываются. При отключении копии удаляются, оригиналы остаются в библиотеке.',
-                        'Resona maintains unencrypted .md files by type in Objects. File edits are overwritten. Turning this off removes the copies and keeps the originals in your library.',
-                      )
-                }
-              >
-                <Toggle
-                  label={t('Копии в Markdown', 'Markdown copies')}
-                  disabled={s.libraryProtection !== 'plain' && !s.prefs.markdownObjects}
-                  checked={draft.markdownObjects}
-                  onChange={(markdownObjects) => patch({ markdownObjects })}
-                />
-              </Row>
-              {s.prefs.markdownObjects && (
-                <button className="secondary" onClick={act({ op: 'openObjectsFolder' })}>
-                  {t('Открыть папку', 'Open folder')}
-                </button>
-              )}
-              {s.markdownError && (
-                <p role="alert" className="failed">
-                  {t(
-                    'Не удалось обновить копии. Проверьте доступ к папке Objects.',
-                    'Could not update copies. Check access to the Objects folder.',
-                  )}
-                </p>
-              )}
-            </div>
+            <LibraryEncryption s={s} password={libraryPassword} setPassword={setLibraryPassword} />
+            {s.markdownError && s.libraryProtection === 'plain' && (
+              <p className="failed" role="alert">
+                {t(
+                  'Изменения сохранены в библиотеке. Не удалось обновить файлы в папке Objects.',
+                  'Changes were saved in the library. Files in the Objects folder could not be updated.',
+                )}
+              </p>
+            )}
+            <GitHubSettings
+              key={s.prefs.repo + String(s.keys.token)}
+              s={s}
+              password={libraryPassword}
+              setPassword={setLibraryPassword}
+            />
           </>
         )}
-        {tab === 'github' && <GitHubSettings key={s.prefs.repo + String(s.keys.token)} s={s} />}
       </section>
-      {changed && tab !== 'github' && (
+      {changed && (
         <div className="actions save">
           <button
             onClick={() => {

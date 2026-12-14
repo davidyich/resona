@@ -7,7 +7,7 @@ import { ActionMenu, Segments } from './controls'
 import { ImportQueueBar } from './import-queue'
 import { LanguagePicker } from './language'
 import { setupHints } from './hints'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   Settings as Gear,
@@ -16,7 +16,7 @@ import {
   Minus,
   Maximize2,
   ArrowLeft,
-  Shrink,
+  Minimize2,
   HardDrive,
   AudioLines,
   Sparkles,
@@ -33,8 +33,6 @@ import {
   ArrowUpRight,
   Copy,
   CalendarPlus,
-  Play,
-  Pause,
   BookA,
   LibraryBig,
   X,
@@ -44,6 +42,7 @@ import {
   type WindowState,
   type SupportPage,
   type Entry,
+  type Channel,
   type Snapshot,
   transcript,
   visibleSections,
@@ -66,11 +65,20 @@ import {
   toast,
   busy,
   useAudioPlayer,
+  PlaybackButton,
 } from './common'
 import { RecorderBar } from './recorder'
 import './base.css'
 import { CalendarView } from './calendar'
-import { Detail, ObjectsView, pruneDrafts, TopicEditor } from './detail'
+import {
+  Detail,
+  ObjectsView,
+  pruneDrafts,
+  TopicEditor,
+  type ObjectPath,
+  type DetailNavigation,
+} from './detail'
+import { useBrowserNavigation } from './navigation'
 import { TasksView } from './tasks'
 import { ModelSetup } from './model-setup'
 import './workspace.css'
@@ -85,6 +93,7 @@ import './appearance.css'
 import './settings-controls.css'
 import './scroll-edges.css'
 import { Support } from './support'
+import { hasSearchableRecordings, recordingFilters, resolveRecordingFilter } from './library-filters'
 
 const screens = () => ({
   vocabulary: t('Словарь', 'Dictionary'),
@@ -163,8 +172,8 @@ function DictationTools({ s, settings }: { s: Snapshot; settings: (tab: Settings
                 ? t('Включить горячую клавишу', 'Enable shortcut')
                 : s.permissions.issue === 'input'
                   ? t('Разрешить мониторинг ввода', 'Allow Input Monitoring')
-                  : s.mac && !s.permissions.keys
-                    ? t('Разрешить универсальный доступ', 'Allow Accessibility')
+                  : s.mac && s.permissions.issue === 'accessibility'
+                    ? t('Настроить доступ', 'Set up access')
                     : t('Проверить клавиши', 'Check shortcuts')}
               <ArrowUpRight size={14} />
             </button>
@@ -207,6 +216,7 @@ function List({
   const [playing, play] = useState('')
   const entries = s.entries.filter(
     (e) =>
+      !e.deleted &&
       !e.objectRecord &&
       e.kind !== 'dictation' &&
       (page === 'all' || (page === 'summaries' ? !!e.dayKey : page === e.kind && !e.dayKey)),
@@ -276,6 +286,7 @@ function List({
       {entries.map((e, i) => {
         const preview = (
           e.notes ||
+          e.recordingNotes ||
           (e.segments.length
             ? e.segments
                 .slice(0, 12)
@@ -298,22 +309,17 @@ function List({
               </button>
               <div className="meta">
                 {available.has(e.id) && e.status !== 'recording' && e.status !== 'importing' && (
-                  <button
-                    className="play"
-                    aria-label={
+                  <PlaybackButton
+                    playing={playing === e.id}
+                    label={
                       (playing === e.id
                         ? t('Пауза · ', 'Pause · ')
                         : t('Воспроизвести · ', 'Play · ')) + e.title
                     }
                     onClick={() => toggle(e)}
                   >
-                    {playing === e.id ? (
-                      <Pause size={13} fill="currentColor" />
-                    ) : (
-                      <Play size={13} fill="currentColor" />
-                    )}
                     {time(e.duration)}
-                  </button>
+                  </PlaybackButton>
                 )}
                 <span>{stamp(e.createdAt)}</span>
                 {e.dayKey ? (
@@ -469,7 +475,11 @@ function SyncIndicator({ s }: { s: Snapshot }) {
       return {
         Icon: Cloud,
         label: 'GitHub',
-        detail: prefs.autoSync ? t('Каждые 2 мин', 'Every 2 min') : t('Вручную', 'Manual'),
+        detail: prefs.autoSync
+          ? prefs.syncMinutes === 1440
+            ? t('Ежедневно', 'Daily')
+            : t(`Каждые ${prefs.syncMinutes} мин`, `Every ${prefs.syncMinutes} min`)
+          : t('Вручную', 'Manual'),
       }
     if (cloudMode)
       return {
@@ -499,8 +509,8 @@ function SyncIndicator({ s }: { s: Snapshot }) {
             'Recordings stay on device. Dictated text is sent to your selected provider for cleanup.',
           )
         : t(
-            'Записи хранятся на этом устройстве. Подключить синхронизацию можно в «Настройки → Синхронизация».',
-            'Recordings are stored on this device. Enable sync under Settings → Sync.',
+            'Записи хранятся на этом устройстве. Подключить синхронизацию можно в «Настройки → Данные».',
+            'Recordings are stored on this device. Enable sync under Settings → Data.',
           )
   } else if (s.syncText && (syncing || phase !== 'busy')) {
     hint = translateMessage(s.syncText)
@@ -531,9 +541,19 @@ function ReviewButton({ entry, s, review }: { entry: Entry; s: Snapshot; review:
     </button>
   )
 }
+type Selection = { id: string; at: number; review?: boolean; channel?: Channel; objects?: ObjectPath }
+type Visit = { page: Page; tab: SettingsTab; selection: Selection; top: number }
 function Library({ s }: { s: Snapshot }) {
   const titles = screens()
-  const [page, setPage] = useState<Page>(s.setupAccess ? 'settings' : 'all')
+  const filters = useMemo(() => recordingFilters(s.entries), [s.entries])
+  const hasRecordings = filters.length > 0 || hasSearchableRecordings(s.entries)
+  const [requestedPage, setPage] = useState<Page>(s.setupAccess ? 'settings' : 'all')
+  const page = resolveRecordingFilter(requestedPage, filters)
+  useEffect(() => {
+    // Keep "All" as the intent when only one tab exists. The first entry
+    // of a new kind must appear without making the user change filters.
+    if (requestedPage !== 'all' && requestedPage !== page) setPage('all')
+  }, [page, requestedPage])
   const [tab, setTab] = useState<SettingsTab>('access')
   const [support, setSupport] = useState<SupportPage>()
   useEffect(() => window.resona.onSupport(setSupport), [])
@@ -541,20 +561,56 @@ function Library({ s }: { s: Snapshot }) {
   const dragDepth = useRef(0)
   const [focusRequest, focusSearch] = useState(0)
   const [object, editObject] = useState<TopicOccurrence>()
-  const [selected, select] = useState<{ id: string; at: number; review?: boolean }>({ id: '', at: -1 }),
+  const [selected, select] = useState<Selection>({ id: '', at: -1 }),
     [day, setDay] = useState(new Date())
   const [collapsed, fold] = useState(false),
     [drawer, show] = useState(false)
-  const scroll = useRef<HTMLDivElement>(null),
-    pos = useRef(0)
+  const liveId = s.active?.kind !== 'dictation' ? s.active?.entryId : undefined
+  const restorePanel = useRef<'drawer' | 'collapsed' | undefined>(undefined)
+  useEffect(() => {
+    if (liveId) {
+      if (matchMedia('(max-width: 780px)').matches) {
+        if (!drawer) {
+          restorePanel.current = 'drawer'
+          show(true)
+        }
+      } else if (collapsed) {
+        restorePanel.current = 'collapsed'
+        fold(false)
+      }
+    } else {
+      if (restorePanel.current === 'drawer') show(false)
+      if (restorePanel.current === 'collapsed') fold(true)
+      restorePanel.current = undefined
+    }
+  }, [liveId])
+  const scroll = useRef<HTMLDivElement>(null)
+  const detail = useRef<DetailNavigation>(null)
+  const past = useRef<Visit[]>([])
+  const future = useRef<Visit[]>([])
   const current = s.entries.find((e) => e.id === selected.id)
+  function visit(objects?: ObjectPath): Visit {
+    return {
+      page: requestedPage,
+      tab,
+      selection: current ? selected : { id: '', at: -1, objects },
+      top: scroll.current?.scrollTop ?? 0,
+    }
+  }
+  function remember(objects?: ObjectPath) {
+    past.current.push(visit(objects))
+    if (past.current.length > 64) past.current.shift()
+    future.current = []
+  }
   function go(p: Page) {
+    if (resolveRecordingFilter(p, filters) !== page || current) remember()
     setPage(p)
     select({ id: '', at: -1 })
     show(false)
     scroll.current?.scrollTo(0, 0)
   }
   function search() {
+    if (!hasRecordings) return
     if (page === 'settings') go('all')
     else show(false)
     focusSearch((x) => x + 1)
@@ -568,8 +624,8 @@ function Library({ s }: { s: Snapshot }) {
         return toast(t('Объект недоступен', 'Item unavailable'))
       editObject({ entry, topic, when: entry.createdAt + topic.at })
     } else {
-      if (entry.kind === 'dictation') go('dictation')
       open(entry.id, hit.at)
+      if (entry.kind === 'dictation') setPage('dictation')
     }
   }
   function settings(t: SettingsTab) {
@@ -577,14 +633,33 @@ function Library({ s }: { s: Snapshot }) {
     go('settings')
   }
   useEffect(() => window.resona.onOpenAccess(() => settings('access')), [s.prefs.onboarded])
-  function open(id: string, at = -1, review = false) {
-    pos.current = scroll.current?.scrollTop || 0
-    select({ id, at, review })
+  function open(id: string, at = -1, review = false, channel?: Channel, path?: ObjectPath) {
+    remember(path)
+    select({ id, at, review, channel })
     scroll.current?.scrollTo(0, 0)
   }
+  function navigate(step: 'back' | 'forward') {
+    if (drawer) return show(false)
+    if (detail.current?.[step]()) return
+    const stack = step === 'back' ? past : future
+    const opposite = step === 'back' ? future : past
+    while (stack.current.length) {
+      const target = stack.current.pop()!
+      if (target.selection.id && !s.entries.some((e) => e.id === target.selection.id)) continue
+      if (target.page === 'objects' && !s.prefs.showObjects) continue
+      if (target.page === 'tasks' && !s.prefs.showTasks) continue
+      opposite.current.push(visit())
+      setPage(target.page)
+      setTab(target.tab)
+      select(target.selection)
+      if (target.selection.at < 0) requestAnimationFrame(() => scroll.current?.scrollTo(0, target.top))
+      return
+    }
+    if (step === 'back' && current) select({ id: '', at: -1 })
+  }
+  useBrowserNavigation(navigate)
   function back() {
-    select({ id: '', at: -1 })
-    requestAnimationFrame(() => scroll.current?.scrollTo(0, pos.current))
+    navigate('back')
   }
   useEffect(() => {
     function key(e: KeyboardEvent) {
@@ -616,6 +691,7 @@ function Library({ s }: { s: Snapshot }) {
     return () => narrow.removeEventListener('change', resetDrawer)
   }, [])
   const toolbar = () => {
+    restorePanel.current = undefined
     if (matchMedia('(max-width: 780px)').matches) {
       show(!drawer)
       return
@@ -637,7 +713,7 @@ function Library({ s }: { s: Snapshot }) {
   }
   const inLibrary = page === 'all' || page === 'meeting' || page === 'note' || page === 'summaries'
   const section = inLibrary ? 'all' : page
-  const dock = page !== 'settings'
+  const dock = page !== 'settings' && hasRecordings
   const inline = !!current && current.kind !== 'dictation'
   const assistant = (
     <AssistantBar s={s} inline={inline} visible={dock} focusRequest={focusRequest} follow={follow} />
@@ -647,6 +723,7 @@ function Library({ s }: { s: Snapshot }) {
       onDragEnter={(event) => {
         if (!event.dataTransfer.types.includes('Files')) return
         event.preventDefault()
+        if (liveId) return
         dragDepth.current++
         highlight(true)
       }}
@@ -667,6 +744,12 @@ function Library({ s }: { s: Snapshot }) {
         const files = Array.from(event.dataTransfer.files)
         const kind = page === 'note' ? 'note' : 'meeting'
         if (!files.length) return
+        if (liveId) {
+          void window.resona
+            .attachFiles(liveId, files)
+            .catch(() => toast(t('Не удалось прикрепить файл.', 'Could not attach the file.')))
+          return
+        }
         go(kind === 'note' ? 'note' : 'all')
         void window.resona
           .importDropped(files, kind)
@@ -743,7 +826,7 @@ function Library({ s }: { s: Snapshot }) {
             <PanelLeft />
           </IconButton>
           {current ? (
-            <button className="back" onClick={back}>
+            <button className="back" onClick={back} aria-keyshortcuts="Meta+[ Alt+ArrowLeft">
               <ArrowLeft />
               {titles[page]}
             </button>
@@ -752,7 +835,7 @@ function Library({ s }: { s: Snapshot }) {
           )}
           <div className="spacer" />
           <IconButton label={t('Свернуть в панель', 'Collapse to bar')} onClick={act({ op: 'mini' })}>
-            <Shrink />
+            <Minimize2 />
           </IconButton>
           {!s.mac && <FrameButtons />}
         </div>
@@ -768,13 +851,15 @@ function Library({ s }: { s: Snapshot }) {
                 e={current}
                 s={s}
                 at={selected.at}
+                channel={selected.channel}
+                navigation={detail}
                 review={selected.review}
                 back={back}
               />
             ) : page === 'dictation' ? (
               <>
                 <DictationTools s={s} settings={settings} />
-                <DictationList s={s} open={open} />
+                <DictationList s={s} />
               </>
             ) : page === 'vocabulary' ? (
               <Vocabulary
@@ -796,22 +881,26 @@ function Library({ s }: { s: Snapshot }) {
             ) : page === 'tasks' ? (
               <TasksView s={s} />
             ) : page === 'objects' ? (
-              <ObjectsView s={s} open={open} />
+              <ObjectsView
+                s={s}
+                restore={selected.objects}
+                open={(id, at, channel, path) => open(id, at, false, channel, path)}
+              />
             ) : (
               <>
                 {inLibrary && (
                   <div className="recording-filters">
-                    <Segments<'all' | 'meeting' | 'note' | 'summaries'>
-                      label={t('Тип записи', 'Recording type')}
-                      options={[
-                        { id: 'all', label: t('Все', 'All') },
-                        { id: 'meeting', label: kindName.meeting },
-                        { id: 'note', label: kindName.note },
-                        { id: 'summaries', label: titles.summaries },
-                      ]}
-                      value={page}
-                      onChange={go}
-                    />
+                    {!!filters.length && (
+                      <Segments<'all' | 'meeting' | 'note' | 'summaries'>
+                        label={t('Тип записи', 'Recording type')}
+                        options={filters.map((id) => ({
+                          id,
+                          label: id === 'all' ? t('Все', 'All') : titles[id],
+                        }))}
+                        value={page}
+                        onChange={go}
+                      />
+                    )}
                     <button
                       className="import-file secondary"
                       aria-label={t('Импорт', 'Import')}
@@ -850,7 +939,7 @@ function Library({ s }: { s: Snapshot }) {
             <ImportQueueBar s={s} setup={() => settings('voice')} />
             <ProcessingStatus s={s} />
           </div>
-          <button className="sync-open" onClick={() => settings('github')}>
+          <button className="sync-open" onClick={() => settings('storage')}>
             <SyncIndicator s={s} />
           </button>
           {s.prefs.repo && s.keys.token && (!s.prefs.encrypted || s.keys.passphrase) && (

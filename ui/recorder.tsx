@@ -1,34 +1,53 @@
 import { Spinner } from './spinner'
 import { t, locale } from '../desktop/i18n'
-import { useState, useEffect, useLayoutEffect, useRef, useId, type ReactNode } from 'react'
+import {
+  useState,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useId,
+  type ReactNode,
+  type CSSProperties,
+} from 'react'
 import {
   Mic,
   Video,
   Square,
   Pause,
   Play,
-  Expand,
+  Maximize2,
   GripVertical,
   Check,
   Monitor,
   AudioWaveform,
   Pin,
   PinOff,
+  Paperclip,
+  X,
 } from 'lucide-react'
-import type { AudioInput, Snapshot, CaptureState, SourceApp, Entry } from '../desktop/domain'
+import {
+  maxRecordingFileBytes,
+  maxRecordingFiles,
+  maxRecordingNotes,
+  type RecordingFile,
+  type AudioInput,
+  type Snapshot,
+  type CaptureState,
+  type SourceApp,
+  type Entry,
+} from '../desktop/domain'
 import { IconButton, time, act, call, compact, icons, singular } from './common'
 import { Segments, Select } from './controls'
 import { shortcutLabel } from './shortcut'
 import './sources.css'
+import './recording-workspace.css'
 export function RecorderBar({ s, access }: { s: Snapshot; access: () => void }) {
   const [state, set] = useState<CaptureState | null>(s.active)
-  const titleFlush = useRef<() => Promise<void>>(async () => {})
   async function stop() {
-    await titleFlush.current()
     await call({ op: 'stop' })
   }
   const activeEntry = s.entries.find((entry) => entry.id === state?.entryId)
-  const choice = s.recordMode
+  const choice = s.prefs.voiceNotesEnabled ? s.recordMode : 'meeting'
   const { mic, pid, name, apps } = s.input
   useEffect(() => set(s.active), [s.active])
   useEffect(() => window.resona.onLevel(set), [])
@@ -76,13 +95,28 @@ export function RecorderBar({ s, access }: { s: Snapshot; access: () => void }) 
     })
     resize.observe(el)
     return () => resize.disconnect()
-  }, [!!state?.quiet])
+  }, [!!state?.quiet, !!activeEntry])
   const Type = icons[state?.kind ?? choice]
   const percent = s.progress[s.queue[0]]
   const expand = compact && (
     <IconButton label={t('Развернуть приложение', 'Expand app')} onClick={act({ op: 'library' })}>
-      <Expand size={16} />
+      <Maximize2 size={16} />
     </IconButton>
+  )
+  const windowTools = compact && (
+    <div className="window-tools" role="group" aria-label={t('Управление окном', 'Window controls')}>
+      {!state && <GripVertical className="grip" aria-hidden size={16} />}
+      {expand}
+      <IconButton
+        label={
+          s.prefs.pinned ? t('Открепить окно', 'Unpin window') : t('Поверх других окон', 'Keep on top')
+        }
+        aria-pressed={s.prefs.pinned}
+        onClick={act({ op: 'settings', prefs: { pinned: !s.prefs.pinned } })}
+      >
+        {s.prefs.pinned ? <Pin size={15} fill="currentColor" /> : <PinOff size={15} />}
+      </IconButton>
+    </div>
   )
   const stopLabel = t('Остановить и сохранить', 'Stop and save')
   const stopHint = recordingHint(
@@ -90,6 +124,18 @@ export function RecorderBar({ s, access }: { s: Snapshot; access: () => void }) 
     state?.kind === 'meeting' ? s.prefs.meetingKeys.stop : '',
     s.mac,
   )
+  if (state && state.kind !== 'dictation' && activeEntry)
+    return (
+      <RecordingWorkspace
+        key={activeEntry.id}
+        entry={activeEntry}
+        sample={state}
+        s={s}
+        stop={stop}
+        stopHint={stopHint}
+        windowTools={windowTools}
+      />
+    )
   if (state?.quiet)
     return (
       <div
@@ -167,10 +213,10 @@ export function RecorderBar({ s, access }: { s: Snapshot; access: () => void }) 
         {state ? (
           <>
             <div className="current appear">
-              {!compact && state.kind !== 'meeting' && <Type />}
+              {!compact && state.kind === 'dictation' && <Type />}
               <div>
-                {!compact && state.kind === 'meeting' && activeEntry ? (
-                  <RecordingTitle key={activeEntry.id} entry={activeEntry} flushRef={titleFlush} />
+                {!compact && state.kind !== 'dictation' && activeEntry ? (
+                  <strong>{activeEntry.title}</strong>
                 ) : (
                   <strong>
                     {state.starting
@@ -204,113 +250,567 @@ export function RecorderBar({ s, access }: { s: Snapshot; access: () => void }) 
           </>
         ) : (
           <>
-            {compact && record}
-            <Segments<Snapshot['recordMode']>
-              label={t('Режим записи', 'Recording mode')}
-              value={choice}
-              options={[
-                {
-                  id: 'meeting',
-                  label: singular.meeting,
-                  icon: showIcons && <Video />,
-                  hint: compact && processing ? singular.meeting : undefined,
-                },
-                {
-                  id: 'note',
-                  label: singular.note,
-                  icon: showIcons && <Mic />,
-                  hint: compact && processing ? singular.note : undefined,
-                },
-              ]}
-              onChange={(value) => void call({ op: 'recordMode', value })}
-            />
-            {!compact && record}
+            {compact && windowTools}
+            {s.prefs.voiceNotesEnabled ? (
+              <Segments<Snapshot['recordMode']>
+                label={t('Режим записи', 'Recording mode')}
+                value={choice}
+                options={[
+                  {
+                    id: 'meeting',
+                    label: singular.meeting,
+                    icon: showIcons && <Video />,
+                    hint: compact && processing ? singular.meeting : undefined,
+                  },
+                  {
+                    id: 'note',
+                    label: singular.note,
+                    icon: showIcons && <Mic />,
+                    hint: compact && processing ? singular.note : undefined,
+                  },
+                ]}
+                onChange={(value) => void call({ op: 'recordMode', value })}
+              />
+            ) : compact ? (
+              <span className="meeting-mode">
+                <Video size={15} />
+                {singular.meeting}
+              </span>
+            ) : null}
             {choice === 'meeting' ? (
               <AudioSources input={s.input} micId={s.prefs.micId} />
             ) : (
               <NoteMicrophone micId={s.prefs.micId} />
             )}
+            {record}
           </>
         )}
-        {compact && (
-          <div
-            className="window-tools"
-            role="group"
-            aria-label={t('Управление окном', 'Window controls')}
-          >
-            <IconButton
-              label={
-                s.prefs.pinned
-                  ? t('Открепить окно', 'Unpin window')
-                  : t('Поверх других окон', 'Keep on top')
-              }
-              aria-pressed={s.prefs.pinned}
-              onClick={act({ op: 'settings', prefs: { pinned: !s.prefs.pinned } })}
-            >
-              {s.prefs.pinned ? <Pin size={15} fill="currentColor" /> : <PinOff size={15} />}
-            </IconButton>
-            {expand}
-            <GripVertical className="grip" aria-hidden size={16} />
-          </div>
-        )}
+        {state && windowTools}
       </div>
     </>
   )
 }
 
-function RecordingTitle({
+function RecordingWorkspace({
   entry,
-  flushRef,
+  sample,
+  s,
+  stop,
+  stopHint,
+  windowTools,
 }: {
   entry: Entry
-  flushRef: { current: () => Promise<void> }
+  sample: CaptureState
+  s: Snapshot
+  stop: () => Promise<void>
+  stopHint: string
+  windowTools: ReactNode
 }) {
   const [title, setTitle] = useState(entry.titleSource === 'default' ? '' : entry.title)
-  const pending = useRef<string | undefined>(undefined)
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  const flight = useRef<Promise<void>>(Promise.resolve())
-  function flush() {
-    clearTimeout(timer.current)
-    const value = pending.current
-    pending.current = undefined
-    if (value !== undefined) {
-      flight.current = flight.current.then(async () => {
-        await call({ op: 'recordingTitle', id: entry.id, title: value })
-      })
+  const [notes, setNotes] = useState(entry.recordingNotes ?? '')
+  const [confirm, setConfirm] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [dragging, setDragging] = useState(false)
+  const cancel = useRef<HTMLButtonElement>(null)
+  const keep = useRef<HTMLButtonElement>(null)
+  const depth = useRef(0)
+  const confirmId = useId()
+  // Electron restores focus to the previous input when its window is shown.
+  // Accept the other window's draft even when that input still has focus.
+  const pendingEdits = useRef(0)
+  useLayoutEffect(() => {
+    if (pendingEdits.current) return
+    const incoming = entry.titleSource === 'default' ? '' : entry.title
+    setTitle((current) => (current.trim().replace(/\s+/gu, ' ') === incoming ? current : incoming))
+    setNotes(entry.recordingNotes ?? '')
+  }, [entry])
+  useEffect(() => {
+    if (confirm) keep.current?.focus()
+  }, [confirm])
+  const files = entry.objects
+    .filter((object) => object.type === 'file' && object.file)
+    .map((object) => object.file!)
+  const Kind = icons[sample.kind]
+  const attachLabel = busy ? t('Добавление…', 'Attaching…') : t('Прикрепить', 'Attach')
+  const [fileView, setFileView] = useState<'closed' | 'open' | 'closing'>('closed')
+  const allFiles = fileView === 'open'
+  const moreFiles = useRef<HTMLButtonElement>(null)
+  const filePanel = useRef<HTMLDivElement>(null)
+  const filePanelId = useId()
+  const [stripWidth, setStripWidth] = useState(compact ? 324 : 196)
+  // Cards overlap by 9 px. Only reserve space for the counter when needed.
+  const capacity = Math.max(1, Math.floor((stripWidth - 71) / 29))
+  const previewCount =
+    files.length > capacity ? Math.max(1, Math.floor((stripWidth - 109) / 29)) : capacity
+  const fileActions = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const node = fileActions.current
+    if (!node) return
+    const observer = new ResizeObserver(() => {
+      if (node.clientWidth) setStripWidth(node.clientWidth)
+    })
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [])
+  useLayoutEffect(() => {
+    const panel = filePanel.current
+    if (!panel) return
+    if (allFiles) panel.focus({ preventScroll: true })
+    const motion = animateFiles(panel, allFiles)
+    if (!allFiles) {
+      if (motion.length) motion[0].onfinish = () => setFileView('closed')
+      else setFileView('closed')
     }
-    return flight.current
+    return () => motion.forEach((animation) => animation.cancel())
+  }, [fileView])
+  useEffect(() => {
+    if (!allFiles) return
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      closeFiles()
+    }
+    const dismiss = (event: PointerEvent) => {
+      if (
+        !filePanel.current?.contains(event.target as Node) &&
+        !cancel.current?.contains(event.target as Node) &&
+        !moreFiles.current?.contains(event.target as Node)
+      )
+        setFileView('closing')
+    }
+    document.addEventListener('pointerdown', dismiss)
+    document.addEventListener('keydown', escape, true)
+    return () => {
+      document.removeEventListener('pointerdown', dismiss)
+      document.removeEventListener('keydown', escape, true)
+    }
+  }, [allFiles])
+  useEffect(() => {
+    if (allFiles && files.length <= previewCount) {
+      setFileView('closed')
+      fileActions.current?.querySelector<HTMLButtonElement>('.recording-attach')?.focus()
+    }
+  }, [allFiles, files.length, previewCount])
+  function closeFiles() {
+    setFileView('closing')
+    moreFiles.current?.focus()
   }
-  flushRef.current = flush
-  useEffect(
-    () => () => {
-      void flush()
-    },
-    [],
-  )
+  const closeLabel = allFiles
+    ? t('Свернуть вложения', 'Collapse attachments')
+    : t('Отменить запись', 'Discard recording')
+  function renderFile(file: RecordingFile) {
+    return (
+      <RecordingAttachment
+        key={file.id}
+        file={file}
+        remove={() => void call({ op: 'removeAttachment', id: entry.id, fileId: file.id }, setError)}
+      />
+    )
+  }
+  async function attach(files: File[]) {
+    if (!files.length || busy || confirm) return
+    if (files.some((file) => file.size > maxRecordingFileBytes))
+      return setError(t('До 32 МБ на файл.', 'Up to 32 MB per file.'))
+    if (files.length + entry.objects.filter((o) => o.file).length > maxRecordingFiles)
+      return setError(t('До 20 файлов на запись.', 'Up to 20 files per recording.'))
+    setError('')
+    setBusy(true)
+    try {
+      await window.resona.attachFiles(entry.id, files)
+    } catch {
+      setError(
+        t('Не удалось прикрепить файлы. Попробуйте ещё раз.', 'Could not attach files. Try again.'),
+      )
+    } finally {
+      setBusy(false)
+    }
+  }
+  function draft(value: { title?: string; notes?: string }) {
+    pendingEdits.current++
+    void call({ op: 'recordingDraft', id: entry.id, ...value }, setError).finally(() => {
+      pendingEdits.current--
+    })
+  }
+  function closeConfirm() {
+    setConfirm(false)
+    requestAnimationFrame(() => cancel.current?.focus())
+  }
   return (
-    <input
-      autoFocus
-      className="recording-title"
-      aria-label={t('Название встречи', 'Meeting title')}
-      placeholder={
-        entry.titleSource === 'default' ? entry.title : t('Название встречи', 'Meeting title')
+    <div
+      className={
+        'recorder live recording-workspace ' +
+        (compact ? 'floating' : 'dock') +
+        (dragging ? ' is-dragging' : '')
       }
-      value={title}
-      maxLength={240}
-      onChange={(event) => {
-        setTitle(event.target.value)
-        pending.current = event.target.value
-        clearTimeout(timer.current)
-        timer.current = setTimeout(() => void flush(), 450)
+      onDragEnter={(event) => {
+        event.preventDefault()
+        event.stopPropagation()
+        if (confirm) return
+        depth.current++
+        setDragging(true)
       }}
-      onBlur={() => void flush()}
-      onKeyDown={(event) => {
-        if (event.key === 'Enter') {
-          event.preventDefault()
-          event.currentTarget.blur()
+      onDragOver={(event) => {
+        event.preventDefault()
+        event.stopPropagation()
+        event.dataTransfer.dropEffect = confirm ? 'none' : 'copy'
+      }}
+      onDragLeave={(event) => {
+        event.preventDefault()
+        event.stopPropagation()
+        if (depth.current && --depth.current === 0) setDragging(false)
+      }}
+      onDrop={(event) => {
+        event.preventDefault()
+        event.stopPropagation()
+        depth.current = 0
+        setDragging(false)
+        if (confirm) return
+        const files = Array.from(event.dataTransfer.files)
+        if (files.length) void attach(files)
+        else {
+          const text =
+            event.dataTransfer.getData('text/uri-list') || event.dataTransfer.getData('text/plain')
+          if (text) {
+            const next = (notes + (notes ? '\n' : '') + text).slice(0, maxRecordingNotes)
+            setNotes(next)
+            draft({ notes: next })
+          }
         }
       }}
-    />
+      onPaste={(event) => {
+        event.stopPropagation()
+        if (confirm) return
+        const files = Array.from(event.clipboardData.files)
+        if (files.length) {
+          event.preventDefault()
+          void attach(files)
+        } else if (!(
+          event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement
+        )) {
+          const text = event.clipboardData.getData('text/plain')
+          if (text) {
+            event.preventDefault()
+            const next = (notes + (notes ? '\n' : '') + text).slice(0, maxRecordingNotes)
+            setNotes(next)
+            draft({ notes: next })
+          }
+        }
+      }}
+    >
+      <span className="surface" aria-hidden="true" />
+      <div className="recording-heading">
+        <span className="recording-kind">
+          <Kind size={16} aria-hidden />
+          {sample.starting
+            ? t('Подключение', 'Connecting')
+            : sample.paused
+              ? t('На паузе', 'Paused')
+              : singular[sample.kind]}
+        </span>
+        {windowTools}
+        {!confirm && (
+          <button
+            type="button"
+            ref={cancel}
+            aria-label={closeLabel}
+            data-hint={closeLabel}
+            onClick={() => {
+              if (allFiles) return closeFiles()
+              setError('')
+              depth.current = 0
+              setDragging(false)
+              setConfirm(true)
+            }}
+            className={allFiles ? 'icon recording-collapse' : 'icon recording-cancel'}
+          >
+            <X size={15} />
+          </button>
+        )}
+      </div>
+      <div className="recording-body">
+        <div className="recording-editor" inert={allFiles}>
+          {confirm ? (
+            title && (
+              <div className="recording-draft-title" title={title}>
+                {title}
+              </div>
+            )
+          ) : (
+            <div className="recording-title-row">
+              <textarea
+                className="recording-draft-title"
+                rows={1}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                    event.preventDefault()
+                    event.currentTarget
+                      .closest('.recording-workspace')
+                      ?.querySelector<HTMLTextAreaElement>('.recording-notes')
+                      ?.focus()
+                  }
+                }}
+                aria-label={t('Название записи', 'Recording title')}
+                placeholder={t('Название', 'Title')}
+                maxLength={240}
+                value={title}
+                onChange={(event) => {
+                  const value = event.target.value.replace(/[\n\r]+/gu, ' ')
+                  setTitle(value)
+                  draft({ title: value })
+                }}
+              />
+            </div>
+          )}
+          <div className="recording-content" hidden={confirm && (!compact || !notes)}>
+            <textarea
+              maxLength={maxRecordingNotes}
+              className="recording-notes"
+              readOnly={confirm}
+              aria-label={t('Замечания и ссылки', 'Notes and links')}
+              placeholder={
+                dragging
+                  ? t('Отпустите, чтобы добавить', 'Drop to attach')
+                  : t('Замечания и ссылки…', 'Notes and links…')
+              }
+              value={notes}
+              onChange={(event) => {
+                setNotes(event.target.value)
+                draft({ notes: event.target.value })
+              }}
+            />
+          </div>
+        </div>
+        <div ref={fileActions} className="recording-attachment-actions" hidden={confirm}>
+          {!!files.length && (
+            <ul
+              className="recording-attachments"
+              inert={allFiles}
+              aria-label={t('Вложения', 'Attachments')}
+            >
+              {files.slice(0, previewCount).map(renderFile)}
+            </ul>
+          )}
+          {files.length > previewCount && (
+            <button
+              ref={moreFiles}
+              type="button"
+              className="recording-files-more"
+              aria-label={t('Все вложения', 'All attachments') + ': ' + files.length}
+              aria-expanded={allFiles}
+              tabIndex={allFiles ? -1 : 0}
+              aria-controls={filePanelId}
+              aria-haspopup="dialog"
+              onClick={() => (allFiles ? closeFiles() : setFileView('open'))}
+            >
+              +{files.length - previewCount}
+            </button>
+          )}
+          <IconButton
+            className="recording-attach"
+            label={attachLabel}
+            disabled={allFiles || busy || files.length >= maxRecordingFiles}
+            onClick={async () => {
+              setBusy(true)
+              try {
+                await call({ op: 'pickAttachments', id: entry.id }, setError)
+              } finally {
+                setBusy(false)
+              }
+            }}
+          >
+            {busy ? <Spinner /> : <Paperclip size={17} />}
+          </IconButton>
+        </div>
+        {fileView !== 'closed' && (
+          <div
+            ref={filePanel}
+            id={filePanelId}
+            className="recording-files-panel"
+            role="dialog"
+            tabIndex={-1}
+            inert={!allFiles}
+            aria-label={t('Все вложения', 'All attachments')}
+          >
+            <ul>{files.map(renderFile)}</ul>
+          </div>
+        )}
+      </div>
+      {error && (
+        <p className="recording-error" role="alert">
+          <span>{error}</span>
+          <IconButton label={t('Закрыть', 'Close')} onClick={() => setError('')}>
+            <X size={14} />
+          </IconButton>
+        </p>
+      )}
+      {sample.quiet && !confirm && !error && (
+        <div className="recording-quiet" role="alert">
+          <span>{t(`Нет звука ${sample.quiet} мин`, `No audio for ${sample.quiet} min`)}</span>
+          <button type="button" onClick={act({ op: 'keep' })}>
+            {t('Продолжать', 'Continue')}
+          </button>
+        </div>
+      )}
+      {confirm ? (
+        <div
+          className="recording-discard"
+          role="alertdialog"
+          aria-labelledby={confirmId}
+          aria-describedby={confirmId + '-description'}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') {
+              event.preventDefault()
+              event.stopPropagation()
+              closeConfirm()
+            }
+          }}
+        >
+          <strong id={confirmId}>{t('Удалить запись?', 'Discard recording?')}</strong>
+          <p id={confirmId + '-description'}>
+            {t(
+              'Запись и вложения будут удалены без расшифровки и анализа.',
+              'The recording and attachments will be deleted without transcription or analysis.',
+            )}
+          </p>
+          <div>
+            <button
+              type="button"
+              ref={keep}
+              className="secondary"
+              disabled={busy}
+              onClick={closeConfirm}
+            >
+              {t('Оставить', 'Keep')}
+            </button>
+            <button
+              type="button"
+              className="primary danger recording-discard-confirm"
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true)
+                await call({ op: 'discardRecording', id: entry.id }, setError)
+                setBusy(false)
+              }}
+            >
+              {t('Удалить', 'Discard')}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="recording-footer">
+          <time>{time(sample.elapsed)}</time>
+          <span className="meters">
+            {sample.kind === 'meeting' && (
+              <RecordingWave system sample={sample} level={sample.system} />
+            )}
+            {(sample.kind !== 'meeting' || s.input.mic) && (
+              <RecordingWave sample={sample} level={sample.mic} />
+            )}
+          </span>
+          <IconButton
+            label={sample.paused ? t('Продолжить', 'Resume') : t('Пауза', 'Pause')}
+            disabled={sample.starting}
+            onClick={act({ op: 'pause' })}
+          >
+            {sample.paused ? <Play fill="currentColor" /> : <Pause fill="currentColor" />}
+          </IconButton>
+          <IconButton
+            className="stop"
+            label={t('Остановить и сохранить', 'Stop and save')}
+            title={stopHint}
+            disabled={busy}
+            onClick={() => void stop()}
+          >
+            <Square fill="currentColor" size={15} />
+          </IconButton>
+        </div>
+      )}
+    </div>
+  )
+}
+
+// Measure once per toggle. The first cards travel from their actual stack positions,
+// the remaining ones unfold from the counter. Only animate the visible grid rows.
+function animateFiles(panel: HTMLElement, opening: boolean) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return []
+  const strip = panel.parentElement!
+  const origins = Array.from(
+    strip.querySelectorAll('.recording-attachments li, .recording-files-more'),
+    (node) => node.getBoundingClientRect(),
+  )
+  const bounds = panel.getBoundingClientRect()
+  const cards = Array.from(panel.querySelectorAll('.recording-preview'), (node, i) => ({
+    node,
+    box: node.getBoundingClientRect(),
+    from: origins[Math.min(i, origins.length - 1)],
+  }))
+  const easing = 'cubic-bezier(.22,.8,.26,1)'
+  const motion = [
+    panel.animate(
+      opening ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 1, offset: 0.3 }, { opacity: 0 }],
+      {
+        duration: opening ? 130 : 170,
+        fill: 'both',
+      },
+    ),
+  ]
+  let delay = 0
+  for (const { node, box, from } of cards) {
+    if (!from || box.top >= bounds.bottom || box.bottom <= bounds.top) continue
+    const x = from.x - box.x + (from.width - box.width) / 2
+    const y = from.y - box.y + (from.height - box.height) / 2
+    const stack = { transform: `translate(${x}px, ${y}px) scale(.86)` }
+    const grid = { transform: 'none' }
+    motion.push(
+      node.animate(opening ? [stack, grid] : [grid, stack], {
+        duration: opening ? 230 : 170,
+        easing: opening ? easing : 'cubic-bezier(.4,0,.7,1)',
+        delay: opening ? delay : 0,
+        fill: 'backwards',
+      }),
+    )
+    delay = Math.min(64, delay + 8)
+  }
+  return motion
+}
+
+function RecordingAttachment({ file, remove }: { file: RecordingFile; remove: () => void }) {
+  const [failed, setFailed] = useState(false)
+  // File identity gives each card a stable, irregular angle across audio packets.
+  const angle = Array.from(file.id).reduce((hash, char) => (hash * 31 + char.charCodeAt(0)) | 0, 0)
+  const extension =
+    file.name
+      .match(/\.([^.]+)$/u)?.[1]
+      .toUpperCase()
+      .slice(0, 7) || t('ФАЙЛ', 'FILE')
+  return (
+    <li style={{ '--attachment-angle': `${((Math.abs(angle) % 120) - 60) / 10}deg` } as CSSProperties}>
+      <span
+        className="recording-preview"
+        tabIndex={0}
+        role="img"
+        aria-label={file.name}
+        data-hint={file.name}
+      >
+        {file.preview && file.mime.startsWith('image/') && !failed ? (
+          <img src={file.preview} alt="" onError={() => setFailed(true)} />
+        ) : (
+          <span className="recording-file-format">{extension}</span>
+        )}
+      </span>
+      <button
+        type="button"
+        className="recording-file-remove"
+        aria-label={t('Удалить вложение', 'Remove attachment') + ': ' + file.name}
+        title={t('Удалить вложение', 'Remove attachment') + ': ' + file.name}
+        onClick={remove}
+      >
+        <X size={12} />
+      </button>
+      <span className="recording-file-name">{file.name}</span>
+    </li>
   )
 }
 
@@ -324,17 +824,40 @@ function RecordingWave({
   level: number
   system?: boolean
 }) {
+  const track = useRef<HTMLSpanElement>(null)
+  const barCount = useRef(22)
   const [history, setHistory] = useState(() => Array<number>(22).fill(0))
+  useLayoutEffect(() => {
+    const node = track.current
+    if (!node) return
+    const observer = new ResizeObserver(() => {
+      const count = Math.max(1, Math.floor((node.clientWidth + 2) / 4))
+      barCount.current = count
+      setHistory((previous) =>
+        previous.length === count
+          ? previous
+          : [...Array<number>(Math.max(0, count - previous.length)).fill(0), ...previous].slice(-count),
+      )
+    })
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [])
   useEffect(() => {
     if (document.hidden || sample.paused || sample.starting) return
     const normalized = Math.min(1, Math.max(0, Number.isFinite(level) ? level : 0))
     const amplitude = normalized <= 0.003 ? 0 : Math.min(1, Math.sqrt(normalized) * 1.65)
-    setHistory((previous) => [...previous.slice(1), amplitude])
+    setHistory((previous) => [...previous, amplitude].slice(-barCount.current))
   }, [sample, level])
+  const floor = sample.kind === 'dictation' ? 0.09 : 0.2
   return (
-    <span aria-hidden className="wave recording-wave" data-channel={system ? 'system' : 'mic'}>
+    <span
+      ref={track}
+      aria-hidden
+      className="wave recording-wave"
+      data-channel={system ? 'system' : 'mic'}
+    >
       {history.map((amplitude, index) => (
-        <i key={index} style={{ transform: `scaleY(${0.09 + amplitude * 0.91})` }} />
+        <i key={index} style={{ transform: `scaleY(${floor + amplitude * (1 - floor)})` }} />
       ))}
     </span>
   )
@@ -360,6 +883,9 @@ function SourcePopover({
   const panel = useRef<HTMLDivElement>(null)
   const expanding = useRef(false)
   const [open, setOpen] = useState(false)
+  const [mounted, setMounted] = useState(false)
+  const [contentKey, setContentKey] = useState(0)
+  const closingTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   function close() {
     setOpen(false)
     trigger.current?.focus({ preventScroll: true })
@@ -402,10 +928,15 @@ function SourcePopover({
       document.removeEventListener('visibilitychange', hide)
       document.removeEventListener('keydown', escape, true)
       if (popup.matches(':popover-open')) popup.hidePopover()
-      if (compact) {
-        document.documentElement.classList.remove('open-below')
-        void call({ op: 'expand', active: false })
-      }
+      const delay = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 140
+      closingTimer.current = setTimeout(() => {
+        closingTimer.current = null
+        setMounted(false)
+        if (compact) {
+          document.documentElement.classList.remove('open-below')
+          void call({ op: 'expand', active: false })
+        }
+      }, delay)
     }
   }, [open])
 
@@ -413,6 +944,10 @@ function SourcePopover({
     if (open) {
       close()
       return
+    }
+    if (closingTimer.current) {
+      clearTimeout(closingTimer.current)
+      closingTimer.current = null
     }
     if (compact) {
       if (expanding.current) return
@@ -426,6 +961,8 @@ function SourcePopover({
       }
       document.documentElement.classList.toggle('open-below', side === 'below')
     }
+    setContentKey((key) => key + 1)
+    setMounted(true)
     setOpen(true)
   }
 
@@ -456,7 +993,11 @@ function SourcePopover({
           if (event.target === event.currentTarget && event.newState === 'closed') setOpen(false)
         }}
       >
-        {open && children(close, titleId)}
+        {mounted && (
+          <div className="audio-sources-content" key={contentKey}>
+            {children(close, titleId)}
+          </div>
+        )}
       </div>
     </>
   )
@@ -601,30 +1142,27 @@ function MeetingSources({
         </div>
       </div>
       <div className="audio-sources-footer">
-        <div className="audio-source-mic">
-          <Mic size={16} />
-          <Select
-            aria-label={micLabel}
-            value={microphone}
-            disabled={saving}
-            onChange={(event) => setMicrophone(event.target.value)}
-          >
-            <option value="">{t('Системный по умолчанию', 'System default')}</option>
-            <option value="__none__">{t('Не использовать микрофон', 'Do not use microphone')}</option>
-            {microphone &&
-              microphone !== '__none__' &&
-              !devices.some((device) => device.id === microphone) && (
-                <option value={microphone} disabled>
-                  {t('Устройство недоступно', 'Device unavailable')}
-                </option>
-              )}
-            {devices.map((device) => (
-              <option key={device.id} value={device.id}>
-                {device.name}
+        <Select
+          aria-label={micLabel}
+          value={microphone}
+          disabled={saving}
+          onChange={(event) => setMicrophone(event.target.value)}
+        >
+          <option value="">{t('Системный по умолчанию', 'System default')}</option>
+          <option value="__none__">{t('Не использовать микрофон', 'Do not use microphone')}</option>
+          {microphone &&
+            microphone !== '__none__' &&
+            !devices.some((device) => device.id === microphone) && (
+              <option value={microphone} disabled>
+                {t('Устройство недоступно', 'Device unavailable')}
               </option>
-            ))}
-          </Select>
-        </div>
+            )}
+          {devices.map((device) => (
+            <option key={device.id} value={device.id}>
+              {device.name}
+            </option>
+          ))}
+        </Select>
         <button type="button" className="primary" disabled={saving} onClick={() => void apply()}>
           {t('Готово', 'Done')}
         </button>

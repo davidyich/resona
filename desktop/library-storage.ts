@@ -1,4 +1,11 @@
-import { createCipheriv, createDecipheriv, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
+import {
+  createCipheriv,
+  createDecipheriv,
+  createHash,
+  randomBytes,
+  randomUUID,
+  timingSafeEqual,
+} from 'node:crypto'
 import {
   existsSync,
   lstatSync,
@@ -6,10 +13,12 @@ import {
   readFileSync,
   readdirSync,
   renameSync,
+  rmdirSync,
   unlinkSync,
   writeFileSync,
 } from 'node:fs'
 import { join } from 'node:path'
+import { writeFile, unlink } from 'node:fs/promises'
 import { setImmediate } from 'node:timers/promises'
 import type { LibraryProtection } from './domain'
 import { t } from './i18n'
@@ -42,10 +51,31 @@ const starts = (data: Buffer, prefix: Buffer) => data.subarray(0, prefix.length)
 const journal = '.resona-convert'
 export const uuid = /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i
 export const filename = /^(mic|system)-\d{6}\.flac$/
+const recordingFile = (name: string) =>
+  filename.test(name) ||
+  (/^attachment-.+\.(bin|thumb)$/.test(name) && uuid.test(name.slice(11, name.lastIndexOf('.'))))
 const metadata = (name: string) =>
   uuid.test(name) || /^(settings|digest-(daily|weekly)|sync-[a-f0-9]{64})$/.test(name)
+const markdown = (name: string) =>
+  name.startsWith('Objects/') &&
+  name.endsWith('.md') &&
+  name.split('/').every((part) => !!part && part !== '.' && part !== '..' && !part.includes('\\'))
+const managedMarkdown = (name: string) =>
+  markdown(name) &&
+  /^Objects\/(?:person|project|term|fact|task|file|link|custom-.+-[a-f0-9]{16})\/[^/]+--resona-[a-f0-9]{16}\.md$/.test(
+    name,
+  )
+// A Markdown path contains the object's title and may include a user-defined
+// type. Store both inside the authenticated payload, under an opaque filename.
+const privateObject = (name: string) =>
+  'Objects/resona-' + createHash('sha256').update(name).digest('hex')
 const pathFor = (root: string, name: string, encrypted: boolean) =>
-  join(root, name + (encrypted ? '.box' : name.endsWith('.flac') ? '' : '.json'))
+  join(
+    root,
+    encrypted
+      ? (managedMarkdown(name) ? privateObject(name) : name) + '.box'
+      : name + (/\.(flac|md|bin|thumb)$/.test(name) ? '' : '.json'),
+  )
 
 function atomic(path: string, data: Buffer) {
   const tmp = path + '.' + randomUUID() + '.tmp'
@@ -57,13 +87,21 @@ function atomic(path: string, data: Buffer) {
   }
 }
 function seal(key: Buffer, name: string, raw: Buffer) {
+  if (managedMarkdown(name))
+    return seal(key, privateObject(name), Buffer.concat([Buffer.from(name + '\0'), raw]))
   const nonce = randomBytes(12)
   const cipher = createCipheriv('aes-256-gcm', key, nonce)
   cipher.setAAD(Buffer.from('resona/1/' + name))
   const data = Buffer.concat([cipher.update(raw), cipher.final()])
   return Buffer.concat([nonce, cipher.getAuthTag(), data])
 }
-function unseal(key: Buffer, name: string, data: Buffer) {
+function unseal(key: Buffer, name: string, data: Buffer): Buffer {
+  if (managedMarkdown(name)) {
+    const bytes = unseal(key, privateObject(name), data)
+    const header = Buffer.from(name + '\0')
+    if (!starts(bytes, header)) throw inconsistent()
+    return bytes.subarray(header.length)
+  }
   const dec = createDecipheriv('aes-256-gcm', key, data.subarray(0, 12))
   dec.setAAD(Buffer.from('resona/1/' + name))
   dec.setAuthTag(data.subarray(12, 28))
@@ -126,7 +164,7 @@ const inconsistent = () =>
       'Check the library files. Conversion is incomplete.',
     ),
   )
-function files(root: string, encrypted: boolean, includeAudio = true) {
+function files(root: string, encrypted: boolean, includeAudio = true, key?: Buffer) {
   const names: string[] = []
   function add(name: string, file: string, regular: boolean) {
     if (!regular || pathFor(root, name, encrypted) !== file) throw inconsistent()
@@ -134,13 +172,36 @@ function files(root: string, encrypted: boolean, includeAudio = true) {
   }
   for (const item of readdirSync(root, { withFileTypes: true })) {
     const file = item.name
-    if (uuid.test(file)) {
+    if (file === 'Objects' && includeAudio) {
+      function collect(dir: string) {
+        if (!lstatSync(join(root, dir)).isDirectory()) throw inconsistent()
+        for (const item of readdirSync(join(root, dir), { withFileTypes: true })) {
+          const name = dir + '/' + item.name
+          if (/^Objects\/resona-[a-f0-9]{64}\.box$/.test(name)) {
+            if (!key || !item.isFile()) throw inconsistent()
+            const file = join(root, name)
+            const bytes = unseal(key, name.slice(0, -4), readFileSync(file))
+            const end = bytes.indexOf(0)
+            const original = bytes.subarray(0, end).toString('utf8')
+            if (end < 0 || !managedMarkdown(original)) throw inconsistent()
+            add(original, file, true)
+          } else if (
+            item.isDirectory() &&
+            /^Objects\/(?:person|project|term|fact|task|file|link|custom-.+-[a-f0-9]{16})$/.test(name)
+          )
+            collect(name)
+          else if (managedMarkdown(name.replace(/\.box$/, '')))
+            add(name.replace(/\.box$/, ''), join(root, name), item.isFile())
+        }
+      }
+      collect(file)
+    } else if (uuid.test(file)) {
       if (!item.isDirectory()) throw inconsistent()
       // Keep opening the library proportional to record count, not the number of FLAC chunks.
       if (!includeAudio) continue
       for (const audio of readdirSync(join(root, file), { withFileTypes: true })) {
         const name = audio.name.replace(/\.box$/, '')
-        if (filename.test(name)) add(file + '/' + name, join(root, file, audio.name), audio.isFile())
+        if (recordingFile(name)) add(file + '/' + name, join(root, file, audio.name), audio.isFile())
       }
     } else if (file.endsWith('.box') || file.endsWith('.json')) {
       const name = file.replace(/\.(box|json)$/, '')
@@ -161,12 +222,16 @@ function recover(root: string, encrypted: boolean) {
   if (!Array.isArray(names)) throw inconsistent()
   for (const name of names) {
     if (typeof name !== 'string') throw inconsistent()
-    if (!metadata(name)) {
+    if (managedMarkdown(name)) {
+      const parts = name.split('/')
+      for (let i = 1; i < parts.length; i++)
+        if (!lstatSync(join(root, ...parts.slice(0, i))).isDirectory()) throw inconsistent()
+    } else if (!metadata(name)) {
       const parts = name.split('/')
       if (
         parts.length !== 2 ||
         !uuid.test(parts[0]) ||
-        !filename.test(parts[1]) ||
+        !recordingFile(parts[1]) ||
         !lstatSync(join(root, parts[0])).isDirectory()
       )
         throw inconsistent()
@@ -181,6 +246,17 @@ function recover(root: string, encrypted: boolean) {
     }
   }
   unlinkSync(path)
+  if (encrypted) {
+    const directories = new Set(names.filter(managedMarkdown).map((name) => name.split('/')[1]))
+    for (const dir of directories) {
+      // Only remove an empty generated directory. User files are never moved.
+      try {
+        rmdirSync(join(root, 'Objects', dir))
+      } catch {
+        /* not empty or already removed */
+      }
+    }
+  }
 }
 
 export class LibraryStorage {
@@ -251,13 +327,31 @@ export class LibraryStorage {
     this.assertWritable()
     atomic(this.path(name), this.#key ? seal(this.#key, name, raw) : raw)
   }
-  async setEncryption(enabled: boolean) {
+  // Unique, unpublished IDs. The recording only references a file once the
+  // write has completed. Do not block the capture pipe on a large disk flush.
+  async writeAttachment(name: string, raw: Buffer) {
+    this.assertWritable()
+    const path = this.path(name)
+    try {
+      await writeFile(path, this.#key ? seal(this.#key, name, raw) : raw, {
+        flag: 'wx',
+        mode: 0o600,
+        flush: true,
+      })
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') await unlink(path).catch(() => {})
+      throw error
+    }
+  }
+  async setEncryption(enabled: boolean, password?: string) {
     this.assertWritable()
     if (this.mode === (enabled ? 'system' : 'plain')) return
     this.#busy = true
     try {
       if (enabled) {
-        const key = this.#key ?? randomBytes(32)
+        const key = this.#key ?? (password ? Buffer.from(password, 'base64url') : randomBytes(32))
+        if (key.length !== 32 || (password && key.toString('base64url') !== password))
+          throw new PasswordError()
         const envelope = await protect(key, this.safe)
         if (this.#key) {
           // Rebind after manual recovery. Keep the existing key and all recording files.
@@ -274,7 +368,15 @@ export class LibraryStorage {
     }
   }
   private async convert(target?: { key: Buffer; envelope: Buffer }) {
-    const names = files(this.root, this.encrypted)
+    const names = files(this.root, this.encrypted, true, this.#key)
+    if (!target) {
+      for (const name of names.filter(managedMarkdown)) {
+        const folder = join(this.root, 'Objects', name.split('/')[1])
+        if (!existsSync(folder)) mkdirSync(folder, { mode: 0o700 })
+        if (!lstatSync(folder).isDirectory()) throw inconsistent()
+        if (existsSync(pathFor(this.root, name, false))) throw inconsistent()
+      }
+    }
     const path = join(this.root, 'master.key')
     atomic(join(this.root, journal), Buffer.from(JSON.stringify(names)))
     try {

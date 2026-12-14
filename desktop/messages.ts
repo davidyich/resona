@@ -41,8 +41,14 @@ const messages = new Map<string, string>([
   ['Не удалось совместить дорожки', 'Could not mix the audio tracks'],
   ['Сначала завершите текущую запись', 'Finish the current recording first'],
   ['Выберите источник звука', 'Select an audio source'],
-  ['Разрешите микрофон в разделе «Доступ»', 'Allow microphone access under Access'],
-  ['Разрешите системный звук в разделе «Доступ»', 'Allow system audio under Access'],
+  [
+    'Разрешите микрофон в разделе «Клавиши и доступ»',
+    'Allow microphone access under Shortcuts & access',
+  ],
+  [
+    'Разрешите системный звук в разделе «Клавиши и доступ»',
+    'Allow system audio under Shortcuts & access',
+  ],
   ['Скачайте модель диктовки в настройках голоса', 'Download a dictation model in Voice settings'],
   [
     'Фокус изменился или вставка недоступна. Текст сохранён в диктовках.',

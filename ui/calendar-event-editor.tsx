@@ -82,7 +82,7 @@ function RepeatFields({
 
   return (
     <div className="calendar-repeat">
-      <div className="calendar-repeat-row">
+      <div className="calendar-repeat-row calendar-repeat-frequency">
         <div className="calendar-editor-field">
           <label htmlFor="calendar-frequency">{t('Повтор', 'Repeat')}</label>
           <Select
@@ -213,7 +213,7 @@ function RepeatFields({
         </fieldset>
       )}
       {frequency !== 'none' && (
-        <div className="calendar-repeat-row">
+        <div className="calendar-repeat-row calendar-repeat-ending">
           <div className="calendar-editor-field">
             <label htmlFor="calendar-repeat-end">{t('Окончание повтора', 'Repeat ends')}</label>
             <Select
@@ -404,65 +404,71 @@ export function EventEditor({
       }}
     >
       <form className="calendar-editor" onSubmit={saveEvent}>
-        {occurrence?.series && (
-          <div className="calendar-editor-scope" role="group" aria-label={t('Изменить', 'Edit scope')}>
-            <button
-              type="button"
-              aria-pressed={scope === 'event'}
-              onClick={() => changeScope('event')}
-              disabled={pending || confirmDelete}
+        <div className="calendar-editor-fields">
+          {occurrence?.series && (
+            <div
+              className="calendar-editor-scope"
+              role="group"
+              aria-label={t('Изменить', 'Edit scope')}
             >
-              {t('Только это событие', 'This event')}
-            </button>
-            <button
-              type="button"
-              aria-pressed={scope === 'series'}
-              onClick={() => changeScope('series')}
-              disabled={pending || confirmDelete}
-            >
-              {t('Вся серия', 'Entire series')}
-            </button>
-          </div>
-        )}
-        <label>
-          {t('Название', 'Name')}
-          <input
-            aria-label={t('Название', 'Name')}
-            placeholder={t('Название события', 'Event name')}
-            value={draft.title}
-            data-initial-field
-            onChange={(change) => patch({ title: change.target.value })}
-            required
-            disabled={pending || confirmDelete}
-          />
-        </label>
-        <div className="calendar-editor-times">
-          <div>
-            <label htmlFor="calendar-event-start">{t('Начало', 'Start')}</label>
-            <DateTime
-              aria-label={t('Начало', 'Start')}
-              id="calendar-event-start"
-              value={draft.start}
-              onChange={(change) => patch({ start: change.target.value })}
+              <button
+                type="button"
+                aria-pressed={scope === 'event'}
+                onClick={() => changeScope('event')}
+                disabled={pending || confirmDelete}
+              >
+                {t('Только это событие', 'This event')}
+              </button>
+              <button
+                type="button"
+                aria-pressed={scope === 'series'}
+                onClick={() => changeScope('series')}
+                disabled={pending || confirmDelete}
+              >
+                {t('Вся серия', 'Entire series')}
+              </button>
+            </div>
+          )}
+          <label className="calendar-event-name">
+            <span>{t('Название', 'Name')}</span>
+            <input
+              aria-label={t('Название', 'Name')}
+              placeholder={t('Название события', 'Event name')}
+              value={draft.title}
+              data-initial-field
+              onChange={(change) => patch({ title: change.target.value })}
               required
               disabled={pending || confirmDelete}
             />
+          </label>
+          <div className="calendar-editor-times">
+            <div>
+              <label htmlFor="calendar-event-start">{t('Начало', 'Start')}</label>
+              <DateTime
+                aria-label={t('Начало', 'Start')}
+                id="calendar-event-start"
+                value={draft.start}
+                onChange={(change) => patch({ start: change.target.value })}
+                required
+                disabled={pending || confirmDelete}
+              />
+            </div>
+            <div>
+              <label htmlFor="calendar-event-end">{t('Окончание', 'End')}</label>
+              <DateTime
+                aria-label={t('Окончание', 'End')}
+                id="calendar-event-end"
+                value={draft.end}
+                onChange={(change) => patch({ end: change.target.value })}
+                required
+                disabled={pending || confirmDelete}
+              />
+            </div>
           </div>
-          <div>
-            <label htmlFor="calendar-event-end">{t('Окончание', 'End')}</label>
-            <DateTime
-              aria-label={t('Окончание', 'End')}
-              id="calendar-event-end"
-              value={draft.end}
-              onChange={(change) => patch({ end: change.target.value })}
-              required
-              disabled={pending || confirmDelete}
-            />
-          </div>
+          {!exceptionDay && (
+            <RepeatFields draft={draft} patch={patch} disabled={pending || confirmDelete} />
+          )}
         </div>
-        {!exceptionDay && (
-          <RepeatFields draft={draft} patch={patch} disabled={pending || confirmDelete} />
-        )}
         {error && (
           <p className="calendar-editor-error" role="alert">
             {error}

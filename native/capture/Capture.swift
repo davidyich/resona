@@ -326,6 +326,19 @@ private struct Command {
             return
         }
 
+        if arguments == ["access"] {
+            // Use the same process and APIs as openMic/openSystem. Neither opens a stream or prompts.
+            let microphone: String
+            switch AVCaptureDevice.authorizationStatus(for: .audio) {
+            case .authorized: microphone = "granted"
+            case .notDetermined: microphone = "not-determined"
+            case .restricted: microphone = "restricted"
+            default: microphone = "denied"
+            }
+            emit(["type": "access", "mic": microphone, "system": CGPreflightScreenCaptureAccess()])
+            return
+        }
+
         if arguments == ["request", "system", "0"] {
             let allowed = CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess()
             emit(["type": "probe", "mic": false, "system": allowed])

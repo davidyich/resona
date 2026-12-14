@@ -253,8 +253,25 @@
   }
 }
 
-body:has(.library-bar) .toast {
-  bottom: 84px;
+.shell main {
+  anchor-name: --toast-main;
+}
+.shell
+  main
+  :is(
+    .recording-filters,
+    .rd-object-toolbar,
+    .tasks-tools,
+    .settings .tabs,
+    .rd-workbench,
+    .calendar-toolbar
+  ) {
+  anchor-name: --toast-navigation;
+}
+body:has(.shell) .toast {
+  left: anchor(--toast-main center, 50%);
+  top: clamp(62px, calc(anchor(--toast-navigation bottom, 98px) + 10px), min(37vh, 174px));
+  max-width: min(440px, calc(100vw - 32px));
 }
 body:has(dialog[open]) .toast {
   visibility: hidden;
@@ -363,6 +380,7 @@ body:has(dialog[open]) .toast {
   padding-inline: 12px;
   gap: 7px;
   border-radius: 10px;
+  margin-inline-start: auto;
 }
 .import-file svg {
   width: 16px;

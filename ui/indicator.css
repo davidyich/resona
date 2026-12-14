@@ -75,6 +75,7 @@ body {
   font-variant-numeric: tabular-nums;
 }
 #wave {
+  mask-image: linear-gradient(to right, transparent, black 14%, black 86%, transparent);
   flex: 1;
   display: flex;
   align-items: center;

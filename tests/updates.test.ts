@@ -4,9 +4,14 @@ import { createHash } from 'node:crypto'
 import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { latestRelease, Updates } from '../desktop/updates'
+import { compareVersions, latestRelease, Updates } from '../desktop/updates'
+import { releaseNotes } from '../desktop/release-notes'
 
 const bytes = Buffer.from('test package')
+test('a local test build only upgrades to the same or a newer release', () => {
+  assert.ok(compareVersions('0.1.17', '0.1.18-beta.1') < 0)
+  assert.ok(compareVersions('0.1.18', '0.1.18-beta.1') > 0)
+})
 const names = [
   'Resona-0.1.12-mac-arm64.dmg',
   'Resona-Setup-0.1.12-win-x64.exe',
@@ -20,6 +25,22 @@ const assets = names.map((name, i) => ({
   digest: 'sha256:' + createHash('sha256').update(bytes).digest('hex'),
 }))
 const release = { tag_name: 'v0.1.12', draft: false, prerelease: true, assets }
+
+test('Release notes follow the interface language even when the first translation is long', () => {
+  const english = ('- ' + 'English change. '.repeat(400)).trim()
+  const russian = '- Изменения на русском.'
+  const body =
+    '# Resona 0.1.12\r\n\r\n## English\r\n\r\n' + english + '\r\n\r\n## Русский\r\n\r\n' + russian
+  const found = latestRelease([{ ...release, body }], 'dmg')
+  assert.equal(releaseNotes(found.notes, 'en'), english)
+  assert.equal(releaseNotes(found.notes, 'ru'), russian)
+  assert.equal(releaseNotes('## English\nOnly English', 'ru'), '')
+  assert.equal(releaseNotes('# Resona 0.1.1\n\nLegacy notes', 'en'), 'Legacy notes')
+  assert.equal(
+    releaseNotes('## English\nText\n```md\n## Русский\n```\n## Русский\nПеревод', 'ru'),
+    'Перевод',
+  )
+})
 
 test('Public releases select the highest published numeric version and the exact platform package', () => {
   const feed = [
@@ -71,6 +92,27 @@ test('Update stream drops damaged files and rechecks the verified bytes before h
     file = p
   })
   assert.equal(file, join(folder, (await readdir(folder))[0], names[0]))
+  await assert.rejects(
+    service.open(async () => {
+      throw Error('installer unavailable')
+    }),
+    /installer unavailable/,
+  )
+  assert.equal(service.state.phase, 'ready', 'a failed handoff keeps the checked package available')
+  let releaseHandoff!: () => void
+  const handoff = service.open(
+    () =>
+      new Promise<void>((resolve) => {
+        releaseHandoff = resolve
+      }),
+  )
+  await service.open(async () => {
+    assert.fail('a second click must not launch another installer')
+  })
+  // Verification is asynchronous; wait only for the mocked handoff, never launch an app.
+  while (!releaseHandoff) await new Promise((resolve) => setImmediate(resolve))
+  releaseHandoff()
+  await handoff
   await writeFile(file, 'tampered')
   await service.open(async () => {
     assert.fail('damaged package must not open')

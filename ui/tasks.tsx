@@ -1,16 +1,10 @@
 import { useMemo, useState, type DragEvent } from 'react'
-import { ArrowUp, ArrowDown, CalendarDays, ListTodo, Plus, Trash2, X } from 'lucide-react'
+import { CalendarDays, ListTodo, Plus, Trash2, X } from 'lucide-react'
 import type { Snapshot, Topic } from '../desktop/domain'
-import {
-  defaultTaskMinutes,
-  normalizeTopicText,
-  objectIndex,
-  topicKey,
-  type TopicOccurrence,
-} from '../desktop/objects'
+import { defaultTaskMinutes, objectIndex, topicKey, type TopicOccurrence } from '../desktop/objects'
 import { locale, t } from '../desktop/i18n'
-import { taskStatus, taskStatuses, statusPatch, type CustomTaskStatus } from '../desktop/task-status'
-import { IconButton, Modal, call, busy, date, stamp } from './common'
+import { taskStatus, taskStatuses, statusPatch } from '../desktop/task-status'
+import { IconButton, busy, date, stamp } from './common'
 import { Segments, Select } from './controls'
 import { TopicEditor } from './detail'
 import { saveTopic } from './topic-actions'
@@ -110,8 +104,6 @@ export function TasksView({ s }: { s: Snapshot }) {
   const [view, setView] = useState<'list' | 'board'>(() =>
     localStorage.getItem('tasksView') === 'board' ? 'board' : 'list',
   )
-  const [settings, configure] = useState(false)
-  const [draft, setDraft] = useState<CustomTaskStatus[]>([])
   const [project, setProject] = useState('')
   const [statusFilter, filterStatus] = useState('')
   const [tagFilter, filterTag] = useState('')
@@ -169,22 +161,6 @@ export function TasksView({ s }: { s: Snapshot }) {
         </IconButton>
       </div>
     )
-  }
-  async function saveStatuses() {
-    const removed = new Set(
-      s.prefs.taskStatuses
-        .filter(({ id }) => !draft.some((item) => item.id === id))
-        .map(({ id }) => id),
-    )
-    if (
-      await call({
-        op: 'settings',
-        prefs: { taskStatuses: draft.map((item) => ({ ...item, name: item.name.trim() })) },
-      })
-    ) {
-      if (removed.has(statusFilter)) filterStatus('')
-      configure(false)
-    }
   }
   return (
     <section className="tasks-page">
@@ -245,15 +221,10 @@ export function TasksView({ s }: { s: Snapshot }) {
           </Select>
         )}
         <button
-          className="secondary"
-          onClick={() => {
-            setDraft(s.prefs.taskStatuses.map((item) => ({ ...item })))
-            configure(true)
-          }}
+          className="primary"
+          onClick={() => model.edit()}
+          aria-label={t('Добавить задачу', 'Add task')}
         >
-          {t('Статусы', 'Statuses')}
-        </button>
-        <button className="primary" onClick={() => model.edit()}>
           <Plus size={15} />
           {t('Добавить', 'Add')}
         </button>
@@ -268,6 +239,7 @@ export function TasksView({ s }: { s: Snapshot }) {
             <section
               className="task-group"
               key={status.id}
+              data-status={status.id}
               data-target={target === status.id || undefined}
               onDragOver={(event) => {
                 if (!event.dataTransfer.types.includes(taskDragType)) return
@@ -307,99 +279,14 @@ export function TasksView({ s }: { s: Snapshot }) {
         <div className="empty task-empty">
           <ListTodo size={30} />
           <h2>{t('Задач пока нет', 'No tasks yet')}</h2>
-          <button className="primary" onClick={() => model.edit()}>
+          <button
+            className="primary"
+            onClick={() => model.edit()}
+            aria-label={t('Добавить задачу', 'Add task')}
+          >
             {t('Добавить задачу', 'Add task')}
           </button>
         </div>
-      )}
-      {settings && (
-        <Modal title={t('Статусы задач', 'Task statuses')} close={() => configure(false)}>
-          <div className="task-status-settings">
-            <p>
-              {t(
-                'К выполнению → В работе → ваши статусы → Готово',
-                'To do → In progress → your statuses → Done',
-              )}
-            </p>
-            {draft.map((item, index) => (
-              <div className="task-status-setting" key={item.id}>
-                <input
-                  aria-label={t('Название статуса', 'Status name')}
-                  value={item.name}
-                  maxLength={128}
-                  onChange={(event) =>
-                    setDraft(
-                      draft.map((row) =>
-                        row.id === item.id ? { ...row, name: event.target.value } : row,
-                      ),
-                    )
-                  }
-                />
-                <button
-                  type="button"
-                  className="secondary"
-                  disabled={!index}
-                  aria-label={t('Выше', 'Move up')}
-                  onClick={() => {
-                    const next = [...draft]
-                    ;[next[index - 1], next[index]] = [next[index], next[index - 1]]
-                    setDraft(next)
-                  }}
-                >
-                  <ArrowUp size={14} />
-                </button>
-                <button
-                  type="button"
-                  className="secondary"
-                  disabled={index === draft.length - 1}
-                  aria-label={t('Ниже', 'Move down')}
-                  onClick={() => {
-                    const next = [...draft]
-                    ;[next[index], next[index + 1]] = [next[index + 1], next[index]]
-                    setDraft(next)
-                  }}
-                >
-                  <ArrowDown size={14} />
-                </button>
-                <IconButton
-                  label={t('Удалить статус', 'Delete status')}
-                  onClick={() => setDraft(draft.filter((row) => row.id !== item.id))}
-                >
-                  <Trash2 size={14} />
-                </IconButton>
-              </div>
-            ))}
-            <button
-              className="secondary"
-              disabled={draft.length >= 32}
-              onClick={() => setDraft([...draft, { id: crypto.randomUUID(), name: '' }])}
-            >
-              <Plus size={14} />
-              {t('Добавить статус', 'Add status')}
-            </button>
-            <small>
-              {t(
-                'При удалении статуса задачи сохраняются и переходят в «В работе».',
-                'Deleting a status keeps its tasks and moves them to In progress.',
-              )}
-            </small>
-            <div className="actions">
-              <button className="secondary" onClick={() => configure(false)}>
-                {t('Отмена', 'Cancel')}
-              </button>
-              <button
-                className="primary"
-                disabled={
-                  draft.some((item) => !item.name.trim()) ||
-                  new Set(draft.map((item) => normalizeTopicText(item.name))).size !== draft.length
-                }
-                onClick={() => void saveStatuses()}
-              >
-                {t('Сохранить', 'Save')}
-              </button>
-            </div>
-          </div>
-        </Modal>
       )}
       {model.modal}
     </section>

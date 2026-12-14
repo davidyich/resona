@@ -148,7 +148,10 @@ function VocabularyForm({
   const sampleUnavailable = !model
     ? t('Скачайте локальную модель во вкладке «Голос».', 'Download a local model under Voice.')
     : s.mac && s.permissions.mic !== 'granted' && !s.verified.mic
-      ? t('Разрешите микрофон во вкладке «Доступ».', 'Allow microphone access under Access.')
+      ? t(
+          'Разрешите микрофон во вкладке «Клавиши и доступ».',
+          'Allow microphone access under Shortcuts & access.',
+        )
       : s.active || s.queue.length
         ? t('Дождитесь окончания записи и обработки.', 'Wait for recording and processing to finish.')
         : ''

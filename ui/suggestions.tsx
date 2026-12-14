@@ -186,6 +186,11 @@ export function Suggestions({
               </strong>
               {topic.description && <span>{topic.description}</span>}
               {topic.evidence?.[0] && <q>{topic.evidence[0].quote}</q>}
+              {topic.noteQuote && (
+                <span>
+                  {t('Из заметок', 'From notes')} · <q>{topic.noteQuote}</q>
+                </span>
+              )}
             </span>
           </button>
         ))}

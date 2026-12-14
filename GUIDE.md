@@ -1,4 +1,4 @@
-# Using Resona 0.1.17
+# Using Resona 0.1.18
 
 [Русский](GUIDE.ru.md) · [Installation](INSTALL.md) · [Установка](INSTALL.ru.md)
 
@@ -6,29 +6,41 @@
 
 Resona starts in Russian on a Russian-language system and in English elsewhere. By default, the theme follows the system, the accent is blue and transparency is off. Change the theme, accent, transparency or language under **Settings → Appearance**. Speech language is a separate setting.
 
-First-run setup covers access, separate hold and hands-free dictation shortcuts, and speech models. Configure both shortcuts before finishing setup or later in **Settings → Shortcuts & access**. Sync is optional and is configured later in **Settings → Sync → GitHub**.
+First-run setup covers access, separate hold and hands-free dictation shortcuts, and speech models. Configure both shortcuts before finishing setup or later in **Settings → Shortcuts & access**. Sync is optional and is configured later in **Settings → Data → GitHub**.
 
 In Windows setup, keep **System default** or choose a specific microphone before testing audio. Updates and installing over the app preserve setup. The Windows uninstaller and **Remove Resona and models** on Mac reset setup for the next install. Moving just the app to the Trash can leave setup data in place.
 
 On Windows, **Settings → Shortcuts & access → Check audio** checks the microphone and system audio without saving a recording. If both work, leave Windows settings as they are. If the microphone is unavailable, enable microphone access for desktop apps through the offered system-settings link. This is a shared Windows setting; Resona may not have a separate entry. System audio uses WASAPI and needs no screen-recording permission. If it is silent, play music; if the source cannot open, check the Windows output device in Sound settings. Windows may prevent dictation from inserting text into an app running with higher privileges.
 
-On a Mac, allow the microphone, Accessibility for dictation insertion, and Screen & System Audio Recording for meeting audio. Resona saves audio, not screen images. **Settings → Shortcuts & access** opens the relevant system settings and provides checks. After changing access, restart Resona if macOS asks you to. If you use Fn for dictation, set the Fn or Globe key action to **Do Nothing** in macOS Keyboard settings.
+On a Mac, allow the microphone, device control for dictation insertion, and Screen & System Audio Recording for meeting audio. Resona saves audio, not screen images. **Settings → Shortcuts & access** opens the relevant system settings and provides checks. After changing access, restart Resona if macOS asks you to. If you use Fn for dictation, set the Fn or Globe key action to **Do Nothing** in macOS Keyboard settings. Switch off **Dictation in any app** to hide both dictation shortcuts.
+
+In macOS 27.0–27.2, the dictation permission is called **Device Control and Data Access**. Earlier versions call it **Accessibility**. In **Settings → Shortcuts & access**, the **Dictation in any app** switch takes effect immediately. **Working** means the shortcut listener is active.
+
+Use the copy in **Applications** and eject the installer disk. Using the same signing identity across updates helps macOS recognize the app and retain its permissions. When you switch from an ad hoc build or another signature, macOS may keep the switch on for the older app signature. If the switch is on but Resona still lacks access, click **Already enabled in macOS?** beside the affected permission, then **Reset and request**. Resona checks again and resets only its own permission for that section if access is still denied. Allow the copy in Applications, then return to Resona for an automatic check. Restart if macOS asks.
 
 Choose speech models and confirm the download size with **Download**. You can skip model setup, cancel a download, or return to **Settings → Voice**. Local models need no API key. Model downloads show progress and speed, and Resona checks their size and SHA-256. The **Check** button beside a model tests a built-in synthetic phrase. Checking OpenAI API sends that test phrase to OpenAI.
 
 ## Record a meeting or note
 
-Choose **Meeting** or **Note** at the bottom of the sidebar and press **Record**. For a meeting, open the audio-source control to choose **Entire computer** or specific apps. Select **System default**, choose a specific microphone, or select **Do not use microphone** for meetings. App audio is mixed into one track, with your microphone on a separate track. For a voice note, use the microphone control to choose your input. The microphone choice is shared by recording and dictation.
+Choose **Meeting** or **Note** at the bottom of the sidebar and press **Record**. For a meeting, open the audio-source control to choose **Entire computer** or specific apps. Select **System default**, choose a specific microphone, or select **Do not use microphone** for meetings. App audio is mixed into one track, with your microphone on a separate track. For a voice note, use the microphone control to choose your input. The microphone choice is shared by recording and dictation. In **Settings → Voice → Voice notes**, turn off the switch to record meetings only. Existing notes are kept.
 
-While a meeting is recording, type its name in the recording panel. Changes are saved as you type or leave the field. Click a recording title to rename it in place. Press Enter to save or Escape to cancel. Transcribe, AI analysis and Delete are next to the date. If a recording still has its default name, AI analysis can replace it with a short title based on the transcript. A title you entered yourself is kept.
+When you start recording, the sidebar panel or compact window expands and the app icon changes. Type a title and press Enter to move to the notes field. You can switch between windows. Resona saves the title and notes as you type. Notes can contain up to 12,000 characters.
 
-**Pause** stops both tracks until **Resume**. **Stop** saves the recording and starts transcription if automatic transcription is enabled. Hover over the recording controls to see their keyboard shortcuts. Assign meeting start, pause and stop shortcuts in **Settings → Shortcuts & access**.
+Drag a file onto the panel, paste a file or screenshot, or click **Attach** at the bottom right. Click **+N** to see all attachments. Press Esc or click the × at the top right to return to your notes. Each recording can hold up to 20 files of 32 MB each. Hover over a thumbnail and click its × to remove that attachment. Once you stop, open **Objects** in the recording. Your files and the HTTP and HTTPS links in your notes appear there automatically, even with object extraction disabled. Images appear as thumbnails. Open a file card to save a copy.
 
-Use the arrows at the top right to switch to the compact panel. Drag it by its grip, use the pin to keep it on top, and use the arrows to return to the library. Recording continues while the library is hidden. Clicking the menu-bar or tray icon hides or restores the current window. Its context menu provides recording controls and **Quit**.
+The **Note** tab shows your notes separately from the summary. When analyzing the transcript, AI gives priority to your title, notes and links. Resona excludes file contents and linked page contents from the request. Long recordings may require an extra request to combine partial summaries.
+
+Click a saved recording title to rename it. Press Enter to save or Escape to cancel. Transcribe, AI analysis and Delete are next to the date. AI can replace the default title and keeps any title you entered yourself.
+
+**Pause** stops both tracks until **Resume**. **Stop and save** saves the recording and starts transcription if automatic transcription is enabled. Hover over the recording controls to see their keyboard shortcuts. Assign meeting start, pause and stop shortcuts in **Settings → Shortcuts & access**.
+
+To cancel a recording, click the × at the top and confirm with **Discard**. Resona removes the audio, notes and attached copies without transcription or analysis. Your original files stay in place. **Keep** returns to the recording. Stopping or discarding restores the panel to its previous size.
+
+Use the arrows at the top right to switch to the compact panel. Drag the panel by its grip, or by the top row while recording. Use the pin to keep it on top and the arrows to return to the library. Recording continues while the library is hidden. Clicking the menu-bar or tray icon hides or restores the current window. Its context menu provides recording controls and **Quit Resona**, which exits the app. On a Mac, ⌘Q hides Resona in the menu bar and removes it from the Dock by default. Change this in **Settings → Shortcuts & access → When I press ⌘Q**.
 
 ## Import and transcribe
 
-Drop files into the window or press **Import** in **All recordings**. Files imported while the **Notes** filter is selected become voice notes. Otherwise they become meetings. Supported files include WAV, MP3, WebM, M4A, AAC, FLAC, AIFF, Telegram OGG or Opus voice messages, and videos with audio. Resona extracts the first audio track from a video.
+Drop files into the window or press **Import** in **All recordings**. Files imported while the **Notes** filter is selected become voice notes. Otherwise they become meetings. Recording filters appear according to the types present; **All** appears when there is more than one type. Search appears after the first recording. Supported files include WAV, MP3, WebM, M4A, AAC, FLAC, AIFF, Telegram OGG or Opus voice messages, and videos with audio. Resona extracts the first audio track from a video.
 
 Select several files at once or add more during an import. Resona processes them in order. The queue shows the current file, its position and transcription progress. If automatic transcription is off, press **Transcribe** in the queue after import.
 
@@ -42,7 +54,7 @@ On Windows, put the cursor in a text field, hold **Ctrl+Win**, speak and release
 
 On a Mac, hold **Fn**, speak, then release it to finish. For hands-free dictation, press **Fn+Space** and release both keys. Press **Fn** or **Fn+Space** again to stop. Configure hold and hands-free separately in **Settings → Shortcuts & access**. The same shortcut cannot be assigned to both modes or to a meeting action.
 
-The panel at the bottom of the screen shows microphone activity and recognition progress. After stopping, Resona inserts the result into the focused text field when possible. If focus changed or insertion failed, the text is kept in **Dictations**. Click the text to copy a paragraph, or use **View** to open its player and editor. **Dictate here** lets you check the microphone and model without a global shortcut. If the model detects no speech, the panel shows **No speech detected**.
+The panel at the bottom of the screen shows microphone activity and recognition progress. After stopping, Resona inserts the result into the focused text field when possible. If focus changed or insertion failed, the text is kept in **Dictations**. Click the text to copy it, or use the playback control to listen when audio is available. **Dictate here** lets you check the microphone and model without a global shortcut. If the model detects no speech, the panel shows **No speech detected**.
 
 In **Settings → AI → Dictation cleanup**, enable **Polish dictation with AI** to correct punctuation and small recognition errors. Cleanup is off by default. Choose a provider and a fast model, enter your API key and click **Test** to measure response time on a sample phrase. Save the settings to use it for dictation.
 
@@ -78,17 +90,17 @@ Each schedule is off by default and applies to this device. Enable it on one com
 
 ## Work with tasks and objects
 
-In **Tasks**, click **Add** or open a card to edit its title and status. Click the checkbox to move from **To do** to **In progress**, then **Done**. Click again to reopen. In **Board**, drag cards between columns. Use **Statuses** to add and reorder intermediate steps such as Review. Removing a step moves its tasks to **In progress**. Custom columns are configured on each device.
+In **Tasks**, click **Add** or open a card to edit it. If you enter only a description or tag, the task is saved as **New task**. Click the checkbox to move from **To do** to **In progress**, then **Done**. Click again to reopen. In **Board**, drag cards between columns. Existing custom stages remain available.
 
-Set a description, date, duration, priority, assignee and tags. Separate tags with commas or Enter. Filter by status, tag or project. In Calendar, open **Unscheduled** and drag a task to a time slot.
+Set a description, date, duration, priority, assignee and tags. Separate tags with commas or Enter. Filter by status, tag or project. Tasks are available in their own section.
 
 Enable **Objects** in **Settings → Sections**. The available types include people, projects and terms. You can also create your own type. Type names are matched without regard to case or extra spaces. A custom type remains available while at least one object uses it. Existing facts remain accessible.
 
 Add alternate names or abbreviations in **Aliases**, separated by commas. In **Projects and relations**, find an existing object or type a new name and choose its type in the results. New relations stay in the draft until you save. Expand **Source** to see where an object came from.
 
-In **Objects**, filter by type. **Timeline** lists individual occurrences. **Graph** shows matching objects and their links. Use the search bar at the bottom to search across sections.
+In **Objects**, filter by type. **Timeline** lists individual occurrences. **Graph** shows matching objects and their links. Use the search bar at the bottom to search across sections. Drag empty space to pan. Use the hand tool to drag from a node. Ctrl or ⌘ plus the wheel zooms around the pointer. The floating controls fit the whole graph or restore 100%.
 
-Click a row, name or graph node to view and edit the object. Follow a link to another object or click a source or quotation to open the recording. Save changes before navigating. Use **Back** and **Forward**, the mouse's extra navigation buttons, **⌘[ / ⌘]** on a Mac, or **Alt+Left / Alt+Right** on Windows to move through object history.
+Click a row, name or graph node to view and edit the object. Follow a link to another object or click a source or quotation to open the recording. Save changes before navigating. Use **Back** and **Forward**, the mouse's extra navigation buttons, **⌘[ / ⌘]** on a Mac, or **Alt+Left / Alt+Right** on Windows to move through object history. After following a timestamp into a transcript, use Back to return to the object or the recording’s Objects tab.
 
 To delete an object or task, click its trash icon. Check the title and source in the bar that replaces search or chat, then choose **Delete**. Choose **Cancel** or press **Esc** to keep it. Deleting one occurrence leaves the recording and other occurrences intact.
 
@@ -96,11 +108,11 @@ To delete an object or task, click its trash icon. Check the title and source in
 
 In **Settings → AI → Tasks and objects**, choose **Do not extract**, **Review first**, or **Automatic**. Review is the default. Start **AI analysis** from a recording, or enable automatic analysis after transcription. Automatic analysis is initially off and does not process dictations.
 
-In review mode, open **Objects** in the meeting or **Tasks** if only tasks are enabled. The count shows how many suggestions await review. Filter by type, click rows, drag across them, Shift-click a range, or select all visible rows. **Add** creates only the selected items. **Reject** asks for confirmation and removes only those selected. Leave any others for later. The **Suggestions** button in the recording list opens this tab directly.
+In review mode, open **Objects** in the meeting or **Tasks** if only tasks are enabled. The count shows how many suggestions await review. Filter by type, click rows, drag across them, Shift-click a range, or select all visible rows. **Add** creates only the selected items. **Reject** asks for confirmation and removes only those selected. Leave any others for later. The **Suggestions** button in the recording list opens this tab directly. Saved items appear above the remaining suggestions.
 
 Analysis produces a summary and extracts explicit assignments, people, projects and specialist terms from enabled sections. It does not turn every idea into a task. A quoted urgent instruction or near deadline can give a task **Elevated** priority; you can change the priority yourself. If both Tasks and Objects are hidden, analysis produces only the summary. Hiding a section does not delete its data.
 
-Each extracted object must point to an utterance and a matching quotation. Resona rejects evidence that does not match the transcript. Type and title matching across the current library reduces repeated objects, but paraphrases can still produce duplicates. Add a surname or other detail to distinguish people with the same name. Reanalysis preserves existing identifiers, links and manual edits to the summary.
+Each extracted object needs an exact quotation from an utterance or your recording notes. Quotations from notes have no timestamp or speaker. Type and title matching across the current library reduces repeated objects, but paraphrases can still produce duplicates. Add a surname or other detail to distinguish people with the same name. Reanalysis preserves existing identifiers, links and manual edits to the summary.
 
 Long transcripts are sent in chunks of roughly 24,000 characters. When objects are enabled, analysis also receives up to 100 custom type names, up to 60 relevant object titles from visible sections, and the recording date. You can edit the summary prompt in AI settings; extraction instructions are applied separately. **Check** sends a short provider test without your recordings. Available providers include OpenAI, OpenRouter, DeepSeek and Polza AI.
 
@@ -122,27 +134,29 @@ The Windows EXE uninstaller removes the current user's models while retaining th
 
 ## Keep data local or connect GitHub
 
-A clean installation on Mac or Windows starts with an unencrypted local library. Resona uses ordinary JSON and FLAC files, without `master.key` or a request to the system keychain. Anyone who can read the library folder can read recordings, settings, saved API keys, GitHub token and archive passphrase, sync state and audio.
+A clean installation on Mac or Windows starts with an unencrypted local library. Resona uses ordinary JSON and FLAC files, without `master.key` or a request to the system keychain. Anyone who can read the library folder can read recordings, settings, saved API keys, GitHub token and archive password, sync state and audio.
 
-To protect the library, open **Settings → Data → Encrypt**. Resona generates a random encryption password and encrypts existing and new data, including recordings, settings and entered API keys, GitHub token and archive passphrase, sync state and audio. It protects the password with Mac Keychain or Windows DPAPI. If needed, macOS asks for your account password. Resona never sees it. Your library normally opens automatically. Allow enough free disk space for another copy of the library during the change. Turn off **Markdown copies** before enabling encryption.
+Attached copies and thumbnails stay on the device where you added them. Library encryption covers them. GitHub sync includes the notes, links and file details, including filenames. File contents stay local even when audio sync is on.
+
+To protect the library, open **Settings → Data → Encrypt**. Resona generates a random encryption password and encrypts existing and new data, including recordings, settings and entered API keys, GitHub token and archive password, sync state and audio. It protects the password with Mac Keychain or Windows DPAPI. If needed, macOS asks for your account password. Resona never sees it. Your library normally opens automatically. Allow enough free disk space for another copy of the library during the change. Resona protects its generated Markdown files automatically. Files you added yourself remain unchanged.
 
 After encryption is enabled, use **Copy password** in **Settings → Data** and save it in a password manager. The button remains available in settings. The clipboard copy is cleared after one minute if it has not changed. If system protection is unavailable, for example on a new device, choose **Use saved password** on the lock screen and paste the saved password. Then open **Settings → Data → Save on device**. If you lose both the saved password and access to system protection, Resona cannot recover your data.
 
-Disabling protection after confirmation decrypts the data and removes the key. A library protected by the operating system in 0.1.16 keeps its existing protection, and its password can also be copied. GitHub archive encryption is configured independently of local protection. Resona 0.1.16 cannot read an unencrypted 0.1.17 library.
+Turning off local encryption decrypts the library and removes its local key. If an encrypted GitHub archive is connected, its password remains available on this device. A new encrypted archive and a protected library use the same generated password. Each protection can be enabled separately. Keep the original password of an older archive. Protected libraries from 0.1.16 stay protected. Resona 0.1.16 cannot read an unencrypted 0.1.17 library.
 
-Enable **Settings → Data → Markdown copies** to create unencrypted Markdown files under **Objects**, grouped by type. Use **Open folder** to find them. Each file has YAML fields for type, aliases and links, followed by its title and description. Only saved items are exported. Edit them in Resona. The app replaces external changes and removes its generated copies when you switch the setting off.
+New unencrypted libraries keep saved objects and tasks in Markdown under **Objects**, grouped by type. The files include aliases, links and descriptions. Edit items in Resona. The app regenerates its files and preserves the previous choice for existing libraries. Encrypting the library protects the generated files and their names. Other files you put in those folders remain untouched.
 
-Sync is not part of first-run setup. To connect it later, open **Settings → Sync → GitHub**. Use one separate private repository for your recording archive. This archive is separate from the public Resona download channel.
+Sync is not part of first-run setup. To connect it later, open **Settings → Data → GitHub**. Use one separate private repository for your recording archive. This archive is separate from the public Resona download channel.
 
 1. Create an empty private repository on GitHub.
 2. Create a fine-grained personal access token. Under **Repository access**, choose **Only select repositories** and select only your private archive. Give **Contents → Read and write** permission. **Metadata** is added automatically; other permissions are not needed.
-3. In Resona, select **New archive**, paste the repository URL or `owner/repo`, and enter the token. Archive encryption is on by default and a key is generated for you. Use **Copy key** and save it in a password manager. The copy is available on the clipboard for one minute.
-4. Choose whether to enable **Auto-sync every 2 minutes** and **Include audio**. **Test connection** checks access without uploading recordings. Press **Connect and sync** to save the connection and start exchanging data.
-5. On another computer, select **Existing archive** and enter the same repository, a token with access to it, and the archive encryption key. Match the audio setting if you want to restore sound as well as text. The local library can already contain recordings: the first sync combines both libraries and keeps divergent versions separately. An empty local library receives the archive; an initialized empty archive receives local recordings. Models and provider keys are configured separately on each computer.
+3. Choose **New archive** for an empty repository. Enter its URL or `owner/repo` and paste the token. Archive encryption is on by default. Choose **Use library password** or **Create password**, then **Copy password**. Save it in your password manager. Resona clears an unchanged clipboard after one minute.
+4. **Auto-sync** defaults to every two minutes for a new connection. Select 5 or 10 minutes, daily or off if you prefer. Choose **Include audio** separately. **Test connection** checks access without uploading recordings. Select **Connect and sync** to save the connection and transfer the archive.
+5. On another computer, select **Existing archive** and enter the same repository, a token with access to it, and the archive password. Match the audio setting if you want to restore sound as well as text. The local library can already contain recordings: the first sync combines both libraries and keeps divergent versions separately. An empty local library receives the archive; an initialized empty archive receives local recordings. Models and provider keys are configured separately on each computer.
 
-The question-mark controls beside Repository and Token open the relevant GitHub pages and explain the required settings. Once connected, use **Sync** or **Save and sync** in this panel, or the sync button next to the status in the bottom right. Hover over the status for details. The status shows the transfer stage, last sync time, received records and sent records. When enabled, automatic sync checks at startup and every two minutes, skipping checks during recording or processing.
+The question marks inside Repository and Token open the corresponding GitHub pages. Use **Connect another device or agent** for instructions. The sync status in the bottom right shows the last exchange and record counts. Automatic sync checks at launch and at the selected interval, waiting for recording and processing to finish.
 
-Encryption is chosen before connecting and cannot be changed while connected. Turning it off makes archive contents readable to anyone with repository access. **Disconnect** asks for confirmation, removes the local token and archive key, and leaves recordings on the computer and GitHub. Simultaneous edits can produce two versions of a recording; previous remote versions remain in Git history. See the [archive format and sync details](sync/README.md).
+Encryption is chosen before connecting and cannot be changed while connected. Turning it off makes archive contents readable to anyone with repository access. **Disconnect** asks for confirmation, removes the local token and archive password, and leaves recordings on the computer and GitHub. Simultaneous edits can produce two versions of a recording; previous remote versions remain in Git history. See the [archive format and sync details](sync/README.md).
 
 Removed objects and tasks are archived during sync. Removing an object from a recording keeps that recording and its audio; removing a standalone card keeps its deletion marker. Old versions from another device cannot return the removed occurrence to the active list, and concurrent object edits remain in the archive. Other occurrences with their own source recording or object ID stay active. All devices need a current version of Resona for this behavior. The archive uses the same encryption key; a local agent can read deleted snapshots with `node sync/read.mjs --repo ./library-clone --archived-objects`. There is no restore or purge control in the app.
 
@@ -152,6 +166,8 @@ Local speech models process audio on the device. OpenAI transcription sends audi
 
 Click **?** in the bottom right and select **Check for updates**. You can also use the menu bar or tray icon. Releases are published at [Resona releases](https://github.com/davidyich/resona/releases). Downloads and update checks do not require a GitHub token or GitHub CLI.
 
-The update window shows changes and package size. Press **Download**. Resona checks the size and SHA-256 and verifies the package again before opening it. Stop recording and wait for processing to finish first. Opening the package closes Resona.
+The update window shows changes in the interface language. Select **Download**. Resona verifies the size and SHA-256 twice, on download and before opening. Save your changes and wait for recording, processing and sync to finish.
 
-On a Mac, choose **Open disk image**, move Resona to Applications and confirm replacement. On Windows, choose **Run installer** and follow its steps. For a portable copy, choose **Open archive**, extract the complete folder into a new location and start Resona from there. Recordings and models are stored separately from the app. You can also download the appropriate package directly from the release page and follow [Installation](INSTALL.md).
+On a Mac, **Update and restart** requires two notarized versions from the same Developer ID publisher and write access to the app and its folder. Resona verifies the new signature and version before handing off to the native updater. For builds without a notarized Developer ID signature, including ad hoc and self-signed builds, select **Open disk image**, drag Resona to Applications, confirm replacement, eject the image and reopen Resona from Applications.
+
+On Windows, choose **Run installer** and follow its steps. For a portable copy, choose **Open archive**, extract the complete folder into a new location and start Resona from there. Recordings and models are stored separately from the app. You can also download the appropriate package directly from the release page and follow [Installation](INSTALL.md).

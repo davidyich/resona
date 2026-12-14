@@ -1,7 +1,7 @@
 import mark from '../assets/mark.json'
 import { t, locale, translateMessage } from '../desktop/i18n'
 import { useEffect, useLayoutEffect, useRef, type ReactNode, type ButtonHTMLAttributes } from 'react'
-import { AudioLines, Video, Mic, Check, X, Copy } from 'lucide-react'
+import { AudioLines, Video, Mic, Check, X, Copy, Play, Pause } from 'lucide-react'
 import type { Bridge, Command, Kind, Entry, TopicType } from '../desktop/domain'
 declare global {
   interface Window {
@@ -134,6 +134,26 @@ export function IconButton({
       {...rest}
       className={'icon ' + (rest.className ?? '')}
     >
+      {children}
+    </button>
+  )
+}
+export function PlaybackButton({
+  playing,
+  label,
+  children,
+  ...rest
+}: ButtonHTMLAttributes<HTMLButtonElement> & { playing: boolean; label: string }) {
+  return (
+    <button
+      type="button"
+      {...rest}
+      className={'play ' + (rest.className ?? '')}
+      aria-label={label}
+      data-hint={label}
+      aria-pressed={playing}
+    >
+      {playing ? <Pause size={13} fill="currentColor" /> : <Play size={13} fill="currentColor" />}
       {children}
     </button>
   )

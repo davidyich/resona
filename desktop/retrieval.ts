@@ -13,6 +13,7 @@ type Chunk = { hit: SearchHit; terms: Set<string>; objectType?: string }
 type Cached = {
   updatedAt: number
   notes: string
+  recordingNotes?: string
   title: string
   segments: Entry['segments']
   objects: Entry['objects']
@@ -88,6 +89,7 @@ export class LibraryIndex {
         old?.updatedAt === entry.updatedAt &&
         old.title === entry.title &&
         old.notes === entry.notes &&
+        old.recordingNotes === entry.recordingNotes &&
         old.segments === entry.segments &&
         old.objects === entry.objects
       )
@@ -110,6 +112,7 @@ export class LibraryIndex {
       // Standalone object title/notes must not bypass object visibility.
       if (!entry.objectRecord) {
         append(entry.notes)
+        append(entry.recordingNotes ?? '')
         // Keep adjacent utterances together for context, including replies without the keyword.
         let passage = '',
           start = 0
@@ -128,6 +131,7 @@ export class LibraryIndex {
         append(
           [
             object.title,
+            object.url,
             ...(object.aliases ?? []),
             object.description,
             object.assignee,
@@ -135,7 +139,7 @@ export class LibraryIndex {
           ]
             .filter(Boolean)
             .join(' '),
-          object.at,
+          object.noteQuote || object.file || object.url ? undefined : object.at,
           object.id,
           object.type,
         )
@@ -143,6 +147,7 @@ export class LibraryIndex {
         updatedAt: entry.updatedAt,
         title: entry.title,
         notes: entry.notes,
+        recordingNotes: entry.recordingNotes,
         segments: entry.segments,
         objects: entry.objects,
         chunks: built,

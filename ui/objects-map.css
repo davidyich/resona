@@ -1,33 +1,89 @@
-.object-graph {
+/* The page owns no scroll: all movement belongs to the canvas camera. */
+.scroll:has(.object-graph) {
   display: flex;
   flex-direction: column;
+  overflow: hidden;
+}
+.content:has(.object-graph) {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  padding-bottom: 88px;
+}
+.rd-objects-page:has(.object-graph) {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.object-graph {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
   min-width: 0;
+  min-height: 0;
   max-width: 100%;
-  height: clamp(240px, calc(100dvh - var(--title-height, 54px) - 164px), 100dvh);
+  overflow: clip;
+  border-radius: 12px;
 }
 .object-graph-tools {
   font: var(--text-caption);
   letter-spacing: var(--text-tracking);
+  position: absolute;
+  z-index: 2;
+  bottom: 12px;
+  inset-inline: 0;
+  margin-inline: auto;
+  width: max-content;
   display: flex;
-  justify-content: flex-end;
+  align-items: center;
+  padding: 4px;
   gap: 2px;
+  border-radius: 12px;
+  background: var(--floating-fill, var(--panel));
+  backdrop-filter: var(--floating-filter, none);
+  box-shadow: var(--floating-edge, 0 2px 12px light-dark(#191d291a, #00000050));
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
+.object-graph-tools > button {
+  height: 30px;
+  min-height: 30px;
+  border-radius: 8px;
+}
+.object-graph-tools > button[aria-pressed='true'] {
+  background: var(--active);
+  color: var(--ink);
+}
 .object-graph-viewport {
+  position: relative;
   flex: 1;
   min-height: 0;
-  overflow: auto;
-  display: flex;
-  overscroll-behavior: contain;
-}
-.object-graph-bounds {
-  flex: none;
-  margin: auto;
   overflow: clip;
+  overscroll-behavior: contain;
+  touch-action: none;
+  cursor: grab;
+  background-image: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--muted) 24%, transparent) 0.7px,
+    transparent 0.8px
+  );
+  background-size: 20px 20px;
+}
+.object-graph-viewport[data-dragging] {
+  cursor: grabbing;
+  user-select: none;
+}
+.object-graph-viewport[data-hand] .object-graph-node {
+  cursor: grab;
+}
+.object-graph-viewport[data-dragging] .object-graph-node {
+  cursor: grabbing;
 }
 .object-graph-world {
-  position: relative;
+  position: absolute;
   transform-origin: top left;
 }
 .object-graph-world line {

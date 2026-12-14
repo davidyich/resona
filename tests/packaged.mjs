@@ -20,7 +20,9 @@ const windows = process.platform === 'win32'
 const hosted =
   process.env.GITHUB_ACTIONS === 'true' && process.env.RUNNER_ENVIRONMENT === 'github-hosted'
 const executablePath = resolve(
-  windows ? 'release/win-unpacked/Resona.exe' : 'release/mac-arm64/Resona.app/Contents/MacOS/Resona',
+  windows
+    ? 'release/win-unpacked/Resona.exe'
+    : 'release/mac.noindex/mac-arm64/Resona.app/Contents/MacOS/Resona',
 )
 const profile = mkdtempSync(join(tmpdir(), 'resona-smoke-'))
 const launch = (guarded = false) =>
@@ -217,8 +219,11 @@ try {
   await app.evaluate(({ dialog }, source) => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [source] })
   }, path)
+  await page.keyboard.press(windows ? 'Control+k' : 'Meta+k')
+  assert.equal(await page.locator('.library-input').count(), 0)
   await page.getByRole('button', { name: 'Импорт', exact: true }).click()
   await page.getByText('Ожидает расшифровки', { exact: true }).waitFor()
+  await page.locator('.library-input').waitFor()
   const item = await page.evaluate(
     async () => (await window.resona.invoke({ op: 'snapshot' })).entries[0],
   )
@@ -293,6 +298,13 @@ try {
   await mini.getByRole('button', { name: 'Настроить звук встречи' }).click()
   const microphone = mini.getByRole('combobox', { name: 'Микрофон' })
   await microphone.waitFor()
+  const [picker, done] = await Promise.all([
+    microphone.boundingBox(),
+    mini.getByRole('button', { name: 'Готово' }).boundingBox(),
+  ])
+  assert.ok(picker && done && picker.x + picker.width <= done.x)
+  assert.equal(picker.height, done.height)
+  assert.ok(Math.abs(picker.y - done.y) <= 1)
   assert.equal(await microphone.textContent(), 'Не использовать микрофон')
   await microphone.click()
   await mini.getByRole('option', { name: 'Системный по умолчанию', exact: true }).click()
@@ -305,20 +317,67 @@ try {
   await page.getByRole('button', { name: 'Записать заметку' }).waitFor()
   await page.locator('aside').getByRole('button', { name: 'Настройки', exact: true }).click()
   const settingsTab = (name) => page.locator('.tabs').getByText(name, { exact: true })
+  const dictationToggle = page.locator('.access-permissions').getByRole('switch', { name: 'Диктовка' })
+  await dictationToggle.waitFor()
+  assert.equal(await dictationToggle.getAttribute('aria-checked'), 'false')
+  assert.equal(await page.locator('.dictation-bindings,.fn-advice').count(), 0)
+  await dictationToggle.click()
   await page.locator('.dictation-bindings').waitFor()
+  assert.equal((await page.evaluate(() => window.resona.invoke({ op: 'snapshot' }))).prefs.listen, true)
   assert.equal(await page.locator('.dictation-bindings .key-entry').count(), 2)
-  await settingsTab('Синхронизация').click()
+  await dictationToggle.click()
+  await page.locator('.dictation-bindings').waitFor({ state: 'detached' })
+  assert.equal(
+    (await page.evaluate(() => window.resona.invoke({ op: 'snapshot' }))).prefs.listen,
+    false,
+  )
+  // The compact window selected Note before we switched to the library.
+  // Turning notes off must reset that choice in both renderers and in the main process.
+  await settingsTab('Голос').click()
+  const voiceNotes = page.getByRole('switch', { name: 'Голосовые заметки' })
+  await voiceNotes.click()
+  await page.getByRole('button', { name: 'Записать встречу' }).waitFor()
+  await page.getByRole('button', { name: 'Свернуть в панель' }).click()
+  await mini.waitForFunction(() => !document.hidden)
+  await mini.getByRole('button', { name: 'Записать встречу' }).waitFor()
+  assert.equal(await mini.locator('.recorder .segments').count(), 0)
+  await mini.evaluate(() => window.resona.invoke({ op: 'recordMode', value: 'note' }))
+  await mini.getByRole('button', { name: 'Развернуть приложение' }).click()
+  await page.waitForFunction(() => !document.hidden)
+  assert.equal(
+    (await page.evaluate(() => window.resona.invoke({ op: 'snapshot' }))).recordMode,
+    'meeting',
+  )
+  await voiceNotes.click()
+  await page.getByRole('button', { name: 'Заметка', exact: true }).waitFor()
+  assert.equal(await settingsTab('Синхронизация').count(), 0)
+  await settingsTab('Данные').click()
   const syncFields = page.locator('.sync-settings')
   await syncFields.waitFor()
   const layout = await syncFields.evaluate((el) => {
-    const nodes = el.querySelectorAll('input,button.icon,button.toggle,.sync-submit-buttons button')
+    const nodes = el.querySelectorAll(
+      'input,button.icon,button.toggle,button[role="combobox"],.sync-submit-buttons button',
+    )
     return {
       heights: [...nodes].map((e) => e.getBoundingClientRect().height),
       overflow: el.scrollWidth - el.clientWidth,
     }
   })
-  assert.ok(layout.heights.length >= 7 && layout.heights.every((h) => h === 34), JSON.stringify(layout))
+  assert.ok(layout.heights.length >= 6 && layout.heights.every((h) => h === 34), JSON.stringify(layout))
   assert.ok(layout.overflow <= 1)
+  const archiveBefore = await page.evaluate(() => window.resona.invoke({ op: 'snapshot' }))
+  assert.equal(archiveBefore.keys.passphrase, false)
+  await page.getByRole('button', { name: 'Создать пароль', exact: true }).click()
+  const draftPassword = await page.locator('input[aria-label="Пароль шифрования"]').inputValue()
+  assert.ok(/^[A-Za-z0-9_-]{43}$/.test(draftPassword), 'Expected a temporary generated password')
+  assert.equal(
+    (await page.evaluate(() => window.resona.invoke({ op: 'snapshot' }))).keys.passphrase,
+    false,
+  )
+  await assertNoKeyStore(app)
+  await page.getByRole('button', { name: 'Как подключить другое устройство или агента' }).click()
+  await page.getByRole('dialog', { name: 'Другое устройство или агент' }).waitFor()
+  await page.keyboard.press('Escape')
   await settingsTab('Оформление').click()
   await page.getByRole('combobox', { name: 'Язык интерфейса' }).click()
   await page.getByRole('option', { name: 'English' }).click()

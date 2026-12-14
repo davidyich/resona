@@ -1,4 +1,4 @@
-# Install Resona 0.1.17
+# Install Resona 0.1.18
 
 [Русский](INSTALL.ru.md) · [Guide](GUIDE.md) · [Руководство](GUIDE.ru.md)
 
@@ -9,6 +9,7 @@ Resona runs on Windows 11 x64 and Apple Silicon Macs with macOS 13 or later. Rec
 - [Download and build origin](#download-and-build-origin)
 - [Windows x64](#windows-x64)
 - [Apple Silicon Mac](#apple-silicon-mac)
+  - [Gatekeeper](#gatekeeper)
 - [First launch](#first-launch)
 - [Speech models](#speech-models)
 - [Optional GitHub sync](#optional-github-sync)
@@ -18,20 +19,20 @@ Resona runs on Windows 11 x64 and Apple Silicon Macs with macOS 13 or later. Rec
 
 ## Download and build origin
 
-Open the public [Resona releases](https://github.com/davidyich/resona/releases) page and expand **Assets** for version **0.1.17**. Downloading, installing, and checking for updates do not require a GitHub account, a token, Git, or GitHub CLI. Use the **Source code** archives to build the application yourself.
+Open the public [Resona releases](https://github.com/davidyich/resona/releases) page and expand **Assets** for version **0.1.18**. Downloading, installing, and checking for updates do not require a GitHub account, a token, Git, or GitHub CLI. Use the **Source code** archives to build the application yourself.
 
 Choose the package for your computer.
 
 | Computer                      | Package                           |
 | ----------------------------- | --------------------------------- |
-| Windows x64, installer        | `Resona-Setup-0.1.17-win-x64.exe` |
-| Windows x64, portable copy    | `Resona-0.1.17-win-x64.zip`       |
-| Apple Silicon Mac, disk image | `Resona-0.1.17-mac-arm64.dmg`     |
-| Apple Silicon Mac, archive    | `Resona-0.1.17-mac-arm64.zip`     |
+| Windows x64, installer        | `Resona-Setup-0.1.18-win-x64.exe` |
+| Windows x64, portable copy    | `Resona-0.1.18-win-x64.zip`       |
+| Apple Silicon Mac, disk image | `Resona-0.1.18-mac-arm64.dmg`     |
+| Apple Silicon Mac, archive    | `Resona-0.1.18-mac-arm64.zip`     |
 
 Use the release's [GitHub attestations](https://github.com/davidyich/resona/attestations) to check the build origin of a package. They identify the workflow that built the package. Publisher certificates are separate.
 
-Resona is not yet signed by a trusted publisher. Windows may show an unknown-publisher notice. Mac builds use a local ad hoc signature and are not notarized by Apple. Follow the platform steps below for the package you downloaded from the release page.
+Resona is not yet signed by a trusted publisher. Windows may show an unknown-publisher notice. Mac builds use a local signature and are not notarized by Apple. Follow the platform steps below for the package you downloaded from the release page.
 
 ## Windows x64
 
@@ -47,13 +48,28 @@ Windows can restrict text insertion into applications running as administrator. 
 
 ## Apple Silicon Mac
 
-1. Use a Mac with an **M-series processor** and **macOS 13 or later**. Open the **DMG**, drag **Resona.app** onto **Applications**, eject the image, and open Resona from Applications. A ZIP archive is also available. If you started a copy from Downloads, use **Move** when Resona offers to move it to Applications.
-2. If macOS blocks the first launch, try opening Resona once, then open **System Settings → Privacy & Security** and use **Open Anyway** for this copy. The package is not yet notarized by Apple.
-3. On the first-run screen or in **Settings → Shortcuts & access**, grant **Microphone** access for your voice, **Accessibility** for dictation and text insertion, and **Screen & System Audio Recording** for other participants' audio. Older macOS versions may call the last setting **Screen Recording**. Resona records audio, not video. Grant **Input Monitoring** if the access guide asks for it.
-4. Return to Resona and check the status. Restart the application if macOS asks you to do so.
-5. In macOS **Keyboard** settings, set **Press fn key to** or the Globe-key action to **Do Nothing**. By default, hold **Fn** while speaking and release it to finish dictation. For hands-free dictation, press **Fn + Space**, release both keys, and press **Fn** again to finish. Pressing **Fn + Space** again also stops hands-free dictation. Configure hold and hands-free shortcuts separately during setup or in **Settings → Shortcuts & access**.
+Use a Mac with an **M-series processor** and **macOS 13 or later**. Open the **DMG**, drag **Resona.app** onto **Applications**, eject the image, and open Resona from Applications. A ZIP archive is also available. If you started a copy from Downloads, use **Move** when Resona offers to move it to Applications.
 
-If a permission is enabled in macOS but Resona cannot use it, open **Settings → Shortcuts & access → Access help** and choose the affected permission. Use **Already enabled but still unavailable → Reset and request**. This resets only Resona's permission for that category. Grant access to the copy in Applications, add it with **+** if that option is available, and restart through the guide if needed.
+### Gatekeeper
+
+If Resona opens, continue to permissions below. Version 0.1.18 uses a persistent self-signed certificate. Apple has not notarized the app, so macOS may say it cannot verify Resona when you first open it.
+
+1. Make sure the package came from the [0.1.18 release](https://github.com/davidyich/resona/releases/tag/v0.1.18). In the warning that Apple cannot verify the app, click **Done**.
+2. Open **Apple menu → System Settings → Privacy & Security**. Scroll down to **Security** and find the message about **Resona** being blocked.
+3. Click **Open Anyway**. Use Touch ID or your Mac password if prompted. When the warning appears again, click **Open**.
+4. If the button is missing, try opening **Resona** from **Applications** again and return to this settings pane right away.
+
+The exception applies only to Resona. You can leave Gatekeeper enabled and do not need to install a certificate. If macOS says the app is damaged or will harm your computer, stop and see [Apple’s instructions](https://support.apple.com/en-us/102445).
+
+### Permissions and dictation
+
+1. On the first-run screen or in **Settings → Shortcuts & access**, grant **Microphone** access for your voice, device control for dictation and text insertion, and **Screen & System Audio Recording** for other participants' audio. Older macOS versions may call the last setting **Screen Recording**. Resona records audio, not video. Grant **Input Monitoring** if the access guide asks for it.
+2. Return to Resona and check the status. Restart the application if macOS asks you to do so.
+3. In macOS **Keyboard** settings, set **Press fn key to** or the Globe-key action to **Do Nothing**. By default, hold **Fn** while speaking and release it to finish dictation. For hands-free dictation, press **Fn + Space**, release both keys, and press **Fn** again to finish. Pressing **Fn + Space** again also stops hands-free dictation. Configure hold and hands-free shortcuts separately during setup or in **Settings → Shortcuts & access**.
+
+In macOS 27.0–27.2, the dictation permission is called **Device Control and Data Access**. Earlier versions call it **Accessibility**. In **Settings → Shortcuts & access**, the **Dictation in any app** switch takes effect immediately. **Working** means the shortcut listener is active.
+
+Use the copy in **Applications** and eject the installer disk. Using the same signing identity across updates helps macOS recognize the app and retain its permissions. When you switch from an ad hoc build or another signature, macOS may keep the switch on for the older app signature. If the switch is on but Resona still lacks access, click **Already enabled in macOS?** beside the affected permission, then **Reset and request**. Resona checks again and resets only its own permission for that section if access is still denied. Allow the copy in Applications, then return to Resona for an automatic check. Restart if macOS asks.
 
 ## First launch
 
@@ -65,13 +81,13 @@ In Windows setup, keep **System default** or choose a specific microphone before
 
 On the access screen, configure hold and hands-free dictation shortcuts separately before continuing. The audio test is optional. Play some audio, select **Check audio**, and speak for a few seconds. The test checks the microphone and system source without saving audio. **Allowed** confirms a system permission, **Silent** means data is arriving without a noticeable signal, and **Audio detected** confirms a signal. It does not distinguish speech from noise. The dictation status confirms that the keyboard listener is working.
 
-A clean installation on Mac or Windows starts with an unencrypted local library. Resona uses ordinary JSON and FLAC files, without `master.key` or a request to the system keychain. Anyone who can read the library folder can read recordings, settings, saved API keys, GitHub token and archive passphrase, sync state and audio.
+A clean installation on Mac or Windows starts with an unencrypted local library. Resona uses ordinary JSON and FLAC files, without `master.key` or a request to the system keychain. Anyone who can read the library folder can read recordings, settings, saved API keys, GitHub token and archive password, sync state and audio.
 
-To protect the library, open **Settings → Data → Encrypt**. Resona generates a random encryption password and encrypts existing and new data, including recordings, settings and entered API keys, GitHub token and archive passphrase, sync state and audio. It protects the password with Mac Keychain or Windows DPAPI. If needed, macOS asks for your account password. Resona never sees it. Your library normally opens automatically. Allow enough free disk space for another copy of the library during the change. Turn off **Markdown copies** before enabling encryption.
+To protect the library, open **Settings → Data → Encrypt**. Resona generates a random encryption password and encrypts existing and new data, including recordings, settings and entered API keys, GitHub token and archive password, sync state and audio. It protects the password with Mac Keychain or Windows DPAPI. If needed, macOS asks for your account password. Resona never sees it. Your library normally opens automatically. Allow enough free disk space for another copy of the library during the change. Resona protects its generated Markdown files automatically. Files you added yourself remain unchanged.
 
 After encryption is enabled, use **Copy password** in **Settings → Data** and save it in a password manager. The button remains available in settings. The clipboard copy is cleared after one minute if it has not changed. If system protection is unavailable, for example on a new device, choose **Use saved password** on the lock screen and paste the saved password. Then open **Settings → Data → Save on device**. If you lose both the saved password and access to system protection, Resona cannot recover your data.
 
-Disabling protection after confirmation decrypts the data and removes the key. A library protected by the operating system in 0.1.16 keeps its existing protection, and its password can also be copied. GitHub archive encryption is configured independently of local protection. Resona 0.1.16 cannot read an unencrypted 0.1.17 library.
+Turning off local encryption decrypts the library and removes its local key. If an encrypted GitHub archive is connected, its password remains available on this device. A new encrypted archive and a protected library use the same generated password. Each protection can be enabled separately. Keep the original password of an older archive. Protected libraries from 0.1.16 stay protected. Resona 0.1.16 cannot read an unencrypted 0.1.17 library.
 
 ## Speech models
 
@@ -100,12 +116,12 @@ Only the dictated text goes to the provider. The original stays in **Dictations*
 
 ## Optional GitHub sync
 
-Resona works without sync. To connect it later, open **Settings → Sync → GitHub**. You do not need to install Git or GitHub CLI. Sync uses a token for your private archive, separate from the public download and update channel.
+Resona works without sync. To connect it later, open **Settings → Data → GitHub**. You do not need to install Git or GitHub CLI. Sync uses a token for your private archive, separate from the public download and update channel.
 
 1. Create **one separate private repository** for your Resona archive. The help button beside Repository opens GitHub's repository-creation page. Select **Private** and leave the repository empty for a new archive.
 2. Create a **fine-grained personal access token**. Under **Repository access**, choose **Only select repositories** and select only this private archive. Under **Repository permissions**, set **Contents → Read and write**. **Metadata → Read-only** is added automatically. Leave other permissions off. Copy the generated token into Resona's **Token** field.
-3. For an empty repository, choose **New archive**. Enter the repository URL or `owner/repo`. Keep **Archive encryption** enabled. Resona generates a key; use **Copy key** and save it in your password manager. The key stays outside GitHub and is needed on your other computers.
-4. Choose whether to enable **Auto-sync every 2 minutes** and **Include audio**. **Test connection** checks access without uploading recordings. Select **Connect and sync** to save the connection and transfer the archive.
+3. Choose **New archive** for an empty repository. Enter its URL or `owner/repo` and paste the token. Archive encryption is on by default. Choose **Use library password** or **Create password**, then **Copy password**. Save it in your password manager. Resona clears an unchanged clipboard after one minute.
+4. **Auto-sync** defaults to every two minutes for a new connection. Select 5 or 10 minutes, daily or off if you prefer. Choose **Include audio** separately. **Test connection** checks access without uploading recordings. Select **Connect and sync** to save the connection and transfer the archive.
 5. On another computer, open the same settings, choose **Existing archive**, and enter the same repository, a token for it, and the same encryption key. If the archive includes audio, enable **Include audio** there too.
 
 Speech models and provider API keys are set up separately on each computer. If you turn off archive encryption before the first sync, anyone with access to the repository can read the stored recordings. Disconnecting removes the archive token and key from this device while keeping recordings on the computer and in GitHub.
@@ -114,9 +130,9 @@ Speech models and provider API keys are set up separately on each computer. If y
 
 Click **?** in the bottom right and select **Check for updates**, or use **Check for updates** from the Resona tray or menu-bar icon. Resona checks the public [release channel](https://github.com/davidyich/resona/releases), including prereleases, only when you request it. No token or GitHub CLI is needed.
 
-Select **Download**. Resona checks the package size and SHA-256 against the GitHub release information, then checks the downloaded file again before opening it. Finish any recording and wait for processing to complete. Resona closes when it opens the update package.
+The update window shows changes in the interface language. Select **Download**. Resona verifies the size and SHA-256 twice, on download and before opening. Save your changes and wait for recording, processing and sync to finish.
 
-- On a **Mac**, select **Open disk image**, drag Resona to Applications, and confirm replacement.
+- On a Mac, **Update and restart** requires two notarized versions from the same Developer ID publisher and write access to the app and its folder. Resona verifies the new signature and version before handing off to the native updater. For builds without a notarized Developer ID signature, including ad hoc and self-signed builds, select **Open disk image**, drag Resona to Applications, confirm replacement, eject the image and reopen Resona from Applications.
 - On **Windows**, select **Run installer** and follow the instructions. For a portable copy, select **Open archive**, extract the complete folder into a new location, and open Resona.exe.
 
 You can also download the new package directly from Releases. Your library and local models are stored separately from the application and remain available after replacement.
@@ -134,6 +150,6 @@ On Mac, **Settings → Voice → Remove Resona and models** is available for the
 - For missing microphone or system audio, open **Settings → Shortcuts & access**, check permissions, and repeat the audio test while sound is playing.
 - For dictation, check the selected model and shortcut in **Settings → Voice** and **Settings → Shortcuts & access**. **Dictations → Dictate here** tests recognition without relying on the global shortcut.
 - If a model download fails, retry it from **Settings → Voice**. The unfinished download is removed; completed models remain installed.
-- For a sync error, open **Settings → Sync → GitHub**, check the repository, token, and archive key, then select **Test connection**.
+- For a sync error, open **Settings → Data → GitHub**, check the repository, token, and archive password, then select **Test connection**.
 
 Continue with the [Guide](GUIDE.md) or [Руководство](GUIDE.ru.md) for everyday use.

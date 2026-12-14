@@ -33,6 +33,12 @@
 .access-permissions .permission-item > .permission {
   border: none;
 }
+.access-permissions .permission-recovery {
+  display: flex;
+  margin: 4px 0 0 auto;
+  font: var(--text-caption);
+  color: var(--accent-ink);
+}
 .access-permissions .permission-actions {
   display: flex;
   align-items: center;

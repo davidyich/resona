@@ -2,7 +2,8 @@ import { Spinner } from './spinner'
 import { useEffect, useState } from 'react'
 import { ArrowUpRight, CheckCircle2, ChevronDown, Download, RefreshCw } from 'lucide-react'
 import type { Command, SupportPage, UpdateState } from '../desktop/domain'
-import { t } from '../desktop/i18n'
+import { t, uiLanguage } from '../desktop/i18n'
+import { releaseNotes } from '../desktop/release-notes'
 import { Modal, call, modelSize } from './common'
 import './support.css'
 
@@ -42,8 +43,8 @@ function Help({ mac, version, check }: { mac: boolean; version: string; check: (
     [
       t('Данные и синхронизация', 'Data and sync'),
       t(
-        'Новые библиотеки хранятся без шифрования. Включите шифрование в «Настройки → Данные» и сохраните созданный пароль в менеджере паролей. Для обмена между устройствами подключите отдельный приватный репозиторий в «Настройки → Синхронизация». Сохраните ключ шифрования в менеджере паролей.',
-        'New libraries are unencrypted. Turn on encryption under Settings → Data and save the generated password in your password manager. To sync devices, connect a separate private repository in Settings → Sync. Keep your encryption key in a password manager.',
+        'В «Настройки → Данные» можно зашифровать библиотеку и подключить приватный репозиторий GitHub. Библиотека и новый зашифрованный архив используют один пароль. Сохраните его в менеджере паролей. Автосинхронизация нового подключения работает каждые две минуты. Интервал можно изменить или выключить обмен.',
+        'In Settings → Data, encrypt the library or connect a private GitHub repository. The protected library and a new encrypted archive share one password. Save it in your password manager. New connections sync every two minutes. You can change the interval or turn auto-sync off.',
       ),
     ],
     [
@@ -67,14 +68,17 @@ function Help({ mac, version, check }: { mac: boolean; version: string; check: (
           </details>
         ))}
       </div>
-      <div className="support-links">
-        <button onClick={() => void call({ op: 'guide', doc: 'GUIDE' })}>
-          {t('Руководство', 'Guide')} <ArrowUpRight size={14} />
-        </button>
-        <button onClick={() => void call({ op: 'guide', doc: 'INSTALL' })}>
-          {t('Установка', 'Installation')} <ArrowUpRight size={14} />
-        </button>
-      </div>
+      <section className="support-documents" aria-labelledby="support-documents-heading">
+        <h2 id="support-documents-heading">{t('Документы', 'Documents')}</h2>
+        <div className="support-links">
+          <button className="secondary" onClick={() => void call({ op: 'guide', doc: 'GUIDE' })}>
+            {t('Руководство', 'Guide')} <ArrowUpRight size={14} />
+          </button>
+          <button className="secondary" onClick={() => void call({ op: 'guide', doc: 'INSTALL' })}>
+            {t('Установка', 'Installation')} <ArrowUpRight size={14} />
+          </button>
+        </div>
+      </section>
       <div className="support-version">
         <span>
           Resona {version} · {mac ? 'macOS' : 'Windows'}
@@ -116,9 +120,12 @@ export function Support({ page, mac, open }: Props) {
     [],
   )
   const { phase, latest, installed, preview, notes, issue, bytes, percent = 0 } = state
-  const working = phase === 'checking' || phase === 'downloading' || phase === 'verifying'
+  const working =
+    phase === 'checking' || phase === 'downloading' || phase === 'verifying' || phase === 'installing'
   const ready = phase === 'ready'
+  const restart = state.installation === 'restart'
   const zip = state.name?.endsWith('.zip')
+  const localizedNotes = notes ? releaseNotes(notes, uiLanguage()) : ''
   const close = () => open()
   if (page === 'help')
     return (
@@ -149,6 +156,10 @@ export function Support({ page, mac, open }: Props) {
       'Не удалось сохранить файл. Проверьте свободное место и доступ к «Загрузкам».',
       'Could not save the file. Check free space and access to Downloads.',
     ),
+    install: t(
+      'Автоматическая установка недоступна. Откройте скачанный пакет и завершите обновление вручную.',
+      'Automatic installation is unavailable. Open the downloaded package to finish updating manually.',
+    ),
   }
   const heading = {
     idle: t('Версия Resona', 'Resona version'),
@@ -157,13 +168,14 @@ export function Support({ page, mac, open }: Props) {
     available: t('Доступна Resona ', 'Resona available · ') + latest,
     downloading: t('Загрузка', 'Downloading') + ' · ' + percent + '%',
     verifying: t('Проверяем файл…', 'Verifying file…'),
+    installing: t('Готовим обновление и перезапуск…', 'Preparing update and restart…'),
     ready: t('Пакет проверен', 'Package verified'),
     error: t('Проверка не завершена', 'Check incomplete'),
   }
   const instruction = mac
     ? t(
-        'Resona закроется. В открывшемся образе перетащите приложение в «Программы» и подтвердите замену.',
-        'Resona will quit. Drag the app from the disk image to Applications and confirm replacement.',
+        'При открытии образа Resona закроется. Перетащите приложение по стрелке в «Программы», подтвердите замену и откройте Resona оттуда.',
+        'Resona will quit when the disk image opens. Drag the app along the arrow to Applications, confirm replacement and reopen Resona from there.',
       )
     : zip
       ? t(
@@ -171,8 +183,8 @@ export function Support({ page, mac, open }: Props) {
           'Resona will quit. Extract the archive to a new folder and run Resona.exe.',
         )
       : t(
-          'Resona закроется. Завершите установку в открывшемся окне.',
-          'Resona will quit. Follow the installer to finish the update.',
+          'При запуске установщика Resona закроется. Подтвердите установку и оставьте «Запустить Resona» включённым на последнем шаге.',
+          'Resona will quit when the installer starts. Confirm installation and leave Run Resona selected on the final step.',
         )
   return (
     <Modal title={t('Обновления', 'Updates')} close={close}>
@@ -197,8 +209,29 @@ export function Support({ page, mac, open }: Props) {
             <i style={{ transform: 'scaleX(' + percent / 100 + ')' }} />
           </div>
         )}
-        {phase === 'available' && notes && <div className="release-notes">{notes}</div>}
-        {ready && <p>{instruction}</p>}
+        {['available', 'downloading', 'ready'].includes(phase) && localizedNotes && (
+          <div className="release-notes" lang={uiLanguage()}>
+            {localizedNotes}
+          </div>
+        )}
+        {ready && (
+          <p>
+            {restart
+              ? t(
+                  'Сохраните изменения в открытых окнах перед нажатием. Resona установит проверенное обновление и откроется снова. Записи, настройки и модели сохраняются.',
+                  'Save changes in open windows before continuing. Resona will install the verified update and reopen. Recordings, settings and models are kept.',
+                )
+              : instruction}
+          </p>
+        )}
+        {['available', 'ready'].includes(phase) && !restart && (
+          <p className="update-installation-note">
+            {t(
+              'Сборки без доверенной подписи обновляются вручную. На Mac автоматический перезапуск доступен для проверенных Apple выпусков того же издателя. Записи, настройки и модели сохраняются.',
+              'Builds without a trusted signature require manual installation. On Mac, install and restart is available for Apple-verified releases from the same publisher. Recordings, settings and models are kept.',
+            )}
+          </p>
+        )}
         {issue && <p role="alert">{issues[issue]}</p>}
         {error && (
           <p className="failed" role="alert">
@@ -210,18 +243,21 @@ export function Support({ page, mac, open }: Props) {
             GitHub <ArrowUpRight size={14} />
           </button>
           {working ? (
-            phase !== 'verifying' && (
+            phase !== 'verifying' &&
+            phase !== 'installing' && (
               <button className="secondary" onClick={() => run('cancel')}>
                 {t('Отменить', 'Cancel')}
               </button>
             )
           ) : ready ? (
             <button className="primary" onClick={() => run('open')}>
-              {mac
-                ? t('Открыть образ', 'Open disk image')
-                : zip
-                  ? t('Открыть архив', 'Open ZIP')
-                  : t('Запустить установщик', 'Run installer')}
+              {restart
+                ? t('Обновить и перезапустить', 'Update and restart')
+                : mac
+                  ? t('Открыть образ', 'Open disk image')
+                  : zip
+                    ? t('Открыть архив', 'Open ZIP')
+                    : t('Запустить установщик', 'Run installer')}
             </button>
           ) : phase === 'available' && bytes ? (
             <button className="primary" onClick={() => run('download')}>

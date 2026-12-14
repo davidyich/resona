@@ -1,7 +1,5 @@
 import { Spinner } from './spinner'
 import { t, locale, uiLanguage } from '../desktop/i18n'
-import { useTasks, CalendarTasks, taskId, taskEnd, taskDragType, startTaskDrag } from './tasks'
-import type { TopicOccurrence } from '../desktop/objects'
 import { ActionMenu, Select, Segments } from './controls'
 import {
   useEffect,
@@ -10,13 +8,9 @@ import {
   useState,
   type CSSProperties,
   type KeyboardEvent,
-  type DragEvent,
 } from 'react'
 import {
   AudioLines,
-  CircleCheck,
-  ListTodo,
-  Square,
   ChevronLeft,
   ChevronRight,
   FilePlus2,
@@ -54,8 +48,7 @@ function shiftMonth(date: Date, change: number) {
   return new Date(date.getFullYear(), date.getMonth() + change, Math.min(date.getDate(), end))
 }
 
-type CalendarItem = CalendarOccurrence &
-  ({ kind: 'event' } | { kind: 'meeting'; entry: Entry } | { kind: 'task'; task: TopicOccurrence })
+type CalendarItem = CalendarOccurrence & ({ kind: 'event' } | { kind: 'meeting'; entry: Entry })
 
 function meetingItem(entry: Entry): CalendarItem & { kind: 'meeting' } {
   const end = Number.isFinite(entry.endedAt)
@@ -215,9 +208,7 @@ function MonthPicker({
               aria-current={key === dayKey(today) ? 'date' : undefined}
               aria-label={
                 fullDate(date) +
-                (occupied
-                  ? t(', есть записи, события или задачи', ', has recordings, events or tasks')
-                  : '')
+                (occupied ? t(', есть записи или события', ', has recordings or events') : '')
               }
               onClick={() => choose(date)}
               onKeyDown={(event) => navigate(event, date)}
@@ -234,7 +225,7 @@ function MonthPicker({
 const hours = Array.from({ length: 25 }, (_, hour) => hour)
 const hourHeight = 64
 const minuteHeight = hourHeight / 60
-const minCardHeight = 36
+const minCardHeight = 44
 
 function dayMinute(time: number, day: Date) {
   if (time <= +localDate(day)) return 0
@@ -289,9 +280,7 @@ function CalendarGrid({
   select,
   open,
   edit,
-  model,
 }: {
-  model: ReturnType<typeof useTasks>
   day: Date
   items: CalendarItem[]
   view: 'day' | 'week'
@@ -301,28 +290,6 @@ function CalendarGrid({
   edit: (event: CalendarOccurrence) => void
 }) {
   const viewport = useRef<HTMLDivElement>(null)
-  const [preview, setPreview] = useState<{ day: string; minutes: number }>()
-  function dragMinutes(e: DragEvent<HTMLElement>) {
-    const y = e.clientY - e.currentTarget.getBoundingClientRect().top
-    return Math.max(0, Math.min(1425, Math.round(y / minuteHeight / 15) * 15))
-  }
-  function drop(e: DragEvent<HTMLElement>, date: Date) {
-    if (!e.dataTransfer.types.includes(taskDragType)) return
-    e.preventDefault()
-    setPreview(undefined)
-    const id = e.dataTransfer.getData(taskDragType)
-    const task = model.tasks.find((item) => taskId(item) === id)
-    const target = localDate(date)
-    const minutes = dragMinutes(e)
-    target.setMinutes(minutes)
-    if (task && target.getHours() * 60 + target.getMinutes() === minutes)
-      void model.change(task, { scheduledAt: +target })
-  }
-  useEffect(() => {
-    const clear = () => setPreview(undefined)
-    window.addEventListener('dragend', clear)
-    return () => window.removeEventListener('dragend', clear)
-  }, [])
   const [now, setNow] = useState(Date.now)
   const todayKey = dayKey(new Date(now))
   const first = view === 'week' ? startOfWeek(day) : day
@@ -345,13 +312,12 @@ function CalendarGrid({
   useLayoutEffect(() => {
     const element = viewport.current
     if (!element) return
-    const target = activeItems.find((item) => item.kind === 'task' && item.start === +day)
     const today = days.some((date) => dayKey(date) === dayKey(new Date()))
-    const openingToday = initialScroll.current && today && !target
+    const openingToday = initialScroll.current && today
     initialScroll.current = false
     const nearest = openingToday
       ? undefined
-      : (target ?? activeItems[0] ?? groups.find((group) => group.length)?.[0])
+      : (activeItems[0] ?? groups.find((group) => group.length)?.[0])
     const date =
       nearest && !onDay(nearest, day) ? (days.find((shown) => onDay(nearest, shown)) ?? day) : day
     const minute = nearest
@@ -438,26 +404,7 @@ function CalendarGrid({
                 key={key}
                 aria-label={fullDate(date)}
                 data-today={isToday || undefined}
-                onDragOver={(e) => {
-                  if (!e.dataTransfer.types.includes(taskDragType)) return
-                  e.preventDefault()
-                  e.dataTransfer.dropEffect = 'move'
-                  const minutes = dragMinutes(e)
-                  setPreview((prev) =>
-                    prev?.minutes === minutes && prev.day === key ? prev : { minutes, day: key },
-                  )
-                }}
-                onDragLeave={(e) => {
-                  if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setPreview(undefined)
-                }}
-                onDrop={(e) => drop(e, date)}
               >
-                {preview?.day === key && (
-                  <span className="task-slot-preview" style={{ top: preview.minutes * minuteHeight }}>
-                    {String(Math.floor(preview.minutes / 60)).padStart(2, '0')}:
-                    {String(preview.minutes % 60).padStart(2, '0')}
-                  </span>
-                )}
                 {isToday && (
                   <span
                     className="calendar-now"
@@ -467,66 +414,37 @@ function CalendarGrid({
                 )}
                 {layoutDay(groups[index], date).flatMap(({ ends, items: block }) =>
                   block.map(({ item, top, height, column }) => {
-                    const paired =
-                      view === 'week' &&
-                      ends.length === 2 &&
-                      block.length === 2 &&
-                      block[0].item.kind !== block[1].item.kind &&
-                      block.some((v) => v.item.kind === 'meeting')
                     const recorded = item.kind === 'meeting'
                     const start = visibleTime(item.start, date)
                     const end = visibleTime(item.end, date)
                     const range = start === end ? start : `${start}–${end}`
-                    const kind =
-                      item.kind === 'task'
-                        ? item.task.topic.done
-                          ? t('Выполненная задача', 'Completed task')
-                          : t('Задача', 'Task')
-                        : recorded
-                          ? t('Запись встречи', 'Meeting recording')
-                          : item.series
-                            ? t('Повторяющееся событие', 'Recurring event')
-                            : t('Событие', 'Event')
+                    const kind = recorded
+                      ? t('Запись встречи', 'Meeting recording')
+                      : item.series
+                        ? t('Повторяющееся событие', 'Recurring event')
+                        : t('Событие', 'Event')
                     const label = `${kind}: ${item.title}, ${range}`
                     return (
                       <div
                         className="calendar-event-slot"
                         key={`${item.kind}-${item.id}`}
                         data-tall={height >= 54 || undefined}
-                        data-rail={(paired && recorded) || undefined}
                         style={{
                           top,
                           height,
-                          left: paired ? (recorded ? '0' : '25px') : `${(column * 100) / ends.length}%`,
-                          width: paired
-                            ? recorded
-                              ? '25px'
-                              : 'calc(100% - 25px)'
-                            : `${100 / ends.length}%`,
+                          left: `${(column * 100) / ends.length}%`,
+                          width: `${100 / ends.length}%`,
                         }}
                       >
                         <button
                           className="calendar-event"
                           type="button"
                           data-kind={item.kind}
-                          data-completed={(item.kind === 'task' && item.task.topic.done) || undefined}
-                          draggable={item.kind === 'task' && !model.locked(item.task)}
-                          onDragStart={(e) => {
-                            if (item.kind === 'task') startTaskDrag(e, item.task)
-                          }}
                           aria-label={label}
                           data-hint={label}
-                          onClick={() =>
-                            item.kind === 'meeting'
-                              ? open(item.id)
-                              : item.kind === 'task'
-                                ? model.edit(item.task)
-                                : edit(item)
-                          }
+                          onClick={() => (item.kind === 'meeting' ? open(item.id) : edit(item))}
                         >
                           <span className="calendar-event-title">
-                            {item.kind === 'task' &&
-                              (item.task.topic.done ? <CircleCheck size={13} /> : <Square size={12} />)}
                             {recorded && <AudioLines size={13} aria-hidden="true" />}
                             {item.series && <Repeat2 size={12} aria-hidden="true" />}
                             <strong data-wrap={/\s/.test(item.title.trim()) || undefined}>
@@ -587,24 +505,6 @@ export function CalendarView({
     }
   }, [])
 
-  const [showTasks, setShowTasks] = useState(false)
-  const model = useTasks(s, (task) => {
-    if (task.scheduledAt != null) navigate(new Date(task.scheduledAt), true)
-  })
-  const scheduled: CalendarItem[] = model.tasks.flatMap((task) =>
-    task.topic.scheduledAt == null
-      ? []
-      : [
-          {
-            id: taskId(task),
-            kind: 'task' as const,
-            title: task.topic.title,
-            start: task.topic.scheduledAt,
-            end: taskEnd(task.topic),
-            task,
-          },
-        ],
-  )
   const [pickerDate, setPickerDate] = useState<Date>()
   const [reset, setReset] = useState(0)
   const [pendingDay, setPendingDay] = useState<string>()
@@ -619,7 +519,6 @@ export function CalendarView({
   const occurrences = calendarOccurrences(events, first, last)
   const items = [
     ...meetings,
-    ...scheduled,
     ...occurrences.map((event) => ({ ...event, kind: 'event' as const })),
   ].sort((a, b) => a.start - b.start || b.end - a.end)
   const daily = meetings.filter((meeting) => onDay(meeting, day))
@@ -779,7 +678,7 @@ export function CalendarView({
                   <MonthPicker
                     day={pickerDate}
                     today={today}
-                    items={[...meetings, ...scheduled]}
+                    items={meetings}
                     events={events}
                     select={setPickerDate}
                     choose={(date) => {
@@ -846,19 +745,9 @@ export function CalendarView({
               onChange={changeView}
             />
           </div>
-          {s.prefs.showTasks && (
-            <IconButton
-              label={t('Задачи без даты', 'Unscheduled tasks')}
-              aria-pressed={showTasks}
-              className="calendar-task-toggle"
-              onClick={() => setShowTasks(!showTasks)}
-            >
-              <ListTodo size={17} />
-            </IconButton>
-          )}
           <button
             type="button"
-            className="secondary calendar-add"
+            className="primary calendar-add"
             aria-label={t('Добавить событие', 'Add event')}
             data-hint={t('Добавить событие', 'Add event')}
             onClick={() => setEditor({ event: initialEvent(day) })}
@@ -870,7 +759,6 @@ export function CalendarView({
       </header>
       <div className="calendar-layout">
         <CalendarGrid
-          model={model}
           day={day}
           items={items}
           view={view}
@@ -879,16 +767,7 @@ export function CalendarView({
           open={open}
           edit={editEvent}
         />
-        {s.prefs.showTasks && showTasks && (
-          <CalendarTasks
-            model={model}
-            day={day}
-            start={initialEvent(day).start}
-            close={() => setShowTasks(false)}
-          />
-        )}
       </div>
-      {model.modal}
       {editor && (
         <EventEditor
           event={editor.event}

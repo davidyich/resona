@@ -32,6 +32,43 @@
   flex-direction: column;
 }
 
+.audio-sources-content {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* Native popovers remain in the top layer until both directions finish. */
+@media (prefers-reduced-motion: no-preference) {
+  :root .audio-sources {
+    opacity: 0;
+    transform: translateY(4px) scale(0.985);
+    transform-origin: bottom center;
+    transition:
+      opacity 140ms var(--ease),
+      transform 140ms var(--ease),
+      display 140ms allow-discrete,
+      overlay 140ms allow-discrete;
+  }
+  :root.open-below .audio-sources {
+    transform: translateY(-4px) scale(0.985);
+    transform-origin: top center;
+  }
+  :root .audio-sources:popover-open {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    @starting-style {
+      opacity: 0;
+      transform: translateY(4px) scale(0.985);
+    }
+  }
+  :root.open-below .audio-sources:popover-open {
+    @starting-style {
+      transform: translateY(-4px) scale(0.985);
+    }
+  }
+}
+
 .audio-sources h2 {
   font: var(--text-label);
   letter-spacing: var(--text-tracking);
@@ -68,7 +105,6 @@
 }
 
 .audio-source-option > svg:first-child,
-.audio-source-mic > svg,
 .audio-source-option small {
   color: var(--muted);
 }
@@ -114,23 +150,25 @@
 }
 
 .audio-sources-footer {
+  --source-control-height: 34px;
   display: flex;
   flex: none;
   justify-content: space-between;
   align-items: center;
   gap: 8px;
   margin-top: 6px;
-  padding: 7px 2px 2px;
+  padding: 4px 2px 2px;
 }
-
-.audio-source-mic {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding-inline-start: 6px;
+.audio-sources-footer > .rs-select {
+  flex: 1;
+  min-width: 0;
 }
-
-.audio-source-mic .toggle {
+.audio-sources-footer .rs-trigger,
+.audio-sources-footer > .primary {
+  height: var(--source-control-height);
+  min-height: var(--source-control-height);
+}
+.audio-sources-footer > .primary {
   flex: none;
 }
 
@@ -142,20 +180,6 @@
 
 .audio-sources .primary:focus-visible {
   background: var(--accent);
-}
-
-.audio-sources .toggle i,
-.audio-sources .toggle:active:enabled i {
-  background: #fff;
-  box-shadow: none;
-}
-
-.audio-sources .toggle:focus-visible {
-  background-color: var(--muted);
-}
-
-.audio-sources .toggle[aria-checked='true']:focus-visible {
-  background-color: color-mix(in srgb, var(--accent) 82%, var(--ink));
 }
 
 aside > .aside-recorder .recorder.dock {
@@ -223,9 +247,13 @@ aside > .aside-recorder .recorder.dock .processing {
 }
 .recorder .recording-wave i {
   height: 25px;
+  width: 2px;
+  min-width: 2px;
+  flex: 0 0 2px;
   transition: none;
 }
 .recorder .recording-wave {
+  mask-image: linear-gradient(to right, transparent, black 14%, black 86%, transparent);
   width: 106px;
   justify-content: flex-end;
   overflow: hidden;
@@ -235,38 +263,6 @@ aside > .aside-recorder .recorder.dock .processing {
 }
 .recorder .current > div {
   min-width: 0;
-}
-.recorder input.recording-title {
-  font: var(--text-caption-strong);
-  letter-spacing: var(--text-tracking);
-  width: 190px;
-  min-width: 0;
-  min-height: 23px;
-  height: 23px;
-  margin: 0;
-  padding: 0 3px;
-  border-radius: 4px;
-  color: var(--ink);
-  background: transparent;
-  text-overflow: ellipsis;
-  box-shadow: none;
-}
-.recorder input.recording-title::placeholder {
-  color: var(--ink);
-  opacity: 1;
-}
-.recorder input.recording-title:focus {
-  background: var(--control-hover);
-  box-shadow: none;
-}
-.recorder .current:has(.recording-title) {
-  padding-inline: 0;
-}
-.recorder .current:has(.recording-title) > div {
-  width: 100%;
-}
-.recorder .current:has(.recording-title) .time {
-  padding-left: 5px;
 }
 .recorder .meters .wave[data-channel='system'] {
   color: var(--accent);
@@ -281,29 +277,25 @@ aside > .aside-recorder .recorder.dock .current {
   flex: 1 0 100%;
   min-width: 0;
 }
-aside > .aside-recorder .recorder.dock input.recording-title {
-  width: 100%;
-  max-width: 190px;
-}
 
-.audio-sources-footer {
-  --source-control-height: 34px;
-  flex-wrap: wrap;
+/* Window tools lead the compact idle row, including while processing. */
+.recorder.floating:not(.recording-workspace) .window-tools {
+  order: 0;
+  margin-left: 0;
 }
-.audio-sources-footer .audio-source-mic {
-  flex: 1 1 100%;
-  min-width: 0;
-  padding-inline: 6px;
-}
-.audio-source-mic > .rs-select {
-  flex: 1;
-  min-width: 0;
-}
-.audio-sources-footer .rs-trigger,
-.audio-sources-footer > .primary {
-  height: var(--source-control-height);
-  min-height: var(--source-control-height);
-}
-.audio-sources-footer > .primary {
+.recorder.floating:not(.live) .source-trigger {
   margin-left: auto;
+}
+.recorder.floating .meeting-mode {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  color: var(--muted);
+  font: var(--text-caption-strong);
+}
+.recorder.floating .segments > button {
+  height: var(--bar-control);
+  margin-block: -3px;
 }

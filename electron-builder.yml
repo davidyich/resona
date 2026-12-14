@@ -17,6 +17,7 @@ extraResources:
       - ffmpeg
       - ffmpeg.exe
       - libresona_audio.dylib
+      - libresona_window.dylib
       - resona_audio.dll
 asar: false
 npmRebuild: false
@@ -27,8 +28,8 @@ mac:
   target:
     - target: zip
       arch: [arm64]
-  # The default build keeps its existing local ad-hoc signing hook.
-  # Use scripts/sign-config.cjs to opt in to an existing Developer ID certificate.
+  # The default build uses a local self-signed identity when present and otherwise stays ad hoc.
+  # Use scripts/sign-config.cjs to opt in to a Developer ID certificate or a local self-signed identity.
   identity: null
   notarize: false
   extendInfo:

@@ -1,0 +1,453 @@
+/* The notes absorb changes in height. The controls stay anchored at the bottom. */
+.aside-recorder:has(.recording-workspace),
+.recorder.recording-workspace {
+  --footer-radius: 12px;
+}
+.aside-recorder:has(.recording-workspace) {
+  border-radius: calc(var(--footer-radius) + var(--island-inset));
+}
+.recorder.recording-workspace {
+  --bar-control: 34px;
+  --editor-inset: 8px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  flex-shrink: 1;
+  padding: 10px;
+  border-radius: calc(var(--footer-radius) + 10px);
+  -webkit-app-region: no-drag;
+}
+aside > .aside-recorder .recorder.dock.recording-workspace {
+  flex-wrap: nowrap;
+  height: clamp(248px, calc(100dvh - 360px), 382px);
+  gap: 4px;
+}
+.recording-workspace > * {
+  min-width: 0;
+}
+.recording-heading,
+.recording-kind,
+.recording-attachment-actions,
+.recording-footer,
+.recording-quiet,
+.recording-error {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.recording-heading {
+  position: relative;
+  min-height: var(--bar-control);
+  padding-left: var(--editor-inset);
+  color: var(--muted);
+  margin-bottom: 2px;
+}
+.floating .recording-heading {
+  -webkit-app-region: drag;
+}
+.recording-heading .window-tools {
+  margin-left: 0;
+  padding-right: 4px;
+}
+.recording-kind {
+  font: var(--text-caption-strong);
+  margin-right: auto;
+}
+.recording-heading :is(.recording-cancel, .recording-collapse) {
+  flex: none;
+  color: var(--muted);
+}
+.recording-heading .recording-cancel:enabled:is(:hover, :focus-visible) {
+  color: var(--red);
+  background: color-mix(in srgb, var(--red) 12%, transparent);
+}
+.recording-title-row {
+  flex: none;
+  margin-bottom: 4px;
+}
+.recording-body,
+.recording-editor {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  -webkit-app-region: no-drag;
+}
+.recording-body {
+  position: relative;
+}
+.recording-editor {
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.recorder.floating.recording-workspace .recording-kind {
+  position: absolute;
+  left: 80px;
+  right: 80px;
+  justify-content: center;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.recorder.floating.recording-workspace .recording-heading .window-tools {
+  margin-right: auto;
+  padding: 0;
+}
+.recorder.floating.recording-workspace {
+  -webkit-app-region: drag;
+}
+.recorder.recording-workspace .recording-heading button,
+.recorder.recording-workspace .recording-attachment-actions,
+.recorder.recording-workspace .recording-footer,
+.recorder.recording-workspace .recording-discard {
+  -webkit-app-region: no-drag;
+}
+
+.recorder.recording-workspace textarea {
+  display: block;
+  min-width: 0;
+  width: 100%;
+  resize: none;
+  margin: 0;
+  padding: 5px var(--editor-inset);
+  border: 0;
+  border-radius: 9px;
+  box-shadow: none;
+  background: transparent;
+  color: var(--ink);
+  caret-color: var(--accent-ink);
+  overflow-wrap: anywhere;
+}
+.recorder.recording-workspace .recording-draft-title {
+  field-sizing: content;
+  min-height: var(--bar-control);
+  max-height: none;
+  height: auto;
+  overflow: hidden;
+  font: var(--text-heading);
+  letter-spacing: var(--text-tracking-heading);
+}
+.recorder.floating .recording-draft-title {
+  font: var(--text-heading-large);
+}
+.recorder.recording-workspace div.recording-draft-title {
+  flex: none;
+  padding: 5px var(--editor-inset);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.recorder .recording-draft-title::placeholder {
+  color: var(--ink);
+  opacity: 0.76;
+}
+.recording-content {
+  display: flex;
+  flex: 1 0 auto;
+  min-height: 48px;
+  border-radius: 10px 10px 0 0;
+  background: var(--subtle);
+}
+.recorder.recording-workspace .recording-notes {
+  flex: 1;
+  field-sizing: content;
+  min-height: 48px;
+  height: auto;
+  overflow: hidden;
+  font: var(--text-body-small);
+}
+.recording-workspace .recording-notes::placeholder {
+  color: var(--muted);
+}
+.recorder.recording-workspace .recording-draft-title:read-write:focus,
+.recording-content:has(.recording-notes:read-write:focus),
+.recording-editor:has(.recording-notes:read-write:focus) + .recording-attachment-actions {
+  background: var(--control-fill);
+}
+.recording-workspace.is-dragging :is(.recording-content, .recording-attachment-actions) {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.recording-workspace button.icon:enabled:focus-visible:not(.stop, .recording-cancel),
+.recording-discard .secondary:enabled:focus-visible {
+  background: var(--control-hover);
+  color: var(--ink);
+}
+.recording-attachment-actions {
+  min-height: var(--bar-control);
+  padding: 0 var(--editor-inset) 3px;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  background: var(--subtle);
+  border-radius: 0 0 10px 10px;
+}
+.recording-attachment-actions .recording-attach {
+  margin-left: auto;
+  flex: none;
+}
+.recording-attachments {
+  list-style: none;
+  padding: 8px 4px 5px;
+  margin: 0;
+  display: flex;
+  isolation: isolate;
+  min-width: 0;
+  align-items: center;
+}
+.recording-attachments li,
+.recording-files-panel li {
+  position: relative;
+  flex: none;
+  width: 38px;
+  height: 38px;
+}
+.recording-attachments li + li {
+  margin-left: -9px;
+}
+.recording-attachments li:is(:hover, :focus-within) {
+  z-index: 2;
+}
+.recording-preview {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+  overflow: hidden;
+  width: 38px;
+  height: 38px;
+  padding: 2px;
+  border-radius: 7px;
+  background: light-dark(var(--bg), color-mix(in srgb, var(--panel) 86%, var(--ink)));
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--ink) 18%, transparent),
+    0 1px 3px rgb(0 0 0 / 0.16);
+}
+.recording-attachments .recording-preview {
+  transform: rotate(var(--attachment-angle));
+}
+.recording-preview:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.recording-preview img {
+  display: block;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 5px;
+  outline: 1px solid color-mix(in srgb, var(--ink) 10%, transparent);
+  outline-offset: -1px;
+}
+.recording-file-format {
+  font: var(--text-caption-strong);
+  font-size: 9px;
+  color: var(--ink);
+}
+.recording-attachments li:not(:last-child, :hover, :focus-within) .recording-file-format {
+  translate: -4px;
+}
+.recording-file-name {
+  display: none;
+}
+.recording-workspace .recording-file-remove {
+  position: absolute;
+  top: -9px;
+  right: -9px;
+  width: 25px;
+  height: 25px;
+  min-height: 0;
+  padding: 3px;
+  background: transparent;
+  border-radius: 50%;
+  z-index: 1;
+}
+.recording-file-remove svg {
+  background: var(--muted);
+  color: var(--bg);
+  border-radius: 50%;
+  box-sizing: content-box;
+  padding: 2px;
+}
+.recording-file-remove:is(:hover, :focus-visible) svg {
+  background: var(--ink);
+}
+.recording-workspace .recording-files-more {
+  height: var(--bar-control);
+  min-height: var(--bar-control);
+  min-width: var(--bar-control);
+  padding: 0 6px;
+  border-radius: 8px;
+  font: var(--text-caption-strong);
+  background: var(--control-fill);
+  color: var(--ink);
+  flex: none;
+}
+.recording-files-panel {
+  position: absolute;
+  z-index: 5;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  outline: none;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--bg);
+  box-shadow: var(--floating-edge);
+}
+.recording-files-panel ul {
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
+  gap: 14px 8px;
+  padding: 16px 12px 12px;
+  margin: 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.recording-files-panel li {
+  width: auto;
+  height: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.recording-files-panel .recording-file-name {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: var(--text-caption);
+  text-align: center;
+}
+.recording-files-panel .recording-file-remove {
+  right: calc(50% - 29px);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .recording-files-panel:not([inert]) .recording-file-name {
+    transition: opacity 130ms 95ms var(--ease);
+    @starting-style {
+      opacity: 0;
+    }
+  }
+  .recording-files-panel[inert] .recording-file-name {
+    opacity: 0;
+    transition: opacity 70ms;
+  }
+}
+@media (hover: hover) {
+  .recording-attachments li:not(:hover, :focus-within) .recording-file-remove,
+  .recording-files-panel li:not(:hover, :focus-within) .recording-file-remove {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+
+.recording-footer,
+.recording-discard {
+  margin-top: 4px;
+  background: var(--control-fill);
+  border-radius: var(--footer-radius);
+}
+.recording-footer {
+  --footer-inset: 4px;
+  gap: 4px;
+  padding: var(--footer-inset) var(--footer-inset) var(--footer-inset) 10px;
+}
+.recording-footer time {
+  font: var(--text-label);
+  font-variant-numeric: tabular-nums;
+  flex: none;
+}
+.recording-workspace .recording-footer button {
+  flex: none;
+}
+.recorder.recording-workspace .recording-footer .meters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: center;
+  justify-content: stretch;
+  gap: 3px;
+  min-width: 0;
+  padding: 0;
+  flex: 1;
+  margin-inline: 8px;
+}
+/* Fill each track while preserving the thickness of every sample. */
+.recorder.recording-workspace .recording-footer .meters .wave {
+  width: 100%;
+  min-width: 0;
+  justify-content: space-between;
+  gap: 2px;
+  height: 10px;
+}
+.recorder.recording-workspace .recording-footer .wave i {
+  height: 10px;
+  flex: 0 0 2px;
+  border-radius: 1px;
+}
+
+.recording-error,
+.recording-quiet {
+  font: var(--text-caption);
+  justify-content: space-between;
+}
+.recording-error {
+  margin: 0;
+  color: var(--red);
+}
+.recording-error span {
+  max-height: 36px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.recording-quiet button {
+  height: var(--bar-control);
+  color: var(--accent);
+}
+.recording-discard {
+  min-height: 0;
+  overflow-y: auto;
+  margin-top: auto;
+  padding: 10px;
+}
+.recording-discard strong {
+  font: var(--text-label);
+}
+.recording-discard p {
+  font: var(--text-body-small);
+  margin: 4px 0 10px;
+}
+.recording-discard > div {
+  display: flex;
+  gap: 6px;
+}
+.recording-discard button {
+  height: var(--bar-control);
+  min-height: var(--bar-control);
+  padding-inline: 6px;
+  flex: 1;
+}
+:root .recording-discard button.primary.danger:enabled {
+  background: #d62036;
+  color: white;
+}
+:root .recording-discard button.primary.danger:enabled:is(:hover, :focus-visible) {
+  background: #bf162b;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .recording-workspace .recording-content {
+    animation: enter 0.17s var(--ease);
+  }
+}
+
+:root .recorder.recording-workspace .recording-footer button.icon {
+  border-radius: calc(var(--footer-radius) - var(--footer-inset));
+}

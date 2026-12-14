@@ -1,3 +1,8 @@
+/* Task state colors stay semantic when the application accent changes. */
+:root {
+  --task-done-ink: light-dark(#147047, #80dcaa);
+  --task-active-ink: light-dark(#005ed4, #72b7ff);
+}
 .task-fields {
   font: var(--text-body-small);
   letter-spacing: var(--text-tracking);
@@ -60,7 +65,7 @@
 .task-status .rs-trigger > span {
   flex: 1;
 }
-:root .task-status:is(.task-status-active, .task-status-done) .rs-trigger > svg:first-child {
+:root .task-status.task-status-active .rs-trigger > svg:first-child {
   color: var(--accent-ink);
 }
 :root :is(.rd-timeline-row, .task-meta) .task-status .rs-trigger {
@@ -154,4 +159,11 @@
   color: var(--ink);
   outline: none;
   box-shadow: none;
+}
+
+:root .task-status.task-status-done .rs-trigger {
+  color: var(--task-done-ink);
+}
+:root .task-status.task-status-done .rs-trigger > svg:first-child {
+  color: var(--task-done-ink);
 }

@@ -1,4 +1,7 @@
 import { Suggestions, pendingItems } from './suggestions'
+import { validWebLink } from '../desktop/materials'
+import { MaterialAction, FileThumbnail } from './materials'
+import { useBrowserNavigation } from './navigation'
 import { transcriptGroups } from './transcript'
 import { Select, Range, DateTime } from './controls'
 import { createPortal } from 'react-dom'
@@ -18,6 +21,8 @@ import {
   CalendarClock,
   ListTodo,
   Folder,
+  FileText,
+  Link2,
   List,
   Monitor,
   Network,
@@ -99,8 +104,11 @@ export function pruneDrafts(entries: Entry[]) {
   const present = new Set(entries.map((e) => e.id))
   for (const id of drafts.keys()) if (!present.has(id)) drafts.delete(id)
 }
-let objectTarget: { id: string; at: number; channel?: Channel } | undefined
+export type ObjectPath = { entryId: string; topicId: string }[]
+export type DetailNavigation = { back: () => boolean; forward: () => boolean }
 const topicIcons = {
+  file: FileText,
+  link: Link2,
   person: User,
   project: Folder,
   term: Tag,
@@ -365,7 +373,10 @@ function topicLabel(topic: Topic) {
 }
 
 function hasTopicSegment(topic: Topic, entry: Entry) {
-  return entry.segments.length > 0 && (Boolean(topic.channel) || topic.origin !== 'manual')
+  return (
+    entry.segments.length > 0 &&
+    (Boolean(topic.channel) || (topic.origin !== 'manual' && !topic.noteQuote))
+  )
 }
 
 const newCustomType = 'custom-new'
@@ -385,6 +396,7 @@ export function TopicEditor({
   entries,
   remove,
   navigation,
+  jumpToSource,
   locked = false,
   close,
   save,
@@ -398,6 +410,7 @@ export function TopicEditor({
   entries: Entry[]
   locked?: boolean
   remove?: () => void
+  jumpToSource?: () => void
   navigation?: {
     openSource: (item: TopicOccurrence, evidence?: TopicEvidence) => void
     inspect: (key: string, occurrence?: TopicOccurrence) => void
@@ -411,6 +424,7 @@ export function TopicEditor({
   const [type, setType] = useState(topic ? topicTypeKey(topic) : (initialType ?? 'term'))
   const [customType, setCustomType] = useState('')
   const [title, setTitle] = useState(topic?.title ?? '')
+  const [url, setUrl] = useState(topic?.url ?? '')
   const [description, setDescription] = useState(topic?.description ?? '')
   const [aliases, setAliases] = useState((topic?.aliases ?? []).join(', '))
   const [progress, setProgress] = useState<Pick<Topic, 'done' | 'inProgress' | 'status'>>({
@@ -456,9 +470,17 @@ export function TopicEditor({
         !linked.includes(target.id) &&
         !topic?.related?.some((id) => index.byId.get(id) === topicKey(target)),
     )
-  const dirty =
-    topic &&
-    (type !== topicTypeKey(topic) ||
+  const dirty = !topic
+    ? !!(
+        title ||
+        description ||
+        aliases ||
+        related.length ||
+        customType ||
+        differs(taskFields, initialFields.current)
+      )
+    : type !== topicTypeKey(topic) ||
+      url !== (topic.url ?? '') ||
       title !== topic.title ||
       description !== (topic.description ?? '') ||
       aliases !== (topic.aliases ?? []).join(', ') ||
@@ -467,39 +489,17 @@ export function TopicEditor({
       progress.inProgress !== topic.inProgress ||
       differs(taskFields, initialFields.current) ||
       differs(related, topic.related ?? []) ||
-      !taskValid)
+      !taskValid
   const [navigationBlocked, setNavigationBlocked] = useState(false)
   function leave(action?: () => void) {
     if (!action || saving) return
     if (dirty) setNavigationBlocked(true)
     else action()
   }
-  useEffect(() => {
-    if (!navigation) return
-    function shortcuts(event: KeyboardEvent) {
-      const back = (event.metaKey && event.key === '[') || (event.altKey && event.key === 'ArrowLeft')
-      const forward =
-        (event.metaKey && event.key === ']') || (event.altKey && event.key === 'ArrowRight')
-      if (!back && !forward) return
-      event.preventDefault()
-      event.stopPropagation()
-      leave(back ? navigation?.back : navigation?.forward)
-    }
-    function mouse(event: MouseEvent) {
-      if (event.button !== 3 && event.button !== 4) return
-      event.preventDefault()
-      event.stopPropagation()
-      if (event.type === 'mouseup') leave(event.button === 3 ? navigation?.back : navigation?.forward)
-    }
-    window.addEventListener('keydown', shortcuts, true)
-    window.addEventListener('mouseup', mouse, true)
-    window.addEventListener('mousedown', mouse, true)
-    return () => {
-      window.removeEventListener('keydown', shortcuts, true)
-      window.removeEventListener('mouseup', mouse, true)
-      window.removeEventListener('mousedown', mouse, true)
-    }
-  }, [navigation, dirty, saving])
+  useBrowserNavigation((step) => {
+    if (step === 'forward') leave(navigation?.forward)
+    else leave(navigation?.back ?? close)
+  }, true)
   const parsedAliases = topicAliases(aliases.split(','), title)
   const validAliases =
     parsedAliases.length <= maxTopicAliases &&
@@ -507,8 +507,9 @@ export function TopicEditor({
   const canSave =
     !locked &&
     validAliases &&
+    (type !== 'link' || validWebLink(url.trim())) &&
     (type !== 'task' || taskValid) &&
-    !!title.trim() &&
+    (!!title.trim() || (type === 'task' && (!!description.trim() || !!taskFields.tags?.length))) &&
     (type !== newCustomType || !!customType.trim())
   const sourceIndex =
     row ??
@@ -530,8 +531,11 @@ export function TopicEditor({
       : undefined
     const next: Topic = {
       id: topic?.id ?? crypto.randomUUID(),
-      title: title.trim(),
+      title: title.trim() || t('Новая задача', 'New task'),
       type: name ? 'custom' : (type as TopicType),
+      ...(type === 'file' ? { file: topic?.file } : {}),
+      ...(type === 'link' ? { url: url.trim() } : {}),
+      noteQuote: topic?.noteQuote,
       customType: name,
       description: description.trim() || undefined,
       aliases: parsedAliases.length ? parsedAliases : undefined,
@@ -584,13 +588,14 @@ export function TopicEditor({
                 value={title}
                 onChange={(event) => setTitle(event.target.value)}
                 maxLength={Math.max(maxTopicTitle, topic?.title.length ?? 0)}
-                required
+                required={type !== 'task'}
                 autoFocus
               />
               <div className="object-editor-types">
                 {type !== 'task' && (
                   <Select
                     aria-label={t('Тип объекта', 'Object type')}
+                    disabled={type === 'file'}
                     value={type}
                     onChange={(event) => setType(event.target.value)}
                   >
@@ -598,6 +603,7 @@ export function TopicEditor({
                       .filter(
                         (value) =>
                           (value !== 'task' || prefs.showTasks) &&
+                          (value !== 'file' || topic?.type === 'file') &&
                           (value !== 'fact' || topic?.type === 'fact'),
                       )
                       .map((value) => (
@@ -621,6 +627,20 @@ export function TopicEditor({
                 </IconButton>
               </div>
             </div>
+            {type === 'link' && (
+              <input
+                aria-label={t('Адрес ссылки', 'Link URL')}
+                type="url"
+                required
+                placeholder="https://"
+                value={url}
+                onChange={(event) => setUrl(event.target.value)}
+                maxLength={4096}
+              />
+            )}
+            {entry && topic && (topic.file || (type === 'link' && topic.url && topic.url === url)) && (
+              <MaterialAction entryId={entry.id} topic={topic} />
+            )}
             {type === newCustomType && (
               <label className="object-custom-type">
                 <span>{t('Название типа', 'Type name')}</span>
@@ -702,8 +722,21 @@ export function TopicEditor({
             {sources && !navigation && (
               <details className="object-source-preview" aria-label={t('Источник', 'Source')}>
                 <summary>{t('Источник', 'Source')}</summary>
-                <strong>{sources.title}</strong>
+                {jumpToSource && sourceSegment ? (
+                  <button type="button" onClick={() => leave(jumpToSource)}>
+                    <ArrowUpRight size={14} />
+                    <strong>{sources.title}</strong>
+                    <time>{time(topic?.at ?? sourceSegment.start)}</time>
+                  </button>
+                ) : (
+                  <strong>{sources.title}</strong>
+                )}
                 {sourceSegment && <p>{sourceSegment.text}</p>}
+                {topic?.noteQuote && (
+                  <p>
+                    {t('Из заметок во время записи', 'From recording notes')} · {topic.noteQuote}
+                  </p>
+                )}
               </details>
             )}
           </fieldset>
@@ -750,11 +783,17 @@ export function TopicEditor({
                         className="object-source-occurrence"
                         onClick={() => leave(() => navigation.inspect(group.key, item))}
                       >
-                        <ObjectSymbol topic={item.topic} />
+                        <ObjectSymbol topic={item.topic} entryId={item.entry.id} />
                         {item.topic.title}
                       </button>
                     )}
                     {preview && <p>{preview}</p>}
+                    {item.topic.noteQuote && (
+                      <p>
+                        {t('Из заметок во время записи', 'From recording notes')} ·{' '}
+                        {item.topic.noteQuote}
+                      </p>
+                    )}
                     {item.topic.evidence?.map((quote, i) => (
                       <button
                         key={i}
@@ -1024,6 +1063,8 @@ export function Detail({
   dock,
   review,
   openSource,
+  channel,
+  navigation,
 }: {
   s: Snapshot
   e: Entry
@@ -1032,6 +1073,8 @@ export function Detail({
   dock?: ReactNode
   review?: boolean
   openSource: (id: string) => void
+  channel?: Channel
+  navigation?: Ref<DetailNavigation>
 }) {
   const [dockHost, setDockHost] = useState<HTMLElement | null>(null)
   useEffect(() => setDockHost(document.getElementById('detail-dock')), [])
@@ -1054,7 +1097,9 @@ export function Detail({
   const [tab, setTab] = useState<Tab>(() => {
     if (review && pendingItems(e, s).length) return 'objects'
     if (at >= 0 && e.segments.length) return 'transcript'
-    return notesFirst || (!e.segments.length && !!e.notes) || (e.kind === 'note' && !e.tracks.length)
+    return notesFirst ||
+      (!e.segments.length && !!(e.notes || e.recordingNotes)) ||
+      (e.kind === 'note' && !e.tracks.length)
       ? 'notes'
       : 'transcript'
   })
@@ -1067,7 +1112,10 @@ export function Detail({
   const transcript = useMemo(() => transcriptGroups(entry.segments), [entry.segments])
   const { showObjects, showTasks } = s.prefs
   const pending = pendingItems(base, s)
-  const topics = entry.objects.filter((topic) => topicEnabled(s.prefs, topic))
+  const topics = entry.objects.filter(
+    (topic) => topicEnabled(s.prefs, topic) || topic.file || topic.url,
+  )
+  const hasMaterials = topics.some((topic) => topic.file || topic.url)
   const hasAudio = s.media.includes(e.id) && e.duration > 0
   const analyzing = s.analyzing.includes(e.id)
   const locked = busy(e) || analyzing
@@ -1081,13 +1129,11 @@ export function Detail({
   useEffect(() => {
     if (at < 0 || !entry.segments.length || followedAt.current === at) return
     followedAt.current = at
-    const channel =
-      objectTarget?.id === e.id && objectTarget.at === at ? objectTarget.channel : undefined
     setTab('transcript')
     setSeekRequest((n) => n + 1)
     setSelected(segmentIndex(entry.segments, at, channel))
     player.current?.seek(at)
-  }, [at, e.id, entry.segments])
+  }, [at, channel, e.id, entry.segments])
   useEffect(() => {
     if (seekRequest === followedRequest.current) return
     followedRequest.current = seekRequest
@@ -1171,6 +1217,45 @@ export function Detail({
       toast(translateMessage(error instanceof Error ? error.message : String(error)))
     }
   }
+  const objectJump = useRef<{
+    topicId: string
+    editor: boolean
+    scroll: number
+    returned: boolean
+  } | null>(null)
+  function followTopic(topic: Topic, editor = false) {
+    objectJump.current = {
+      topicId: topic.id,
+      editor,
+      scroll: document.querySelector('main > .scroll')?.scrollTop ?? 0,
+      returned: false,
+    }
+    close()
+    jump(topic.at, topic.channel)
+  }
+  useImperativeHandle(navigation, () => ({
+    back() {
+      const previous = objectJump.current
+      if (!previous || previous.returned || tab !== 'transcript' || !(showObjects || showTasks))
+        return false
+      previous.returned = true
+      setTab('objects')
+      const topic = topics.find((item) => item.id === previous.topicId)
+      if (previous.editor && topic) setDialog({ kind: 'topic', topic })
+      requestAnimationFrame(() =>
+        document.querySelector('main > .scroll')?.scrollTo(0, previous.scroll),
+      )
+      return true
+    },
+    forward() {
+      const previous = objectJump.current
+      if (!previous?.returned || tab !== 'objects') return false
+      const topic = topics.find((item) => item.id === previous.topicId)
+      if (!topic) return false
+      followTopic(topic, previous.editor)
+      return true
+    },
+  }))
   function jump(at: number, channel?: Channel) {
     player.current?.seek(at)
     const row = segmentIndex(entry.segments, at, channel)
@@ -1352,12 +1437,20 @@ export function Detail({
                     ['transcript', t('Расшифровка', 'Transcript')],
                     ['notes', t('Заметка', 'Note')],
                   ] as const)),
-              ['objects', showObjects ? t('Объекты', 'Objects') : t('Задачи', 'Tasks')],
+              ['objects', showObjects || hasMaterials ? t('Объекты', 'Objects') : t('Задачи', 'Tasks')],
             ] as const
           )
-            .filter(([id]) => id !== 'objects' || showObjects || showTasks)
+            .filter(([id]) => id !== 'objects' || showObjects || showTasks || hasMaterials)
             .map(([id, label]) => (
-              <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)}>
+              <button
+                key={id}
+                type="button"
+                aria-pressed={tab === id}
+                onClick={() => {
+                  if (tab !== id) objectJump.current = null
+                  setTab(id)
+                }}
+              >
                 {label}
                 {id === 'objects' && pending.length > 0 && (
                   <span
@@ -1381,7 +1474,7 @@ export function Detail({
             />
           )}
           {tab === 'notes' && entry.notes && <CopyText text={entry.notes} />}
-          {tab === 'objects' && (
+          {tab === 'objects' && (showObjects || showTasks) && (
             <IconButton
               label={
                 showObjects ? t('Добавить объект', 'Add object') : t('Добавить задачу', 'Add task')
@@ -1481,6 +1574,15 @@ export function Detail({
         </section>
       )}
 
+      {tab === 'notes' && entry.recordingNotes?.trim() && (
+        <section className="recording-context">
+          <div>
+            <strong>{t('Заметки во время записи', 'Notes taken during recording')}</strong>
+            <p>{entry.recordingNotes}</p>
+          </div>
+          <CopyText text={entry.recordingNotes} />
+        </section>
+      )}
       {tab === 'notes' && (
         <section className="rd-notes" aria-label={t('Заметка', 'Note')}>
           <textarea
@@ -1513,24 +1615,14 @@ export function Detail({
       {tab === 'objects' && (
         <section
           aria-label={
-            showObjects
+            showObjects || hasMaterials
               ? t('Объекты записи', 'Recording objects')
               : t('Задачи записи', 'Recording tasks')
           }
         >
-          {pending.length > 0 && (
-            <Suggestions
-              key={pending.map((item) => item.id).join(',')}
-              entry={base}
-              topics={pending}
-              locked={locked || saving}
-              unsaved={!!draft}
-            />
-          )}
           {topics.length ? (
             <ul className="rd-topics">
               {topics.map((topic) => {
-                const Icon = topicIcons[topic.type]
                 const row = hasTopicSegment(topic, entry)
                   ? segmentIndex(entry.segments, topic.at, topic.channel)
                   : -1
@@ -1545,9 +1637,7 @@ export function Detail({
                         onChange={(patch) => putTopic({ ...topic, ...patch })}
                       />
                     ) : (
-                      <div className="rd-topic-symbol" data-type={topic.type}>
-                        <Icon size={17} />
-                      </div>
+                      <ObjectSymbol entryId={entry.id} topic={topic} />
                     )}
                     <button
                       className="rd-topic-text rd-topic-open"
@@ -1561,7 +1651,7 @@ export function Detail({
                       {row >= 0 && entry.kind !== 'dictation' && (
                         <button
                           className="rd-timestamp"
-                          onClick={() => jump(topic.at, topic.channel)}
+                          onClick={() => followTopic(topic)}
                           data-hint={segmentLabel(entry, entry.segments[row])}
                         >
                           {time(topic.at)}
@@ -1595,6 +1685,15 @@ export function Detail({
                     'Add an object or run AI analysis.',
                   )}
             </p>
+          )}
+          {pending.length > 0 && (
+            <Suggestions
+              key={pending.map((item) => item.id).join(',')}
+              entry={base}
+              topics={pending}
+              locked={locked || saving}
+              unsaved={!!draft}
+            />
           )}
         </section>
       )}
@@ -1638,6 +1737,11 @@ export function Detail({
           initialType={!showObjects ? 'task' : undefined}
           entry={entry}
           topic={dialog.topic}
+          jumpToSource={
+            dialog.topic && hasTopicSegment(dialog.topic, entry)
+              ? () => followTopic(dialog.topic!, true)
+              : undefined
+          }
           row={dialog.row}
           close={close}
           entries={s.entries.map((record) => (record.id === entry.id ? entry : record))}
@@ -1716,7 +1820,8 @@ function topicSources(group: TopicGroup) {
   return group.occurrences.filter(({ entry }) => !entry.objectRecord)
 }
 
-function ObjectSymbol({ topic }: { topic: Topic }) {
+function ObjectSymbol({ topic, entryId }: { topic: Topic; entryId: string }) {
+  if (topic.file) return <FileThumbnail file={topic.file} entryId={entryId} />
   const Icon = topicIcons[topic.type]
   return (
     <span className="rd-topic-symbol" data-type={topic.type}>
@@ -1737,12 +1842,26 @@ const objectViews = [
 
 type ObjectDialog = { kind: 'create' } | { kind: 'remove'; occurrence: TopicOccurrence }
 
-export function ObjectsView({ s, open }: { s: Snapshot; open: (id: string, at?: number) => void }) {
+export function ObjectsView({
+  s,
+  open,
+  restore,
+}: {
+  s: Snapshot
+  open: (id: string, at?: number, channel?: Channel, path?: ObjectPath) => void
+  restore?: ObjectPath
+}) {
   const [mode, setMode] = useState(objectsFilters.mode)
   const [filter, setFilter] = useState(objectsFilters.filter)
   const [dialog, setDialog] = useState<ObjectDialog>()
-  const [history, setHistory] = useState<TopicOccurrence[]>([])
-  const [historyIndex, setHistoryIndex] = useState(-1)
+  const [history, setHistory] = useState<TopicOccurrence[]>(() =>
+    (restore ?? []).flatMap(({ entryId, topicId }) => {
+      const entry = s.entries.find((row) => row.id === entryId)
+      const topic = entry?.objects.find((item) => item.id === topicId && topicEnabled(s.prefs, item))
+      return entry && topic ? [{ entry, topic, when: entry.createdAt + topic.at }] : []
+    }),
+  )
+  const [historyIndex, setHistoryIndex] = useState(history.length - 1)
   // Freeze the source revision while editing. A concurrent sync must not rebase a draft silently.
   const displayed = history[historyIndex]
   const language = locale()
@@ -1797,8 +1916,11 @@ export function ObjectsView({ s, open }: { s: Snapshot; open: (id: string, at?: 
     const at = evidence?.at ?? topic.at
     const channel = evidence?.channel ?? topic.channel
     const hasSegment = Boolean(evidence) || hasTopicSegment(topic, entry)
-    objectTarget = hasSegment ? { id: entry.id, at, channel } : undefined
-    open(entry.id, hasSegment ? at : undefined)
+    const path = history.slice(0, historyIndex + 1).map((item) => ({
+      entryId: item.entry.id,
+      topicId: item.topic.id,
+    }))
+    open(entry.id, hasSegment ? at : undefined, channel, path)
   }
 
   function inspect(key: string, occurrence = index.groups.get(key)?.primary) {
@@ -1842,7 +1964,7 @@ export function ObjectsView({ s, open }: { s: Snapshot; open: (id: string, at?: 
           />
         )}
         <button className="rd-occurrence" onClick={() => inspect(topicKey(topic), occurrence)}>
-          {topic.type !== 'task' && <ObjectSymbol topic={topic} />}
+          {topic.type !== 'task' && <ObjectSymbol topic={topic} entryId={entry.id} />}
           <span className="rd-topic-text">
             <strong>{topic.title}</strong>
             <span>

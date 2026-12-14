@@ -1,10 +1,21 @@
 import { Spinner } from './spinner'
 import { useRef, useState } from 'react'
-import { ArrowUpRight, Check, Copy, Mic, Pause, Pencil, Play, RotateCcw, Trash2 } from 'lucide-react'
+import { Check, Copy, Mic, Pencil, RotateCcw, Trash2 } from 'lucide-react'
 import { dictationText, type Entry, type Snapshot } from '../desktop/domain'
 import { t, translateMessage } from '../desktop/i18n'
 import { shortcutLabel } from './shortcut'
-import { busy, call, date, IconButton, Modal, stamp, time, toast, useAudioPlayer } from './common'
+import {
+  busy,
+  call,
+  date,
+  IconButton,
+  PlaybackButton,
+  Modal,
+  stamp,
+  time,
+  toast,
+  useAudioPlayer,
+} from './common'
 import { Range } from './controls'
 import './dictations.css'
 
@@ -63,7 +74,8 @@ function Audio({ e, compact = false }: { e: Entry; compact?: boolean }) {
           setPlaying(false)
         }}
       />
-      <IconButton
+      <PlaybackButton
+        playing={playing}
         label={playing ? t('Пауза', 'Pause') : t('Воспроизвести', 'Play')}
         onClick={() => {
           const player = audio.current
@@ -75,8 +87,8 @@ function Audio({ e, compact = false }: { e: Entry; compact?: boolean }) {
           }
         }}
       >
-        {playing ? <Pause size={16} /> : <Play size={16} />}
-      </IconButton>
+        {compact && time(e.duration)}
+      </PlaybackButton>
       {!compact && (
         <Range
           aria-label={t('Позиция воспроизведения', 'Playback position')}
@@ -95,10 +107,12 @@ function Audio({ e, compact = false }: { e: Entry; compact?: boolean }) {
           }}
         />
       )}
-      <span className="dictation-time">
-        {playing || position > 0 ? time(position) + ' / ' : ''}
-        {time(e.duration)}
-      </span>
+      {!compact && (
+        <span className="dictation-time">
+          {playing || position > 0 ? time(position) + ' / ' : ''}
+          {time(e.duration)}
+        </span>
+      )}
       {error && (
         <span className="dictation-error" role="status">
           {t('Не удалось воспроизвести', 'Playback failed')}
@@ -125,7 +139,7 @@ function Status({ e, s }: { e: Entry; s: Snapshot }) {
   return null
 }
 
-export function DictationList({ s, open }: { s: Snapshot; open: (id: string) => void }) {
+export function DictationList({ s }: { s: Snapshot }) {
   const entries = s.entries
     .filter((e) => e.kind === 'dictation' && !e.deleted)
     .sort((a, b) => b.createdAt - a.createdAt)
@@ -150,12 +164,6 @@ export function DictationList({ s, open }: { s: Snapshot; open: (id: string) => 
     <div className="dictation-list">
       {entries.map((e) => (
         <article className="dictation-row" key={e.id}>
-          <div className="dictation-row-meta">
-            <time dateTime={new Date(e.createdAt).toISOString()}>
-              {date(e.createdAt)} · {stamp(e.createdAt)}
-            </time>
-            <Status e={e} s={s} />
-          </div>
           {dictationText(e.segments) && <Copyable text={dictationText(e.segments)} compact />}
           <div className="dictation-row-actions">
             {s.media.includes(e.id) && e.duration > 0 ? (
@@ -163,10 +171,10 @@ export function DictationList({ s, open }: { s: Snapshot; open: (id: string) => 
             ) : (
               <span className="dictation-status">{time(e.duration)}</span>
             )}
-            <button className="dictation-open" onClick={() => open(e.id)}>
-              {t('Посмотреть', 'View')}
-              <ArrowUpRight size={14} />
-            </button>
+            <time className="dictation-row-date" dateTime={new Date(e.createdAt).toISOString()}>
+              {date(e.createdAt)} · {stamp(e.createdAt)}
+            </time>
+            <Status e={e} s={s} />
           </div>
         </article>
       ))}

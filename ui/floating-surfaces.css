@@ -12,8 +12,11 @@
 @supports (backdrop-filter: blur(1px)) {
   @media (prefers-reduced-transparency: no-preference) {
     :root[data-glass='true'] {
-      --floating-fill: light-dark(rgb(255 255 255 / 0.8), rgb(32 32 32 / 0.8));
-      --floating-filter: blur(30px) saturate(0.65);
+      --floating-fill: light-dark(rgb(255 255 255 / 0.84), rgb(32 32 32 / 0.86));
+      /* Fill the remaining alpha in the blurred layer. Otherwise sharp text
+         leaks back through the filter on transparent Electron windows. */
+      --floating-filter: blur(24px) saturate(1.15) drop-shadow(0 0 0 var(--bg))
+        drop-shadow(0 0 0 var(--bg));
     }
   }
 }
@@ -22,6 +25,7 @@
   :is(
     .rs-control .rs-popover,
     .audio-sources,
+    .recording-files-panel,
     .calendar-view .calendar-picker,
     .hint-bubble,
     dialog:modal
@@ -46,7 +50,19 @@
   inset: 0;
   color-scheme: inherit;
   background: light-dark(rgb(0 0 0 / 0.2), rgb(0 0 0 / 0.37));
-  backdrop-filter: blur(12px);
+  backdrop-filter: none;
+}
+
+@media (prefers-reduced-transparency: no-preference) {
+  /* A modal belongs to the top layer. Blur the original pixels once, behind
+     that layer, instead of drawing a blurred copy over the sharp window. */
+  :root:not(.mini) #root:has(dialog:modal) {
+    filter: blur(8px);
+  }
+  :root dialog:modal {
+    background: var(--floating-solid);
+    backdrop-filter: none;
+  }
 }
 
 @media (prefers-reduced-transparency: reduce) {
@@ -73,14 +89,7 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  :root
-    :is(
-      .rs-popover:popover-open,
-      .audio-sources:popover-open,
-      .calendar-picker,
-      .hint-bubble:popover-open,
-      dialog:modal
-    ) {
+  :root :is(.rs-popover:popover-open, .calendar-picker, .hint-bubble:popover-open, dialog:modal) {
     translate: 0 0;
     transition: translate 140ms var(--ease);
     @starting-style {

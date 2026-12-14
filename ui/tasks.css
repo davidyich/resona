@@ -1,7 +1,13 @@
+.scroll:has(.tasks-page) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
 .content:has(> .tasks-page) {
   display: flex;
   flex-direction: column;
-  min-height: 100%;
+  flex: 1;
+  min-height: 0;
   padding-bottom: 88px;
 }
 .tasks-page {
@@ -23,7 +29,9 @@
   font: var(--text-body-small);
   letter-spacing: var(--text-tracking);
   --task-tool-height: 34px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  flex: none;
+  min-width: 0;
 }
 .tasks-tools > button,
 .tasks-tools .rs-trigger,
@@ -36,6 +44,7 @@
   margin-left: auto;
 }
 .tasks-tools .segments {
+  flex: none;
   width: max-content;
   max-width: 100%;
 }
@@ -43,7 +52,9 @@
   padding-inline: 12px;
 }
 .tasks-project-filter {
-  max-width: min(100%, 180px);
+  flex: 0 1 144px;
+  min-width: 0;
+  max-width: 180px;
 }
 .task-group {
   margin-top: 20px;
@@ -68,9 +79,6 @@
   margin-block: 4px;
   padding: 8px 6px;
   gap: 6px;
-}
-.tasks-page .task-row:is(:hover, :focus-within) {
-  background: var(--control-fill);
 }
 :root .task-row .task-card-open {
   flex: 1;
@@ -134,7 +142,7 @@
   width: 30px;
 }
 .task-check[data-status='done'] {
-  color: var(--green);
+  color: var(--task-done-ink);
 }
 .task-check[aria-checked='mixed'] {
   color: var(--accent-ink);
@@ -219,13 +227,20 @@
   grid-auto-flow: column;
   grid-auto-columns: minmax(min(196px, 85%), 1fr);
   gap: 12px;
-  overflow-x: auto;
-  padding-bottom: 12px;
-  min-height: 280px;
-  flex: none;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  padding: 0 4px 12px;
+  margin-inline: -4px;
+  min-height: 0;
+  flex: 1;
+  align-items: start;
+  margin-top: 16px;
 }
 .task-board .task-group {
   padding: 12px 8px;
+  margin-top: 0;
+  min-height: 100%;
   background: var(--panel);
   border-radius: 12px;
 }
@@ -241,28 +256,52 @@
 .task-group[data-target] {
   box-shadow: inset 0 0 0 1.5px var(--accent-ink);
 }
-.task-status-settings {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.task-status-settings p,
-.task-status-settings small {
-  font: var(--text-caption);
-  letter-spacing: var(--text-tracking);
-  color: var(--muted);
-}
-.task-status-setting {
-  --status-control-height: 36px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.task-status-setting input {
-  min-width: 0;
+.task-list {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
   flex: 1;
+  padding: 0 4px 12px;
+  margin-inline: -4px;
 }
-.task-status-setting > :is(input, button) {
-  height: var(--status-control-height);
-  min-height: var(--status-control-height);
+.task-board .task-group[data-status='active'] {
+  background: color-mix(in srgb, var(--task-active-ink) 9%, var(--panel));
+}
+.task-board .task-group[data-status='done'] {
+  background: color-mix(in srgb, var(--task-done-ink) 10%, var(--panel));
+}
+.tasks-page .task-row:is(:hover, :focus-within) {
+  background: var(--bg);
+  box-shadow: 0 2px 6px light-dark(#191d2912, #00000030);
+}
+.task-group[data-status='done'] h2 {
+  color: var(--task-done-ink);
+}
+@container main (max-width: 650px) {
+  .tasks-tools {
+    gap: 5px;
+  }
+  .tasks-tools .segments > button {
+    padding-inline: 8px;
+  }
+  .tasks-tools .tasks-project-filter {
+    flex: 1 1 0;
+  }
+  .tasks-tools .rs-trigger {
+    padding-inline: 7px;
+    gap: 4px;
+  }
+  .tasks-tools > .primary {
+    flex: none;
+    padding-inline: 8px;
+    gap: 4px;
+  }
+}
+
+.task-list:empty {
+  display: none;
+}
+.tasks-page > .task-empty {
+  min-height: 0;
+  overflow: auto;
 }

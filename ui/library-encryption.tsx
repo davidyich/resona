@@ -131,7 +131,15 @@ function CopyPassword() {
   )
 }
 
-export function LibraryEncryption({ s }: { s: Snapshot }) {
+export function LibraryEncryption({
+  s,
+  password,
+  setPassword,
+}: {
+  s: Snapshot
+  password: string
+  setPassword: (value: string) => void
+}) {
   const [dialog, open] = useState<'encrypt' | 'decrypt' | 'save' | 'done'>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -152,11 +160,22 @@ export function LibraryEncryption({ s }: { s: Snapshot }) {
     if (busy) return
     setBusy(true)
     setError('')
+    let shared = password
+    if (plain && dialog === 'encrypt' && (!shared || (s.prefs.repo && s.prefs.encrypted))) {
+      shared = (await call<string>({ op: 'libraryPassword' }, setError)) || ''
+      if (!shared) {
+        setBusy(false)
+        return
+      }
+    }
     const saved = await call<boolean>(
-      { op: 'libraryEncryption', enabled: dialog !== 'decrypt' },
+      { op: 'libraryEncryption', enabled: dialog !== 'decrypt', password: shared || undefined },
       setError,
     )
-    if (saved) open(dialog === 'encrypt' ? 'done' : undefined)
+    if (saved) {
+      setPassword(dialog === 'decrypt' ? '' : shared)
+      open(dialog === 'encrypt' ? 'done' : undefined)
+    }
     setBusy(false)
   }
   const system = s.mac
@@ -192,12 +211,12 @@ export function LibraryEncryption({ s }: { s: Snapshot }) {
                     )
                   : s.mac
                     ? t(
-                        'Пароль защищён Связкой ключей macOS. Шифрование архива GitHub настраивается отдельно.',
-                        'macOS Keychain protects the password. GitHub archive encryption is separate.',
+                        'Пароль защищён Связкой ключей macOS. Новый архив GitHub использует тот же пароль.',
+                        'macOS Keychain protects the password. A new GitHub archive uses the same password.',
                       )
                     : t(
-                        'Пароль защищён вашей учётной записью Windows. Шифрование архива GitHub настраивается отдельно.',
-                        'Your Windows account protects the password. GitHub archive encryption is separate.',
+                        'Пароль защищён вашей учётной записью Windows. Новый архив GitHub использует тот же пароль.',
+                        'Your Windows account protects the password. A new GitHub archive uses the same password.',
                       )}
             </small>
           </span>
@@ -253,16 +272,16 @@ export function LibraryEncryption({ s }: { s: Snapshot }) {
                 {dialog === 'encrypt' && (
                   <p className="hint">
                     {t(
-                      'Resona создаст случайный пароль и зашифрует все записи, аудио и настройки, включая уже сохранённые. После этого пароль можно будет скопировать.',
-                      'Resona will generate a random password and encrypt existing and future recordings, audio and settings. You can copy the password afterwards.',
+                      'Resona зашифрует записи, аудио, настройки и свои копии Markdown паролем библиотеки. Новый архив GitHub использует этот же пароль. После включения его можно скопировать.',
+                      'Resona will encrypt recordings, audio, settings and its Markdown copies with the library password. A new GitHub archive uses the same password. You can copy it after enabling encryption.',
                     )}
                   </p>
                 )}
                 {dialog === 'decrypt' ? (
                   <p className="hint">
                     {t(
-                      'Resona расшифрует файлы и удалит ключ библиотеки. Записи, токены и ключи API будут видны всем, кто может читать эту папку.',
-                      'Resona will decrypt the files and remove the library key. Anyone who can read the folder will see recordings, tokens and API keys.',
+                      'Сначала сохраните пароль. Resona расшифрует файлы и удалит локальный ключ. Пароль подключённого зашифрованного архива GitHub сохранится. Записи, токены и ключи API будут доступны всем, кто может читать папку.',
+                      'Save the password first. Resona will decrypt the files and remove the local key. A connected encrypted GitHub archive keeps its password. Anyone who can read the folder can access recordings, tokens and API keys.',
                     )}
                   </p>
                 ) : (
@@ -283,6 +302,7 @@ export function LibraryEncryption({ s }: { s: Snapshot }) {
                 )}
                 {busy && <p role="status">{t('Обновляем библиотеку…', 'Updating library…')}</p>}
                 <div className="actions">
+                  {dialog === 'decrypt' && <CopyPassword />}
                   <button type="button" className="secondary" disabled={busy} onClick={close}>
                     {t('Отмена', 'Cancel')}
                   </button>

@@ -1,26 +1,27 @@
 {
   "name": "resona",
   "productName": "Resona",
-  "version": "0.1.17",
+  "version": "0.1.18",
   "private": true,
   "type": "module",
   "description": "Локальные записи встреч, заметки и диктовка",
   "main": "dist/main.cjs",
   "scripts": {
-    "native": "node scripts/ffmpeg.mjs && node native/audio/build.mjs && node native/capture/build.mjs && node native/keys/build.mjs",
+    "native": "node scripts/ffmpeg.mjs && node native/audio/build.mjs && node native/capture/build.mjs && node native/keys/build.mjs && node native/window/build.mjs",
     "bundle": "vite build && node scripts/bundle.mjs && node scripts/icons.mjs",
     "build": "npm run native && npm run bundle",
     "check": "tsc --noEmit",
     "start": "npm run bundle && electron .",
     "test": "node --import tsx --test tests/*.test.ts sync/*.test.ts",
-    "pack": "npm run build && electron-builder --dir --publish never",
-    "dist": "npm run build && electron-builder --publish never"
+    "pack": "npm run build && electron-builder --config scripts/sign-config.cjs --dir --publish never",
+    "dist": "npm run build && electron-builder --config scripts/sign-config.cjs --publish never"
   },
   "dependencies": {
     "koffi": "3.5.0",
     "transcribe-cpp": "0.6.0"
   },
   "devDependencies": {
+    "@electron/osx-sign": "1.3.3",
     "@resvg/resvg-js": "^2.6.2",
     "@types/node": "^24.10.1",
     "@types/react": "^19.2.0",

@@ -1,4 +1,9 @@
 import { execFile } from 'node:child_process'
+import { writeFile } from 'node:fs/promises'
+import { applicationIcon, trayIcon, updateApplicationIcons } from './app-icons'
+import { setupCompactMaterial } from './compact-material'
+import { RecordingDetails, thumbnailURL } from './recording-details'
+import { validWebLink } from './materials'
 import { existsSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
 import {
   defaultDictationShortcut,
@@ -12,6 +17,7 @@ import {
 import { validTaskStatuses } from './task-status'
 import { topicValid, topicEnabled, topicKey, topicKeys } from './objects'
 import { Updates, releasesUrl } from './updates'
+import { MacUpdates } from './mac-updates'
 import { applicationCleanupTarget, modelCleanupTarget } from './uninstall'
 import { shutdown as releaseModels } from '../speech/runtime'
 import { LibraryIndex } from './retrieval'
@@ -31,6 +37,7 @@ import {
 } from './i18n'
 import {
   app,
+  autoUpdater,
   BrowserWindow,
   clipboard,
   dialog,
@@ -50,9 +57,20 @@ import { release } from 'node:os'
 import { dirname, join } from 'node:path'
 import { ImportQueue, audioExtensions, videoExtensions } from './imports'
 import { KeyStoreUnavailable, PasswordError, Vault } from './vault'
-import { captureQuery, permissions, request, Keys, helper, mac, probeKeys } from './system'
+import { SyncSchedule } from './sync-schedule'
+import {
+  captureQuery,
+  permissions,
+  request,
+  Keys,
+  helper,
+  mac,
+  probeKeys,
+  refreshAudioAccess,
+} from './system'
 import {
   entry,
+  maxRecordingPreviewBytes,
   validSectionOrder,
   accents,
   normalizeAccent,
@@ -87,7 +105,7 @@ protocol.registerSchemesAsPrivileged([
 const initialShortcut = defaultDictationShortcut()
 if (process.argv.includes('--diagnose-dictation')) {
   void app.whenReady().then(async () => {
-    const hook = await probeKeys(initialShortcut)
+    const [hook] = await Promise.all([probeKeys(), refreshAudioAccess()])
     process.stdout.write(
       JSON.stringify({ version: app.getVersion(), ...permissions(), hook }) + '\n',
       () => app.exit(),
@@ -157,9 +175,33 @@ let selectedMode: 'library' | 'mini' = 'library'
 function notifyAccess() {
   if (bootPhase !== 'opening') broadcast('boot', bootState())
 }
-async function checkSetupKeys() {
-  keyProbeReady = await probeKeys(initialShortcut)
+async function checkSetupKeys(fresh = false) {
+  keyProbeReady = await probeKeys(fresh)
   notifyAccess()
+}
+// A change in System Settings may reach the responsible process after the
+// window regains focus. A silent probe never records audio or requests access.
+async function refreshPermissions(reason: 'focus' | 'panel' | 'repairKeys' = 'panel') {
+  const freshAudio = await refreshAudioAccess()
+  if (quitting || draining || updateInstalling) return false
+  if (freshAudio) {
+    const access = permissions()
+    for (const id of ['mic', 'system'] as const) {
+      if (access[id] !== 'granted') verified[id] = signal[id] = false
+    }
+  }
+  if (!keys) {
+    if (bootPhase !== 'opening') await checkSetupKeys(reason === 'repairKeys')
+    return freshAudio
+  }
+  if (!recorder && (reason === 'repairKeys' || (vault.prefs.listen && setupComplete()))) {
+    const ready = !mac || (await probeKeys(reason === 'repairKeys'))
+    if (quitting || draining || updateInstalling || recorder) return false
+    if (ready) configureKeys()
+    else if (keys.ready && keys.issue !== 'failed') keys.stop()
+  }
+  update()
+  return freshAudio
 }
 let library: BrowserWindow,
   mini: BrowserWindow | undefined,
@@ -225,8 +267,15 @@ async function checkAudio(micId: string) {
   signal.system = verified.system && !!result.systemSignal
 }
 
+let recordingDetails: RecordingDetails | undefined
+let finalizingCapture: Promise<void> | undefined
 function snapshot(compact = false): Snapshot {
-  const entries = compact ? [] : vault.all()
+  const live = recordingDetails
+  const entries = compact
+    ? live && !live.discarded
+      ? [live.view(vault.get(live.id))]
+      : []
+    : vault.all().map((entry) => (live?.id === entry.id ? live.view(entry) : entry))
   return {
     ...windowState(compact),
     entries,
@@ -310,9 +359,12 @@ function update() {
 }
 // Keep the full renderer mounted so a draft, scroll position or selection survives collapse.
 const bar = { width: 362, height: 76 }
+const expandedBar = { width: bar.width, height: 322 }
+let recordingBounds: Electron.Rectangle | undefined
 let miniReady = false
 let pendingMini: 'active' | 'inactive' | undefined
 let collapsedBounds: Electron.Rectangle | undefined
+let sourceSide: 'above' | 'below' = 'above'
 function fit(bounds: Electron.Rectangle) {
   const area = screen.getDisplayMatching(bounds).workArea
   const x = Math.max(area.x, Math.min(bounds.x, area.x + area.width - bounds.width))
@@ -320,9 +372,10 @@ function fit(bounds: Electron.Rectangle) {
   return { ...bounds, x, y }
 }
 function resizeMini(expanded: boolean) {
-  if (!mini || mini.isDestroyed()) return
+  if (!mini || mini.isDestroyed() || recordingBounds) return
   if (expanded) {
-    if (!mini.isVisible() || collapsedBounds) return
+    if (!mini.isVisible()) return
+    if (collapsedBounds) return sourceSide
     collapsedBounds = mini.getBounds()
     const area = screen.getDisplayMatching(collapsedBounds).workArea
     const height = 368
@@ -331,10 +384,30 @@ function resizeMini(expanded: boolean) {
     const below = spaceAbove < height - bar.height && spaceBelow > spaceAbove
     const y = collapsedBounds.y + (below ? 0 : bar.height - height)
     mini.setBounds(fit({ ...collapsedBounds, height, y }))
-    return below ? 'below' : 'above'
+    sourceSide = below ? 'below' : 'above'
+    return sourceSide
   } else if (collapsedBounds) {
     mini.setBounds(fit(collapsedBounds))
     collapsedBounds = undefined
+  }
+}
+function fitRecordingWidget() {
+  if (!mini || mini.isDestroyed()) return
+  if (recordingDetails && !recordingBounds) {
+    resizeMini(false)
+    const previous = mini.getBounds()
+    const area = screen.getDisplayMatching(previous).workArea
+    const width = Math.min(area.width, expandedBar.width)
+    const height = Math.min(area.height, expandedBar.height)
+    const x = previous.x + Math.round((previous.width - width) / 2)
+    const y = previous.y + previous.height - height
+    const next = fit({ x, y, width, height })
+    recordingBounds = { ...bar, x: previous.x - next.x, y: previous.y - next.y }
+    mini.setBounds(next)
+  } else if (!recordingDetails && recordingBounds) {
+    const { x, y } = mini.getBounds()
+    mini.setBounds(fit({ ...bar, x: x + recordingBounds.x, y: y + recordingBounds.y }))
+    recordingBounds = undefined
   }
 }
 function hideMini() {
@@ -346,6 +419,7 @@ function hideMini() {
 }
 function showLibrary() {
   if (!library || library.isDestroyed()) return
+  restoreDock()
   selectedMode = 'library'
   hideMini()
   if (library.isMinimized()) library.restore()
@@ -357,6 +431,7 @@ function revealMini() {
   const inactive = pendingMini === 'inactive'
   pendingMini = undefined
   if (inactive && library.isVisible() && !library.isMinimized()) return
+  fitRecordingWidget()
   library.hide()
   if (inactive) mini.showInactive()
   else mini.show()
@@ -367,6 +442,7 @@ function showMini(inactive = false) {
     return
   }
   if (!inactive) {
+    restoreDock()
     selectedMode = 'mini'
     reminderWindow = false
   }
@@ -374,8 +450,8 @@ function showMini(inactive = false) {
   if (!mini || mini.isDestroyed()) {
     miniReady = false
     collapsedBounds = undefined
+    recordingBounds = undefined
     mini = buildWindow(true)
-    setMaterial(mini, vault.prefs.glass)
     const { x, y, width, height } = screen.getDisplayMatching(library.getBounds()).workArea
     mini.setBounds(
       fit({ ...bar, x: x + Math.round((width - bar.width) / 2), y: y + height - bar.height - 18 }),
@@ -389,6 +465,7 @@ function showMini(inactive = false) {
     revealMini()
   }
 }
+let keyNotice = ''
 function alertUser(message: string) {
   notice = message
   update()
@@ -433,30 +510,30 @@ function setupComplete() {
 }
 
 function configureKeys() {
+  if (!vault.prefs.listen && notice === keyNotice) notice = ''
   keys.configure(
     !cleaningModels && !editingMeetingKey && vault.prefs.listen && setupComplete(),
     vault.prefs.hotkey,
     vault.prefs.handsFreeHotkey,
   )
 }
-function setMaterial(win: BrowserWindow, glass: boolean) {
+// Native materials cover the entire window, including the transparent margin
+// and popover space around the compact recorder. Its surface is drawn in CSS.
+function setLibraryMaterial(glass: boolean) {
   if (mac) {
-    win.setVibrancy(glass ? 'under-window' : null)
-    win.setBackgroundColor('#00000000')
+    library.setVibrancy(glass ? 'under-window' : null)
+    library.setBackgroundColor('#00000000')
   } else {
     const acrylic = Number(release().split('.')[2]) >= 22621
-    if (acrylic) win.setBackgroundMaterial(glass ? 'acrylic' : 'none')
-    win.setBackgroundColor(
-      win === mini || (glass && acrylic)
-        ? '#00000000'
-        : nativeTheme.shouldUseDarkColors
-          ? '#101010'
-          : '#ffffff',
+    if (acrylic) library.setBackgroundMaterial(glass ? 'acrylic' : 'none')
+    library.setBackgroundColor(
+      glass && acrylic ? '#00000000' : nativeTheme.shouldUseDarkColors ? '#101010' : '#ffffff',
     )
   }
 }
 function buildWindow(compact: boolean) {
   const win = new BrowserWindow({
+    icon: applicationIcon({ dark: nativeTheme.shouldUseDarkColors, recording: !!recorder }),
     width: compact ? bar.width : 1030,
     height: compact ? bar.height : 748,
     minWidth: compact ? bar.width : 560,
@@ -470,7 +547,6 @@ function buildWindow(compact: boolean) {
       ? {
           resizable: false,
           transparent: true,
-          ...(mac ? { visualEffectState: 'active' as const } : {}),
           alwaysOnTop: vault.prefs.pinned,
           skipTaskbar: true,
           hasShadow: false,
@@ -488,6 +564,7 @@ function buildWindow(compact: boolean) {
       spellcheck: false,
     },
   })
+  if (compact && mac) setupCompactMaterial(win)
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (
       !compact &&
@@ -531,7 +608,8 @@ function buildWindow(compact: boolean) {
     win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })
   else
     win.on('focus', () => {
-      if (keys) {
+      if (mac) void refreshPermissions('focus')
+      else if (keys) {
         configureKeys()
         update()
       } else if (bootPhase !== 'opening') void checkSetupKeys()
@@ -543,6 +621,58 @@ function hideWindows() {
   hideMini()
   library.hide()
 }
+function restoreDock() {
+  if (mac && app.dock && !app.dock.isVisible()) void app.dock.show()
+}
+
+// Give the accelerator its own menu item. System termination, updates and the
+// explicit Quit actions must still go through the normal before-quit handler.
+let menuKey = ''
+function configureMacMenu() {
+  const { quitToTray, uiLanguage } = vault.prefs
+  const key = uiLanguage + quitToTray
+  if (key === menuKey) return
+  menuKey = key
+  const actions: Electron.MenuItemConstructorOptions[] = [
+    { role: 'about' },
+    { type: 'separator' },
+    { role: 'services' },
+    { type: 'separator' },
+    { role: 'hide' },
+    { role: 'hideOthers' },
+    { role: 'unhide' },
+    { type: 'separator' },
+  ]
+  if (quitToTray)
+    actions.push({
+      id: 'hide-in-menu-bar',
+      label: t('Свернуть в строку меню', 'Hide in Menu Bar'),
+      accelerator: 'Command+Q',
+      click: () => {
+        hideWindows()
+        app.dock?.hide()
+      },
+    })
+  actions.push({
+    id: 'quit-resona',
+    label: t('Выйти из Resona', 'Quit Resona'),
+    accelerator: quitToTray ? undefined : 'Command+Q',
+    click: () => app.quit(),
+  })
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate([
+      { label: 'Resona', submenu: actions },
+      { role: 'fileMenu' },
+      { role: 'editMenu' },
+      { role: 'viewMenu' },
+      { role: 'windowMenu' },
+      {
+        role: 'help',
+        submenu: [{ label: t('Помощь по Resona', 'Resona Help'), click: () => showSupport('help') }],
+      },
+    ]),
+  )
+}
 function toggleWindows() {
   if (pendingMini || mini?.isVisible() || (library.isVisible() && !library.isMinimized())) hideWindows()
   else if (selectedMode === 'mini') showMini()
@@ -553,13 +683,31 @@ function showSupport(page: 'help' | 'updates') {
   showLibrary()
   library.webContents.send('support', page)
 }
+let updateInstalling = false
+const macUpdates =
+  mac && app.isPackaged
+    ? new MacUpdates(
+        join(process.execPath, '../../..'),
+        app.getVersion(),
+        app.getPath('temp'),
+        autoUpdater,
+      )
+    : undefined
 const updates = new Updates(
   app.getVersion(),
   mac ? 'dmg' : existsSync(join(process.execPath, '..', 'Uninstall Resona.exe')) ? 'exe' : 'zip',
   (state) => {
     if (!library.isDestroyed()) library.webContents.send('updates', state)
   },
+  macUpdates && (() => macUpdates.eligible()),
 )
+const waitForUpdate = () =>
+  Error(
+    t(
+      'Готовим обновление. Дождитесь перезапуска.',
+      'Preparing the update. Wait for Resona to restart.',
+    ),
+  )
 async function updateCommand(cmd: Extract<Command, { op: 'updates' }>) {
   switch (cmd.action) {
     case 'status':
@@ -578,7 +726,18 @@ async function updateCommand(cmd: Extract<Command, { op: 'updates' }>) {
       )
     case 'open':
       return updates.open(async (file) => {
-        if (recorder || jobs.busy || syncing || imports?.busy || checkingVoice || transfers.size)
+        const busy = () =>
+          recorder ||
+          jobs.busy ||
+          jobs.analyzing.size ||
+          summarizing ||
+          syncing ||
+          changingProtection ||
+          imports?.busy ||
+          checkingVoice ||
+          cleaningModels ||
+          transfers.size
+        if (busy())
           throw Error(
             t(
               'Дождитесь окончания записи и обработки.',
@@ -586,16 +745,46 @@ async function updateCommand(cmd: Extract<Command, { op: 'updates' }>) {
             ),
           )
         if (!library.isFocused()) throw Error(t('Вернитесь в Resona.', 'Return to Resona.'))
-        const error = await shell.openPath(file)
-        if (error)
-          throw Error(
-            t(
-              'Не удалось открыть пакет. Проверьте папку «Загрузки».',
-              'Could not open the package. Check Downloads.',
-            ),
-          )
-        if (!recorder && !jobs.busy && !syncing && !imports?.busy && !checkingVoice && !transfers.size)
-          app.quit()
+        if (macUpdates && updates.state.installation === 'restart' && updates.state.latest) {
+          updateInstalling = true
+          updates.installing()
+          try {
+            await macUpdates.install(
+              file,
+              updates.state.latest,
+              () => {
+                if (busy() || draining) throw Error('Application became busy')
+              },
+              prepareQuit,
+            )
+          } catch {
+            updateInstalling = false
+            // A native handoff can fail after shortcuts and recordings are stopped.
+            // Reopen the unchanged app instead of leaving a half-closed session.
+            if (quitting) {
+              app.relaunch()
+              app.quit()
+            } else updates.manual()
+          }
+          return
+        }
+        updateInstalling = true
+        try {
+          const error = await shell.openPath(file)
+          if (error)
+            throw Error(
+              t(
+                'Не удалось открыть пакет. Проверьте папку «Загрузки».',
+                'Could not open the package. Check Downloads.',
+              ),
+            )
+          if (!busy()) {
+            await prepareQuit()
+            app.quit()
+          }
+        } finally {
+          updateInstalling = false
+        }
       })
   }
 }
@@ -608,10 +797,9 @@ function trayCommand(cmd: Command) {
 }
 function trayStatus() {
   const active = recorder?.state
-  const icon = nativeImage
-    .createFromPath(join(__dirname, active ? 'active.png' : mac ? 'tray.png' : 'tray-win.png'))
-    .resize({ width: mac ? 18 : 24 })
-  if (mac && !active) icon.setTemplateImage(true)
+  const iconState = { dark: nativeTheme.shouldUseDarkColors, recording: !!active }
+  const icon = trayIcon(iconState)
+  updateApplicationIcons({ ...iconState, windows: BrowserWindow.getAllWindows() })
   if (!tray) {
     tray = new Tray(icon)
     tray.on('click', toggleWindows)
@@ -645,13 +833,13 @@ function trayStatus() {
               source: input.name,
             }),
         },
-        {
-          label: t('Голосовая заметка', 'Record voice note'),
-          enabled: setupComplete(),
-          click: () =>
-            trayCommand({ op: 'start', kind: 'note', mic: true, pid: 0, source: 'Микрофон' }),
-        },
       ]
+  if (!active && vault.prefs.voiceNotesEnabled)
+    actions.push({
+      label: t('Голосовая заметка', 'Record voice note'),
+      enabled: setupComplete(),
+      click: () => trayCommand({ op: 'start', kind: 'note', mic: true, pid: 0, source: 'Микрофон' }),
+    })
   const menu = Menu.buildFromTemplate([
     ...actions,
     {
@@ -691,11 +879,48 @@ function trayStatus() {
     { label: t('Выйти из Resona', 'Quit Resona'), click: () => app.quit() },
   ])
   if (mac) {
+    configureMacMenu()
     tray.removeAllListeners('right-click')
     tray.on('right-click', () => tray.popUpContextMenu(menu))
   } else tray.setContextMenu(menu)
 }
+function previewImage(data: Buffer) {
+  try {
+    const image = nativeImage.createFromBuffer(data)
+    if (image.isEmpty()) return
+    const { width, height } = image.getSize()
+    const small =
+      Math.max(width, height) <= 160
+        ? image
+        : image.resize(width > height ? { width: 160 } : { height: 160 })
+    // JPEG turns transparent pixels (including rounded screenshot corners) black.
+    const pixels = small.toBitmap()
+    for (let i = 3; i < pixels.length; i += 4) {
+      if (pixels[i] === 255) continue
+      const png = small.toPNG()
+      if (png.length <= maxRecordingPreviewBytes) return png
+      // Even an uncompressible 112 × 112 RGBA image fits in the thumbnail budget.
+      return small.resize(width > height ? { width: 112 } : { height: 112 }).toPNG()
+    }
+    return small.toJPEG(82)
+  } catch {
+    return undefined
+  }
+}
+function detailsFor(id: string) {
+  if (!recordingDetails || recordingDetails.id !== id || recordingDetails.discarded)
+    throw Error(t('Запись завершена.', 'The recording has ended.'))
+  return recordingDetails
+}
 function begin(kind: Kind, pid: number | number[] = 0, mic = true, source = '', target?: number) {
+  if (updateInstalling) throw waitForUpdate()
+  if (kind === 'note' && !vault.prefs.voiceNotesEnabled)
+    throw Error(
+      t(
+        'Голосовые заметки отключены в настройках голоса.',
+        'Voice notes are disabled in Voice settings.',
+      ),
+    )
   if (changingProtection) throw waitForConversion()
   if (cleaningModels) throw Error(t('Дождитесь удаления моделей.', 'Wait for model cleanup to finish.'))
   if (recorder) throw Error('Сначала завершите текущую запись')
@@ -708,9 +933,9 @@ function begin(kind: Kind, pid: number | number[] = 0, mic = true, source = '', 
   )
     throw Error('Выберите источник звука')
   if (mac && (mic || kind !== 'meeting') && permissions().mic !== 'granted' && !verified.mic)
-    throw Error('Разрешите микрофон в разделе «Доступ»')
+    throw Error('Разрешите микрофон в разделе «Клавиши и доступ»')
   if (kind === 'meeting' && mac && permissions().system !== 'granted' && !verified.system)
-    throw Error('Разрешите системный звук в разделе «Доступ»')
+    throw Error('Разрешите системный звук в разделе «Клавиши и доступ»')
   if (kind === 'dictation' && !models.some((m) => m.id === vault.prefs.dictation && m.installed))
     throw Error('Скачайте модель диктовки в настройках голоса')
   const title = {
@@ -760,22 +985,48 @@ function begin(kind: Kind, pid: number | number[] = 0, mic = true, source = '', 
       console.warn(errorText(err))
     }
   }
+  const details =
+    kind === 'dictation'
+      ? undefined
+      : new RecordingDetails(
+          vault,
+          item.id,
+          update,
+          (error) => alertUser(errorText(error)),
+          previewImage,
+        )
+  recordingDetails = details
+  fitRecordingWidget()
   trayStatus()
   update()
-  current.done
+  finalizingCapture = current.done
+    .finally(() => details?.finish())
     .then(() => {
+      if (details?.discarded) return
       if (kind === 'dictation') overlay.processing(item.id)
       jobs.afterCapture(item.id, insert, draft)
     })
     .catch((error) => {
       const message = errorText(error)
       overlay.finish(item.id, false)
-      if (vault.get(item.id).tracks.length) vault.update(item.id, { message, status: 'failed' })
+      if (details?.discarded) return alertUser(message)
+      const saved = vault.get(item.id)
+      if (
+        saved.tracks.length ||
+        saved.objects.length ||
+        saved.recordingNotes?.trim() ||
+        saved.titleSource === 'manual'
+      )
+        vault.update(item.id, { message, status: 'failed' })
       else vault.remove(item.id)
       alertUser(message)
     })
     .finally(() => {
       recorder = undefined
+      recordingDetails = undefined
+      sentRevision = undefined
+      finalizingCapture = undefined
+      fitRecordingWidget()
       if (reminderWindow) hideMini()
       trayStatus()
       update()
@@ -783,26 +1034,27 @@ function begin(kind: Kind, pid: number | number[] = 0, mic = true, source = '', 
 }
 function keyEvent(event: string, id?: number) {
   try {
+    if (event === 'ready' && notice === keyNotice) notice = ''
     if (event === 'miss')
       alertUser('Фокус изменился или вставка недоступна. Текст сохранён в диктовках.')
-    else if (event === 'denied' && vault.prefs.listen && setupComplete())
-      alertUser(
+    else if (event === 'denied' && vault.prefs.listen && setupComplete()) {
+      keyNotice =
         keys.issue === 'input'
           ? t(
-              'Разрешите мониторинг ввода в настройках доступа.',
-              'Allow Input Monitoring in Access settings.',
+              'Разрешите мониторинг ввода в разделе «Клавиши и доступ».',
+              'Allow Input Monitoring in Shortcuts & access.',
             )
           : keys.issue === 'failed'
             ? t(
-                'Клавиши не запустились. Повторите проверку в разделе «Доступ».',
-                'Shortcut unavailable. Retry the check in Access.',
+                'Клавиши не запустились. Повторите проверку в разделе «Клавиши и доступ».',
+                'Shortcut unavailable. Retry the check in Shortcuts & access.',
               )
             : t(
-                'Для глобальной диктовки разрешите универсальный доступ в разделе «Доступ».',
-                'Allow Accessibility in Access to dictate in other apps.',
-              ),
-      )
-    else if (event === 'down' || event === 'toggle') {
+                'Настройте доступ для диктовки в разделе «Клавиши и доступ».',
+                'Set up dictation in Shortcuts & access to dictate in other apps.',
+              )
+      alertUser(keyNotice)
+    } else if (event === 'down' || event === 'toggle') {
       if (recorder?.state.kind === 'dictation') {
         if (recorder.state.handsFree) recorder.stop()
         else if (event === 'toggle') recorder.state.handsFree = true
@@ -840,6 +1092,7 @@ async function importFile(kind: 'meeting' | 'note' = 'meeting', dropped?: string
     if (result.canceled) return
     paths = result.filePaths
   }
+  if (updateInstalling) throw waitForUpdate()
   return imports.add(paths, kind)
 }
 const connection = (p: Settings) => ({
@@ -849,7 +1102,12 @@ const connection = (p: Settings) => ({
   passphrase: p.keys.passphrase,
   token: p.keys.token,
 })
+const syncSchedule = new SyncSchedule()
 async function sync(auto = false, setup?: Extract<Command, { op: 'connectSync' }>) {
+  if (updateInstalling) {
+    if (auto) return false
+    throw waitForUpdate()
+  }
   if (syncing || changingProtection) return false
   if (setup && !setupComplete()) return false
   if (jobs.busy || recorder || imports?.busy) {
@@ -857,6 +1115,7 @@ async function sync(auto = false, setup?: Extract<Command, { op: 'connectSync' }
     throw Error('Дождитесь окончания записи и обработки')
   }
   syncing = true
+  syncSchedule.started(Date.now())
   syncFailed = false
   syncText = 'Подключаемся к GitHub'
   update()
@@ -894,6 +1153,7 @@ async function sync(auto = false, setup?: Extract<Command, { op: 'connectSync' }
         encrypted: options.encrypted,
         audio: options.audio,
         autoSync: setup.autoSync,
+        syncMinutes: setup.syncMinutes ?? 2,
         keys: { ...vault.prefs.keys, token: options.token, passphrase: options.passphrase },
       })
       configureKeys()
@@ -919,6 +1179,7 @@ async function sync(auto = false, setup?: Extract<Command, { op: 'connectSync' }
   }
 }
 async function command(cmd: Command) {
+  if (updateInstalling && cmd.op !== 'snapshot') throw waitForUpdate()
   if (cleaningModels && cmd.op !== 'snapshot')
     throw Error(t('Дождитесь удаления моделей.', 'Wait for model cleanup to finish.'))
   switch (cmd.op) {
@@ -930,6 +1191,7 @@ async function command(cmd: Command) {
       return resizeMini(cmd.active)
     case 'recordMode':
       if (cmd.value !== 'meeting' && cmd.value !== 'note') return
+      if (cmd.value === 'note' && !vault.prefs.voiceNotesEnabled) return
       recordMode = cmd.value
       break
     case 'libraryEncryption': {
@@ -949,7 +1211,7 @@ async function command(cmd: Command) {
             'Wait for recording, processing and sync to finish.',
           ),
         )
-      changingProtection = vault.setEncryption(cmd.enabled)
+      changingProtection = vault.setEncryption(cmd.enabled, cmd.password)
       try {
         await changingProtection
         return true
@@ -957,12 +1219,6 @@ async function command(cmd: Command) {
         changingProtection = undefined
         update()
       }
-    }
-    case 'openObjectsFolder': {
-      if (!vault.prefs.markdownObjects) return false
-      const error = await shell.openPath(vault.objectsFolder)
-      if (error) throw Error(error)
-      return true
     }
     case 'summary': {
       const data = await daySummary(
@@ -992,12 +1248,10 @@ async function command(cmd: Command) {
       return (await captureQuery('list')).apps
     case 'access': {
       await request(cmd.what)
-      if (cmd.what === 'keys') configureKeys()
-      break
+      return refreshPermissions()
     }
     case 'permissions':
-      configureKeys()
-      break
+      return refreshPermissions()
     case 'dictationShortcut':
       return command({
         op: 'settings',
@@ -1051,6 +1305,8 @@ async function command(cmd: Command) {
       configureKeys()
       shortcuts.capture(cmd.active, vault.prefs)
       return
+    case 'libraryPassword':
+      return vault.libraryPassword()
     case 'copyLibraryPassword':
     case 'copyPhrase': {
       const phrase =
@@ -1121,9 +1377,20 @@ async function command(cmd: Command) {
         (cmd.encrypted && !cmd.passphrase.trim()) ||
         ![cmd.encrypted, cmd.audio, cmd.autoSync, cmd.existing].every(
           (flag) => typeof flag === 'boolean',
-        )
+        ) ||
+        (cmd.syncMinutes !== undefined && ![2, 5, 10, 1440].includes(cmd.syncMinutes))
       )
         throw Error('Заполните настройки GitHub')
+      if (cmd.encrypted && !cmd.existing) {
+        const passphrase =
+          vault.libraryProtection !== 'plain' ? vault.recoveryPassword() : cmd.passphrase
+        if (
+          !/^[A-Za-z0-9_-]{43}$/.test(passphrase) ||
+          Buffer.from(passphrase, 'base64url').toString('base64url') !== passphrase
+        )
+          throw Error(t('Создайте пароль библиотеки.', 'Create a library password.'))
+        return sync(false, { ...cmd, passphrase })
+      }
       return sync(false, cmd)
     }
     case 'uiLanguage': {
@@ -1152,12 +1419,16 @@ async function command(cmd: Command) {
         !['system', 'dark', 'light'].includes(p.theme) ||
         !accents.includes(p.accent) ||
         typeof p.showVocabulary !== 'boolean' ||
+        typeof p.voiceNotesEnabled !== 'boolean' ||
+        typeof p.quitToTray !== 'boolean' ||
         typeof p.glass !== 'boolean' ||
         !validateVocabulary(p.vocabulary) ||
         !validSectionOrder(p.sectionOrder) ||
         typeof p.showObjects !== 'boolean' ||
         typeof p.showTasks !== 'boolean' ||
         typeof p.markdownObjects !== 'boolean' ||
+        typeof p.autoSync !== 'boolean' ||
+        ![2, 5, 10, 1440].includes(p.syncMinutes) ||
         !validTaskStatuses(p.taskStatuses) ||
         typeof p.showCalendar !== 'boolean' ||
         typeof p.showDictations !== 'boolean' ||
@@ -1175,6 +1446,7 @@ async function command(cmd: Command) {
         typeof p.handsFreeHotkey !== 'string' ||
         normalizeDictationShortcut(p.handsFreeHotkey) !== p.handsFreeHotkey ||
         !['gigaam', 'gigaam4', 'parakeet'].includes(p.dictation) ||
+        typeof p.listen !== 'boolean' ||
         typeof p.autoTranscribe !== 'boolean' ||
         !['whisper', 'openai'].includes(p.meeting)
       )
@@ -1213,13 +1485,11 @@ async function command(cmd: Command) {
         Object.keys(cmd.keys ?? {}).length > 0
       const startSync = p.autoSync && (!vault.prefs.autoSync || !setupComplete())
       if (vault.prefs.micId !== p.micId) verified.mic = signal.mic = false
-      if (p.glass !== vault.prefs.glass) {
-        setMaterial(library, p.glass)
-        if (mini && !mini.isDestroyed()) setMaterial(mini, p.glass)
-      }
+      if (p.glass !== vault.prefs.glass) setLibraryMaterial(p.glass)
       if (p.pinned !== vault.prefs.pinned) mini?.setAlwaysOnTop(p.pinned)
       try {
         vault.settings(p)
+        if (!p.voiceNotesEnabled) recordMode = 'meeting'
         if (resetSummaries) summaries?.cancel()
         nativeTheme.themeSource = p.theme
       } catch (error) {
@@ -1397,16 +1667,24 @@ async function command(cmd: Command) {
       }
     }
     case 'transcribe':
+      if (vault.get(cmd.id).status === 'recording') return
       jobs.enqueue(cmd.id)
       return
     case 'index':
+      if (vault.get(cmd.id).status === 'recording') return
       return jobs.index(cmd.id)
     case 'rewrite':
       return rewrite(vault.prefs, vault.get(cmd.id), cmd.notes, cmd.instruction)
     case 'search':
       return index.search(vault.all(), vault.prefs, cmd.query)
     case 'ask':
-      return ask(index, vault.all(), vault.prefs, cmd.question, cmd.history)
+      return ask(
+        index,
+        vault.all().filter((entry) => entry.status !== 'recording'),
+        vault.prefs,
+        cmd.question,
+        cmd.history,
+      )
     case 'reviewObjects': {
       const current = vault.get(cmd.id)
       if (
@@ -1457,25 +1735,63 @@ async function command(cmd: Command) {
       update()
       return saved
     }
-    case 'recordingTitle': {
-      const old = vault.get(cmd.id)
-      if (
-        old.kind !== 'meeting' ||
-        old.deleted ||
-        (recorder?.state.entryId !== cmd.id && (!old.endedAt || Date.now() - old.endedAt > 60000))
-      )
-        return false
-      const title = cmd.title.trim().replace(/\s+/gu, ' ').slice(0, 240)
-      if (title && title === old.title && old.titleSource === 'manual') return true
-      vault.update(cmd.id, {
-        title: title || t('Встреча', 'Meeting'),
-        titleSource: title ? 'manual' : 'default',
+    case 'recordingDraft':
+      return detailsFor(cmd.id).edit(cmd)
+    case 'attachFiles':
+      return detailsFor(cmd.id).attach(cmd.files, recorder!.state.elapsed)
+    case 'pickAttachments': {
+      const details = detailsFor(cmd.id)
+      const parent = mini?.isFocused() ? mini : library
+      const choice = await dialog.showOpenDialog(parent, {
+        title: t('Прикрепить к записи', 'Attach to recording'),
+        properties: ['openFile', 'multiSelections'],
       })
-      update()
+      if (choice.canceled) return
+      return details.attach(
+        choice.filePaths.map((path) => ({ path })),
+        recorder?.state.elapsed ?? 0,
+      )
+    }
+    case 'removeAttachment':
+      return detailsFor(cmd.id).remove(cmd.fileId)
+    case 'discardRecording': {
+      const details = detailsFor(cmd.id)
+      if (!recorder?.discard()) return false
+      details.discard()
+      await finalizingCapture
       return true
+    }
+    case 'attachmentPreview':
+      return thumbnailURL(vault.attachment(cmd.id, cmd.fileId, true))
+    case 'exportAttachment': {
+      const file = vault.get(cmd.id).objects.find((o) => o.file?.id === cmd.fileId)?.file
+      if (!file) return
+      const destination = await dialog.showSaveDialog(library, {
+        title: t('Сохранить вложение', 'Save attachment'),
+        defaultPath: join(app.getPath('downloads'), file.name.replace(/[\\/:*?"<>|]/g, '_')),
+      })
+      if (!destination.canceled && destination.filePath) {
+        const bytes = vault.attachment(cmd.id, cmd.fileId)
+        if (!bytes)
+          throw Error(
+            t(
+              'Оригинал файла хранится на устройстве записи.',
+              'The original is stored on the device that recorded it.',
+            ),
+          )
+        await writeFile(destination.filePath, bytes, { mode: 0o600 })
+        return true
+      }
+      return false
+    }
+    case 'openLink': {
+      const url = vault.get(cmd.id).objects.find((o) => o.id === cmd.topicId && o.type === 'link')?.url
+      if (validWebLink(url)) return shell.openExternal(new URL(url).href)
+      return false
     }
     case 'save': {
       const old = vault.get(cmd.id)
+      if (old.status === 'recording') return false
       if (old.updatedAt !== cmd.revision)
         throw Error('Запись обновилась на другом устройстве. Скопируйте черновик перед закрытием.')
       const { title, notes, segments, objects, createdAt, endedAt } = { ...old, ...cmd.patch }
@@ -1538,6 +1854,10 @@ async function startup() {
     )
       throw Error('Неизвестное окно')
     if (changingProtection && cmd.op !== 'snapshot') throw waitForConversion()
+    if (updateInstalling && cmd.op !== 'snapshot' && !(cmd.op === 'updates' && cmd.action === 'status'))
+      throw waitForUpdate()
+    if (cmd.op === 'discardRecording' && !BrowserWindow.fromWebContents(e.sender)?.isVisible())
+      return false
     if (cmd.op === 'revealApp' || cmd.op === 'moveToApplications') {
       if (!mac || !app.isPackaged || e.sender !== library.webContents) return false
       if (cmd.op === 'revealApp') {
@@ -1550,7 +1870,17 @@ async function startup() {
     }
     if (cmd.op === 'repairAccess' || (cmd.op === 'restart' && !startupError)) {
       if (!mac || e.sender !== library.webContents || !library.isFocused()) return false
-      if (recorder || jobs?.busy || syncing || imports?.busy || checkingVoice || transfers.size)
+      if (
+        recorder ||
+        jobs?.busy ||
+        jobs?.analyzing.size ||
+        changingProtection ||
+        summarizing ||
+        syncing ||
+        imports?.busy ||
+        checkingVoice ||
+        transfers.size
+      )
         throw Error(
           t('Дождитесь окончания записи и обработки.', 'Wait for recording and processing to finish.'),
         )
@@ -1566,16 +1896,23 @@ async function startup() {
       if (cmd.op !== 'repairAccess') return false
       const { what } = cmd
       if (what !== 'mic' && what !== 'keys' && what !== 'system') throw Error('Unknown resource')
-      if (what === 'keys' ? await probeKeys() : permissions()[what] === 'granted' || verified[what]) {
-        if (jobs) {
-          configureKeys()
-          update()
-        } else await checkSetupKeys()
+      const freshAudio = await refreshPermissions(what === 'keys' ? 'repairKeys' : 'panel')
+      if (recorder || draining || updateInstalling || !library.isFocused()) return false
+      const access = permissions()
+      if (what === 'keys' ? access.keys : access[what] === 'granted' || verified[what]) {
         return true
       }
+      // Only reset the exact pane the user confirmed, after a fresh denial.
+      // A stale Chromium result or a failed helper is never sufficient.
+      if (
+        what === 'keys'
+          ? !access.issue || access.issue === 'failed' || access.issue !== cmd.issue
+          : !freshAudio || access[what] !== 'denied'
+      )
+        throw Error(t('Проверьте доступ ещё раз.', 'Check access again.'))
       const resource =
         what === 'keys'
-          ? permissions().issue === 'input'
+          ? access.issue === 'input'
             ? 'ListenEvent'
             : 'Accessibility'
           : what === 'system'
@@ -1601,10 +1938,7 @@ async function startup() {
         )
       })
       await request(what, true)
-      if (jobs) {
-        configureKeys()
-        update()
-      } else await checkSetupKeys()
+      await refreshPermissions()
       return true
     }
     if (!jobs) {
@@ -1675,9 +2009,9 @@ async function startup() {
       } else if (cmd.op === 'cancelDictationCapture') {
         setupKeys.cancelCapture()
         return
-      } else if (cmd.op === 'access') {
-        await request(cmd.what)
-        if (cmd.what === 'keys') keyProbeReady = await probeKeys(initialShortcut)
+      } else if (cmd.op === 'access' || cmd.op === 'permissions') {
+        if (cmd.op === 'access') await request(cmd.what)
+        return refreshPermissions()
       } else if (cmd.op === 'check') {
         await Promise.all([checkAudio(setupMicId ?? ''), checkSetupKeys()])
       } else if (cmd.op === 'initialize') {
@@ -1714,10 +2048,12 @@ async function startup() {
         cmd.op,
       ) ||
         cmd.op === 'libraryEncryption' ||
-        cmd.op === 'openObjectsFolder' ||
+        cmd.op === 'exportAttachment' ||
+        cmd.op === 'openLink' ||
         cmd.op === 'connectSync' ||
         cmd.op === 'copyPhrase' ||
         cmd.op === 'copyLibraryPassword' ||
+        cmd.op === 'libraryPassword' ||
         cmd.op === 'probe' ||
         cmd.op === 'removeModel' ||
         cmd.op === 'captureDictation' ||
@@ -1736,6 +2072,33 @@ async function startup() {
   library = buildWindow(false)
   library.once('ready-to-show', () => library.show())
   app.on('activate', showLibrary)
+}
+
+// Squirrel closes windows before before-quit. Drain first for both quit paths
+// so the close-to-tray handler never hides a window midway through installation.
+let draining: Promise<void> | undefined
+function prepareQuit() {
+  return (draining ??= (async () => {
+    summaries?.cancel()
+    stopCLI?.()
+    index.clear()
+    shortcuts.unregister()
+    keys.stop()
+    recorder?.stop()
+    const pending = Array.from(transfers.values(), ({ controller, done }) => {
+      controller.abort()
+      return done
+    })
+    await Promise.allSettled([
+      changingProtection,
+      imports.stop(),
+      finalizingCapture,
+      closeSpeech(),
+      updates.cancel(),
+      ...pending,
+    ])
+    quitting = true
+  })())
 }
 
 async function openLibrary(root: string, setup?: SetupChoice, password?: string) {
@@ -1784,36 +2147,14 @@ async function openLibrary(root: string, setup?: SetupChoice, password?: string)
     overlay.progress(data)
   })
   imports = new ImportQueue(vault, jobs, refreshImport, alertUser)
-  setMaterial(library, vault.prefs.glass)
+  setLibraryMaterial(vault.prefs.glass)
   trayStatus()
+  nativeTheme.on('updated', trayStatus)
   update()
-  let draining = false
-  app.on('before-quit', (e) => {
+  app.on('before-quit', (event) => {
     if (quitting) return
-    e.preventDefault()
-    if (draining) return
-    draining = true
-    summaries?.cancel()
-    stopCLI?.()
-    index.clear()
-    shortcuts.unregister()
-    keys.stop()
-    recorder?.stop()
-    const pending = Array.from(transfers.values(), ({ controller, done }) => {
-      controller.abort()
-      return done
-    })
-    void Promise.allSettled([
-      changingProtection,
-      imports.stop(),
-      recorder?.done,
-      closeSpeech(),
-      updates.cancel(),
-      ...pending,
-    ]).then(() => {
-      quitting = true
-      app.quit()
-    })
+    event.preventDefault()
+    if (!draining && !updateInstalling) void prepareQuit().then(() => app.quit())
   })
   configureKeys()
   try {
@@ -1823,10 +2164,10 @@ async function openLibrary(root: string, setup?: SetupChoice, password?: string)
   }
   configureCLI()
   const check = () => {
-    if (setupComplete() && vault.prefs.autoSync) void sync(true)
+    if (setupComplete() && syncSchedule.due(vault.prefs, Date.now())) void sync(true)
   }
   check()
-  setInterval(check, 120000).unref()
+  setInterval(check, 1000).unref()
   summaries = new Summaries(
     vault,
     (busy) => {
@@ -1840,6 +2181,7 @@ async function openLibrary(root: string, setup?: SetupChoice, password?: string)
   const checkSummaries = () => {
     if (
       !draining &&
+      !updateInstalling &&
       !changingProtection &&
       setupComplete() &&
       !syncing &&

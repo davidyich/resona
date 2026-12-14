@@ -49,11 +49,12 @@ function write(path: string, text: string) {
 
 // Only published objects enter this one-way mirror. The library entry remains authoritative.
 export function updateObjectFiles(root: string, entries: Entry[]) {
+  if (!existsSync(root) && !entries.some((entry) => !entry.deleted && entry.objects.length)) return
   directory(root)
   const files = new Map<string, Topic>()
   const byId = new Map<string, string>()
   for (const entry of entries) {
-    if (entry.deleted) continue
+    if (entry.deleted || entry.status === 'recording') continue
     for (const topic of entry.objects) {
       const file =
         folder(topic) +
@@ -76,6 +77,15 @@ export function updateObjectFiles(root: string, entries: Entry[]) {
       'type: ' + JSON.stringify(topic.type === 'custom' ? topic.customType : topic.type),
       'aliases: ' + JSON.stringify(topic.aliases ?? []),
       'related: ' + JSON.stringify(links),
+      ...(topic.url ? ['url: ' + JSON.stringify(topic.url)] : []),
+      ...(topic.file
+        ? [
+            'filename: ' + JSON.stringify(topic.file.name),
+            'mime: ' + JSON.stringify(topic.file.mime),
+            'bytes: ' + topic.file.size,
+            'fileId: ' + JSON.stringify(topic.file.id),
+          ]
+        : []),
       '---',
       '',
       '# ' + topic.title.replace(/\s+/gu, ' ').trim(),
@@ -95,7 +105,7 @@ export function updateObjectFiles(root: string, entries: Entry[]) {
   for (const dir of readdirSync(root, { withFileTypes: true })) {
     if (
       !dir.isDirectory() ||
-      !/^(?:person|project|term|fact|task|custom-.+-[a-f0-9]{16})$/.test(dir.name)
+      !/^(?:person|project|term|fact|task|file|link|custom-.+-[a-f0-9]{16})$/.test(dir.name)
     )
       continue
     for (const file of readdirSync(join(root, dir.name), { withFileTypes: true })) {

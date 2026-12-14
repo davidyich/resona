@@ -329,11 +329,6 @@ aside .aside-end {
   letter-spacing: var(--text-tracking);
   max-width: 350px;
 }
-@media (max-width: 1010px) {
-  body:has(.bar-zone) .toast {
-    bottom: 84px;
-  }
-}
 
 .setup-help {
   display: flex;

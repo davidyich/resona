@@ -36,12 +36,61 @@ jobs:
       - run: npm run check
       - run: npm run build
       - run: npm test
-      - run: npx --no-install electron-builder --dir --publish never
+      - if: runner.os == 'macOS'
+        name: Configure local macOS signing
+        env:
+          RESONA_SIGNING_P12: ${{ secrets.RESONA_SIGNING_P12 }}
+          RESONA_SIGNING_P12_PASSWORD: ${{ secrets.RESONA_SIGNING_P12_PASSWORD }}
+        run: |
+          if [ -z "$RESONA_SIGNING_P12" ] || [ -z "$RESONA_SIGNING_P12_PASSWORD" ]; then
+            echo "::error::Both macOS signing secrets are required to package Resona."
+            exit 1
+          fi
+          keychain="$RUNNER_TEMP/resona-signing.keychain-db"
+          keychain_password="$(openssl rand -base64 32)"
+          cert="$RUNNER_TEMP/resona-signing.p12"
+          umask 077
+          trap 'rm -f "$cert"' EXIT
+          printf '%s' "$RESONA_SIGNING_P12" | base64 -D > "$cert"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$cert" -k "$keychain" -P "$RESONA_SIGNING_P12_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain"
+          rm -f "$cert"
+          {
+            echo "RESONA_SIGN_MAC_LOCAL=1"
+            echo "CSC_NAME=Resona Local Signing"
+            echo "CSC_KEYCHAIN=$keychain"
+          } >> "$GITHUB_ENV"
+      - if: runner.os == 'Windows'
+        name: Configure Windows signing
+        shell: pwsh
+        env:
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+        run: |
+          if ([string]::IsNullOrEmpty($env:WIN_CSC_LINK)) {
+            Write-Host "Windows signing is not configured; building unsigned packages"
+            exit 0
+          }
+          Add-Content -Path $env:GITHUB_ENV -Value "RESONA_SIGN_WIN=1"
+          Write-Host "Windows code signing is configured"
+      - if: runner.os == 'macOS'
+        run: npx --no-install electron-builder --config scripts/sign-config.cjs --dir --publish never
+      - if: runner.os == 'Windows'
+        run: npx --no-install electron-builder --config scripts/sign-config.cjs --dir --publish never
+        env:
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
       - run: node tests/packaged.mjs
         env:
           RESONA_TEST_SPEECH: ${{ inputs.speech }}
       - if: runner.os == 'Windows'
-        run: npx --no-install electron-builder --prepackaged release/win-unpacked --win nsis --x64 --publish never
+        run: npx --no-install electron-builder --config scripts/sign-config.cjs --prepackaged release/win-unpacked --win nsis --x64 --publish never
+        env:
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
       - if: runner.os == 'Windows'
         name: Package portable app with the same tested native helpers
         shell: pwsh
@@ -50,7 +99,7 @@ jobs:
           [System.IO.Compression.ZipFile]::CreateFromDirectory((Resolve-Path 'release/Resona').Path, (Join-Path $PWD 'release/Resona-win-x64.zip'), [System.IO.Compression.CompressionLevel]::Fastest, $true)
       - if: runner.os == 'macOS'
         run: |
-          ditto -c -k --keepParent release/mac-arm64/Resona.app release/Resona-mac-arm64.zip
+          ditto -c -k --keepParent release/mac.noindex/mac-arm64/Resona.app release/Resona-mac-arm64.zip
           node scripts/mac-dmg.mjs
       - name: Use release filenames before signing provenance
         shell: bash
@@ -65,6 +114,7 @@ jobs:
       - uses: actions/upload-artifact@v6
         with:
           name: Resona-${{ runner.os }}
+          retention-days: 1
           if-no-files-found: error
           path: |
             release/*.zip

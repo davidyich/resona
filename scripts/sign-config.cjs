@@ -1,4 +1,5 @@
 const path = require('node:path')
+const { hasLocalIdentity, binaries } = require('./local-signing.cjs')
 
 // Explicit release overlay. Requiring/validating this file never signs or contacts a service.
 module.exports = () => {
@@ -10,13 +11,42 @@ module.exports = () => {
   const mac = enabled('RESONA_SIGN_MAC')
   const win = enabled('RESONA_SIGN_WIN')
   const notarize = enabled('RESONA_NOTARIZE')
+  const localFlag = process.env.RESONA_SIGN_MAC_LOCAL
+  const local =
+    enabled('RESONA_SIGN_MAC_LOCAL') ||
+    (localFlag === undefined &&
+      process.platform === 'darwin' &&
+      !mac &&
+      !notarize &&
+      hasLocalIdentity())
+  if (local && mac)
+    throw new Error(
+      'Use either RESONA_SIGN_MAC=1 (Developer ID) or RESONA_SIGN_MAC_LOCAL=1 (self-signed), not both',
+    )
+  if (local && notarize)
+    throw new Error(
+      'RESONA_NOTARIZE cannot be combined with RESONA_SIGN_MAC_LOCAL=1; notarization requires a Developer ID certificate',
+    )
   if (notarize && !mac) throw new Error('RESONA_NOTARIZE requires RESONA_SIGN_MAC=1')
   const config = { extends: path.resolve(__dirname, '../electron-builder.yml') }
+  // Keep unpacked test apps out of Spotlight and reuse one staging directory.
+  if (process.platform === 'darwin' && !win) config.directories = { output: 'release/mac.noindex' }
+  if (local) {
+    const identity = process.env.CSC_NAME?.trim() || 'Resona Local Signing'
+    if (identity.startsWith('Developer ID Application:')) {
+      throw new Error(
+        'CSC_NAME must omit the "Developer ID Application:" prefix (electron-builder selects that certificate type)',
+      )
+    }
+    // scripts/sign.cjs signs with the self-signed identity in afterPack.
+    // Keep electron-builder from looking for a trusted Keychain identity.
+    config.mac = { identity: null, notarize: false }
+  }
   if (mac) {
     const identity = process.env.CSC_NAME?.trim()
     if (!identity || identity === '-') {
       throw new Error(
-        'RESONA_SIGN_MAC requires CSC_NAME for an existing Developer ID Application certificate',
+        'RESONA_SIGN_MAC requires CSC_NAME for an existing Developer ID Application certificate; use RESONA_SIGN_MAC_LOCAL=1 for a self-signed certificate',
       )
     }
     if (identity.startsWith('Developer ID Application:')) {
@@ -59,9 +89,7 @@ module.exports = () => {
       hardenedRuntime: true,
       entitlements: 'assets/entitlements.plist',
       entitlementsInherit: 'assets/entitlements.plist',
-      binaries: ['capture', 'keys', 'ffmpeg', 'libresona_audio.dylib'].map(
-        (name) => `Contents/Resources/bin/${name}`,
-      ),
+      binaries: binaries.map((name) => `Contents/Resources/bin/${name}`),
       notarize,
     }
   }

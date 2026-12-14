@@ -1,4 +1,5 @@
 import { summaryPromptFor, t, type UiLanguage } from './i18n'
+import type { KeysIssue, KeyPrivacyPane } from './key-access'
 export type LibraryProtection = 'plain' | 'recovered' | 'system'
 export type Kind = 'meeting' | 'note' | 'dictation'
 export type Channel = 'system' | 'mic'
@@ -20,6 +21,12 @@ export const objectLabels = {
   get task() {
     return t('Задачи', 'Tasks')
   },
+  get file() {
+    return t('Файлы', 'Files')
+  },
+  get link() {
+    return t('Веб-ссылки', 'Web links')
+  },
   get custom() {
     return t('Свой тип', 'Custom type')
   },
@@ -32,11 +39,29 @@ export function topicName(type: TopicType) {
     term: t('Термин', 'Term'),
     fact: t('Факт', 'Fact'),
     task: t('Задача', 'Task'),
+    file: t('Файл', 'File'),
+    link: t('Веб-ссылка', 'Web link'),
     custom: t('Свой тип', 'Custom type'),
   }[type]
 }
 export type TopicEvidence = { at: number; channel: Channel; quote: string }
+export interface RecordingFile {
+  id: string
+  name: string
+  size: number
+  mime: string
+  /** Only present in the live recorder's view. Never part of the sync manifest. */
+  preview?: string
+}
+export const maxRecordingNotes = 12000
+export const maxRecordingFiles = 20
+export const maxRecordingFileBytes = 32 * 1024 * 1024
+export const maxRecordingPreviewBytes = 64 * 1024
+export type AttachmentInput = { path: string } | { name: string; bytes: Uint8Array }
 export interface Topic {
+  file?: RecordingFile
+  url?: string
+  noteQuote?: string
   channel?: Channel
   id: string
   type: TopicType
@@ -80,6 +105,7 @@ export interface Entry {
   updatedAt: number
   title: string
   notes: string
+  recordingNotes?: string
   tracks: Track[]
   segments: Segment[]
   objects: Topic[]
@@ -204,6 +230,8 @@ export const defaults = {
   separate: true,
   micId: '',
   pinned: true,
+  voiceNotesEnabled: true,
+  quitToTray: true,
   glass: false,
   theme: 'system' as 'system' | 'light' | 'dark',
   accent: 'blue' as (typeof accents)[number],
@@ -240,6 +268,7 @@ export const defaults = {
   encrypted: true,
   audio: false,
   autoSync: false,
+  syncMinutes: 2,
   onboarded: false,
   modelsReviewed: false,
 }
@@ -283,7 +312,8 @@ export interface Snapshot {
     system: string
     keys: boolean
     hook: boolean
-    issue?: 'accessibility' | 'input' | 'failed'
+    issue?: KeysIssue
+    keyPane?: KeyPrivacyPane
   }
   verified: { mic: boolean; system: boolean }
   signal: { mic: boolean; system: boolean }
@@ -329,18 +359,32 @@ export type BootState =
 export type SupportPage = 'help' | 'updates'
 export type UpdateState = {
   installed: string
-  phase: 'idle' | 'checking' | 'current' | 'available' | 'downloading' | 'ready' | 'verifying' | 'error'
+  phase:
+    | 'idle'
+    | 'checking'
+    | 'current'
+    | 'available'
+    | 'downloading'
+    | 'ready'
+    | 'verifying'
+    | 'installing'
+    | 'error'
+  installation?: 'restart' | 'manual'
   latest?: string
   preview?: boolean
   notes?: string
   name?: string
   bytes?: number
   percent?: number
-  issue?: 'access' | 'network' | 'package' | 'checksum' | 'disk'
+  issue?: 'access' | 'network' | 'package' | 'checksum' | 'disk' | 'install'
 }
 
 export type Command =
-  | { op: 'recordingTitle'; id: string; title: string }
+  | { op: 'recordingDraft'; id: string; title?: string; notes?: string }
+  | { op: 'attachFiles'; id: string; files: AttachmentInput[] }
+  | { op: 'pickAttachments' | 'discardRecording'; id: string }
+  | { op: 'removeAttachment' | 'attachmentPreview' | 'exportAttachment'; id: string; fileId: string }
+  | { op: 'openLink'; id: string; topicId: string }
   | { op: 'guide'; doc: 'GUIDE' | 'INSTALL' }
   | {
       op: 'updates'
@@ -362,7 +406,6 @@ export type Command =
         | 'stop'
         | 'keep'
         | 'pause'
-        | 'openObjectsFolder'
         | 'microphones'
         | 'apps'
         | 'sync'
@@ -385,15 +428,17 @@ export type Command =
       passphrase: string
       audio: boolean
       autoSync: boolean
+      syncMinutes?: number
       existing: boolean
     }
   | { op: 'cleanupModels'; uninstall?: boolean }
   | { op: 'uiLanguage'; value: UiLanguage }
   | { op: 'unlock'; password?: string }
-  | { op: 'libraryEncryption'; enabled: boolean }
+  | { op: 'libraryEncryption'; enabled: boolean; password?: string }
   | { op: 'copyLibraryPassword' }
+  | { op: 'libraryPassword' }
   | { op: 'initialize'; language?: UiLanguage; skip?: boolean }
-  | { op: 'repairAccess'; what: 'keys' | 'system' | 'mic' }
+  | { op: 'repairAccess'; what: 'keys' | 'system' | 'mic'; issue?: 'input' | 'accessibility' }
   | { op: 'access'; what: 'mic' | 'system' | 'keys' }
   | { op: 'summary'; day: string; ai: boolean }
   | { op: 'captureKeys'; active: boolean }
@@ -428,6 +473,7 @@ export type Command =
   | { op: 'transcribe' | 'index'; id: string }
   | { op: 'rewrite'; id: string; notes: string; instruction: string }
 export interface Bridge {
+  attachFiles(id: string, files: File[]): Promise<void>
   importDropped(files: File[], kind: 'note' | 'meeting'): Promise<void>
   invoke(cmd: Command): Promise<unknown>
   onSupport(cb: (page: SupportPage) => void): () => void

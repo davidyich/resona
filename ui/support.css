@@ -13,7 +13,7 @@ dialog:has(.support) .modal {
   gap: 14px;
   margin-top: 12px;
 }
-.support :is(p, .support-version, .support-links, .release-notes) {
+.support :is(p, .support-version > span, .release-notes) {
   color: var(--muted);
 }
 .support :is(p, .release-notes) {
@@ -79,12 +79,45 @@ dialog:has(.support) .modal {
   gap: 8px;
   padding-left: 9px;
 }
-.support-links button {
+.support-documents {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 9px 9px 12px;
+  border-radius: 14px;
+  background: var(--control-fill);
+}
+.support-documents h2 {
+  font: var(--text-body-small);
+  font-weight: var(--text-weight-medium);
+  letter-spacing: var(--text-tracking);
+  margin: 0;
+}
+.support-documents .support-links {
+  flex-wrap: nowrap;
+  gap: 6px;
+}
+.support-links button.secondary {
   padding-inline: 9px;
   gap: 4px;
+  border-radius: 8px;
 }
-.support-links button:hover {
-  color: var(--ink);
+@media (max-width: 425px) {
+  .support-links button.secondary {
+    padding-inline: 6px;
+  }
+  .support-links button svg {
+    display: none;
+  }
+}
+@media (max-width: 350px) {
+  .support-documents {
+    flex-wrap: wrap;
+  }
+  .support-documents .support-links {
+    margin-inline-start: auto;
+  }
 }
 .update-summary {
   display: flex;

@@ -33,6 +33,6 @@ node scripts/windows-portable.mjs
 node scripts/ffmpeg.mjs source
 ```
 
-On macOS run `npm run pack` followed by `node scripts/mac-dmg.mjs` to make a DMG with an Applications link.
+On macOS, `npm run pack` reuses `release/mac.noindex/mac-arm64/Resona.app` to keep unpacked builds out of Spotlight. Run `node scripts/mac-dmg.mjs` to create the disk image in `release`. To keep privacy permissions across upgrades, sign every build with the same identity: a [Developer ID](docs/signing.md) with notarization, or a self-signed certificate, which is used automatically when its `Resona Local Signing` identity is present in the Keychain. Self-signed builds are not notarized and still use the manual installer. For independent development without the release certificate, run `npm run pack` or explicitly set `RESONA_SIGN_MAC_LOCAL=0` for a test ZIP or DMG. The [release workflow](docs/local-signing.md) requires both macOS signing secrets.
 
 Include the FFmpeg source archive in the release and retain the [third-party notices](THIRD_PARTY_NOTICES.md).

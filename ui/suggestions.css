@@ -8,6 +8,9 @@
   color: var(--accent-ink);
   background: color-mix(in srgb, currentColor 12%, transparent);
 }
+.rd-topics + .suggestions {
+  margin-top: 24px;
+}
 .suggestions {
   --review-height: 36px;
   margin-bottom: 24px;

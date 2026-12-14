@@ -23,7 +23,15 @@ function proposalFrom(value: unknown, settings: Settings): Topic | undefined {
   const v = value as Record<string, unknown>
   const type = v.type === 'custom' ? 'custom' : builtInTopicTypes.find((type) => type === v.type)
   const title = text(v.title, maxTopicTitle)
-  if (!type || type === 'fact' || !title || !topicEnabled(settings, { type })) return
+  if (
+    !type ||
+    type === 'fact' ||
+    type === 'file' ||
+    type === 'link' ||
+    !title ||
+    !topicEnabled(settings, { type })
+  )
+    return
   const result: Topic = { id: crypto.randomUUID(), type, title, at: 0, origin: 'manual' }
   if (type === 'custom') {
     result.customType = text(v.customType, maxCustomType)

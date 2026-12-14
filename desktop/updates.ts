@@ -20,13 +20,11 @@ class UpdateError extends Error {
   }
 }
 
-function versionParts(version: string) {
-  return version.split('.').map(Number)
-}
 export function compareVersions(a: string, b: string) {
-  const x = versionParts(a)
-  const y = versionParts(b)
-  return x[0] - y[0] || x[1] - y[1] || x[2] - y[2]
+  // A local test build must still offer the corresponding public X.Y.Z release.
+  const x = a.split('-')[0].split('.').map(Number)
+  const y = b.split('-')[0].split('.').map(Number)
+  return x[0] - y[0] || x[1] - y[1] || x[2] - y[2] || Number(b.includes('-')) - Number(a.includes('-'))
 }
 
 // The public channel publishes its test builds as prereleases, with ordinary vX.Y.Z tags.
@@ -50,13 +48,9 @@ export function latestRelease(data: unknown, platform: PlatformPackage): Release
           ? 'Resona-Setup-' + version + '-win-x64.exe'
           : 'Resona-' + version + '-win-x64.zip'
     const asset = Array.isArray(item.assets) && item.assets.find((a: Package) => a?.name === name)
-    const notes =
-      typeof item.body === 'string'
-        ? item.body
-            .trim()
-            .replace(/^#+ Resona [^\n]*\n*/i, '')
-            .slice(0, 4000)
-        : ''
+    // Keep both translations until the renderer selects the current interface language.
+    // GitHub limits a release body to 125,000 characters.
+    const notes = typeof item.body === 'string' ? item.body.slice(0, 125000) : ''
     best = { version, preview: item.prerelease === true, notes }
     if (
       asset &&
@@ -186,6 +180,7 @@ export class Updates {
     installed: string,
     private platform: PlatformPackage,
     private notify: (state: UpdateState) => void,
+    private canInstall?: () => Promise<boolean>,
   ) {
     this.state = { installed, phase: 'idle' }
   }
@@ -202,7 +197,7 @@ export class Updates {
     if (this.state.phase === 'available' || this.state.phase === 'error') this.set({ phase: 'idle' })
   }
   check() {
-    if (this.task || this.state.phase === 'verifying') return
+    if (this.task || this.state.phase === 'verifying' || this.state.phase === 'installing') return
     this.asset = undefined
     this.file = undefined
     this.set({ phase: 'checking' })
@@ -237,7 +232,9 @@ export class Updates {
         (percent) => this.set({ ...this.state, phase: 'downloading', percent }),
         signal,
       )
-      this.set({ ...this.state, phase: 'ready', percent: 100 })
+      const installation = (await this.canInstall?.().catch(() => false)) ? 'restart' : 'manual'
+      signal.throwIfAborted()
+      this.set({ ...this.state, phase: 'ready', percent: 100, installation })
     })
   }
   private run(timeout: number, fn: (s: AbortSignal) => Promise<void>) {
@@ -277,7 +274,14 @@ export class Updates {
     try {
       await launch(this.file)
     } finally {
-      this.set({ ...this.state, phase: 'ready' })
+      if ((this.state.phase as UpdateState['phase']) !== 'installing')
+        this.set({ ...this.state, phase: 'ready' })
     }
+  }
+  installing() {
+    this.set({ ...this.state, phase: 'installing' })
+  }
+  manual() {
+    this.set({ ...this.state, phase: 'ready', installation: 'manual', issue: 'install' })
   }
 }

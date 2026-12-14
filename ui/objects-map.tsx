@@ -1,5 +1,5 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Maximize, Minus, Plus } from 'lucide-react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Hand, Maximize, Minus, Plus } from 'lucide-react'
 import type { Topic, TopicType } from '../desktop/domain'
 import type { TopicGroup } from '../desktop/objects'
 import { t } from '../desktop/i18n'
@@ -128,43 +128,94 @@ export function ObjectGraph({
   const graph = useMemo(() => layout(groups), [groups])
   const viewport = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState({ width: 0, height: 0 })
-  const [zoom, setZoom] = useState<number | 'fit'>()
+  const [camera, setCamera] = useState({ x: 0, y: 0, scale: 1 })
   const [focus, setFocus] = useState('')
+  const [hand, setHand] = useState(false)
+  const [dragging, setDragging] = useState(false)
+  const drag = useRef<{ x: number; y: number; start: Point; moved: boolean } | undefined>(undefined)
+  const suppressClick = useRef(false)
+  const scale = camera.scale
+  const minScale = 0.02
+  const maxScale = 3
   useLayoutEffect(() => {
     const observer = new ResizeObserver(([{ contentRect }]) => setSize(contentRect))
     observer.observe(viewport.current!)
     return () => observer.disconnect()
   }, [])
-  const fit = Math.min(1, size.width / graph.width, size.height / graph.height) || 1
-  const scale = zoom === 'fit' ? fit : (zoom ?? Math.max(0.85, fit))
-  const center = useRef<Point | undefined>(undefined)
-  function changeZoom(next: number | 'fit') {
-    const view = viewport.current!
-    center.current = {
-      x: (view.scrollLeft + view.clientWidth / 2) / Math.max(view.clientWidth, graph.width * scale),
-      y: (view.scrollTop + view.clientHeight / 2) / Math.max(view.clientHeight, graph.height * scale),
-    }
-    setZoom(next)
+  function fitGraph() {
+    const scale = Math.max(
+      minScale,
+      Math.min(1, (size.width - 40) / graph.width, (size.height - 90) / graph.height),
+    )
+    setCamera({
+      x: (size.width - graph.width * scale) / 2,
+      y: (size.height - 48 - graph.height * scale) / 2,
+      scale,
+    })
   }
   useLayoutEffect(() => {
+    if (size.width && size.height) fitGraph()
+  }, [graph, size.width, size.height])
+  function changeZoom(next: number, anchor = { x: size.width / 2, y: size.height / 2 }) {
+    setCamera((previous) => {
+      const scale = Math.max(minScale, Math.min(maxScale, next))
+      const ratio = scale / previous.scale
+      return {
+        x: anchor.x - (anchor.x - previous.x) * ratio,
+        y: anchor.y - (anchor.y - previous.y) * ratio,
+        scale,
+      }
+    })
+  }
+  useEffect(() => {
     const view = viewport.current!
-    const point = center.current
-    if (!point) return
-    view.scrollTo(
-      point.x * graph.width * scale - view.clientWidth / 2,
-      point.y * graph.height * scale - view.clientHeight / 2,
-    )
-    center.current = undefined
-  }, [zoom, graph, scale])
+    function wheel(event: WheelEvent) {
+      event.preventDefault()
+      if (event.ctrlKey || event.metaKey) {
+        const rect = view.getBoundingClientRect()
+        const anchor = { x: event.clientX - rect.left, y: event.clientY - rect.top }
+        setCamera((previous) => {
+          const scale = Math.max(
+            minScale,
+            Math.min(maxScale, previous.scale * Math.exp(-event.deltaY * 0.008)),
+          )
+          const ratio = scale / previous.scale
+          return {
+            x: anchor.x - (anchor.x - previous.x) * ratio,
+            y: anchor.y - (anchor.y - previous.y) * ratio,
+            scale,
+          }
+        })
+      } else
+        setCamera((previous) => ({
+          ...previous,
+          x: previous.x - event.deltaX,
+          y: previous.y - event.deltaY,
+        }))
+    }
+    view.addEventListener('wheel', wheel, { passive: false })
+    return () => view.removeEventListener('wheel', wheel)
+  }, [])
   const selected = focus && graph.nodes.find((n) => n.group.key === focus)
   const hint = t('Показать весь граф', 'Fit graph')
   return (
     <section className="object-graph" aria-label={t('Граф объектов', 'Object graph')}>
-      <div className="object-graph-tools">
+      <div
+        className="object-graph-tools"
+        role="toolbar"
+        aria-label={t('Управление графом', 'Graph controls')}
+      >
+        <IconButton
+          label={t('Перемещать холст', 'Pan canvas')}
+          aria-pressed={hand}
+          onClick={() => setHand(!hand)}
+        >
+          <Hand size={15} />
+        </IconButton>
         <IconButton
           label={t('Уменьшить', 'Zoom out')}
-          disabled={scale <= fit}
-          onClick={() => changeZoom(Math.max(fit, scale / 1.25))}
+          disabled={scale <= minScale}
+          onClick={() => changeZoom(scale / 1.25)}
         >
           <Minus size={15} />
         </IconButton>
@@ -177,63 +228,128 @@ export function ObjectGraph({
         </button>
         <IconButton
           label={t('Увеличить', 'Zoom in')}
-          disabled={scale >= 2}
-          onClick={() => changeZoom(Math.min(2, scale * 1.25))}
+          disabled={scale >= maxScale}
+          onClick={() => changeZoom(scale * 1.25)}
         >
           <Plus size={15} />
         </IconButton>
-        <IconButton label={hint} onClick={() => changeZoom('fit')}>
+        <IconButton label={hint} onClick={fitGraph}>
           <Maximize size={15} />
         </IconButton>
       </div>
-      <div ref={viewport} className="object-graph-viewport" tabIndex={0}>
+      <div
+        ref={viewport}
+        className="object-graph-viewport"
+        tabIndex={0}
+        data-hand={hand || undefined}
+        data-dragging={dragging || undefined}
+        aria-label={t(
+          'Холст графа. Перетащите для перемещения; Control и прокрутка для масштаба.',
+          'Graph canvas. Drag to pan; Control and scroll to zoom.',
+        )}
+        onPointerDown={(event) => {
+          if (event.button !== 0 && event.button !== 1) return
+          if (!hand && event.button !== 1 && (event.target as Element).closest('button')) return
+          event.preventDefault()
+          event.currentTarget.focus({ preventScroll: true })
+          event.currentTarget.setPointerCapture(event.pointerId)
+          suppressClick.current = false
+          drag.current = { x: event.clientX, y: event.clientY, start: camera, moved: false }
+          setDragging(true)
+        }}
+        onPointerMove={(event) => {
+          const current = drag.current
+          if (!current) return
+          const x = event.clientX - current.x,
+            y = event.clientY - current.y
+          if (Math.abs(x) + Math.abs(y) > 3) current.moved = true
+          setCamera((previous) => ({ ...previous, x: current.start.x + x, y: current.start.y + y }))
+        }}
+        onPointerUp={() => {
+          suppressClick.current = !!drag.current?.moved || hand
+          drag.current = undefined
+          setDragging(false)
+        }}
+        onPointerCancel={() => {
+          drag.current = undefined
+          setDragging(false)
+        }}
+        onClickCapture={(event) => {
+          if (suppressClick.current) {
+            event.preventDefault()
+            event.stopPropagation()
+            suppressClick.current = false
+          }
+        }}
+        onKeyDown={(event) => {
+          if (event.target !== event.currentTarget) return
+          const move = {
+            ArrowLeft: [40, 0],
+            ArrowRight: [-40, 0],
+            ArrowUp: [0, 40],
+            ArrowDown: [0, -40],
+          }[event.key]
+          if (move) {
+            event.preventDefault()
+            setCamera((previous) => ({ ...previous, x: previous.x + move[0], y: previous.y + move[1] }))
+          } else if (event.key === '+' || event.key === '=') {
+            event.preventDefault()
+            changeZoom(scale * 1.25)
+          } else if (event.key === '-') {
+            event.preventDefault()
+            changeZoom(scale / 1.25)
+          } else if (event.key === '0') {
+            event.preventDefault()
+            fitGraph()
+          }
+        }}
+      >
         <div
-          className="object-graph-bounds"
-          style={{ width: graph.width * scale, height: graph.height * scale }}
+          className="object-graph-world"
+          style={{
+            width: graph.width,
+            height: graph.height,
+            transform: `translate(${camera.x}px, ${camera.y}px) scale(${scale})`,
+          }}
         >
-          <div
-            className="object-graph-world"
-            style={{ width: graph.width, height: graph.height, transform: 'scale(' + scale + ')' }}
-          >
-            <svg width={graph.width} height={graph.height} aria-hidden="true">
-              {graph.edges.map(([a, b]) => (
-                <line
-                  key={JSON.stringify([a.group.key, b.group.key])}
-                  x1={a.x}
-                  y1={a.y}
-                  x2={b.x}
-                  y2={b.y}
-                  data-highlight={selected === a || selected === b}
-                  vectorEffect="non-scaling-stroke"
-                />
-              ))}
-            </svg>
-            {graph.nodes.map(({ group, x, y }) => {
-              const { topic } = group.primary
-              const Icon = icons[topic.type]
-              return (
-                <button
-                  key={group.key}
-                  type="button"
-                  className="object-graph-node"
-                  style={{ left: x - 78, top: y - 36 }}
-                  data-hint={topic.title + ' · ' + label(topic)}
-                  data-linked={!!selected && selected.group.links.has(group.key)}
-                  onPointerEnter={() => setFocus(group.key)}
-                  onPointerLeave={() => setFocus('')}
-                  onFocus={() => setFocus(group.key)}
-                  onBlur={() => setFocus('')}
-                  onClick={() => inspect(group.key)}
-                >
-                  <span>
-                    <Icon size={14} />
-                    {label(topic)}
-                  </span>
-                  <strong>{topic.title}</strong>
-                </button>
-              )
-            })}
-          </div>
+          <svg width={graph.width} height={graph.height} aria-hidden="true">
+            {graph.edges.map(([a, b]) => (
+              <line
+                key={JSON.stringify([a.group.key, b.group.key])}
+                x1={a.x}
+                y1={a.y}
+                x2={b.x}
+                y2={b.y}
+                data-highlight={selected === a || selected === b}
+                vectorEffect="non-scaling-stroke"
+              />
+            ))}
+          </svg>
+          {graph.nodes.map(({ group, x, y }) => {
+            const { topic } = group.primary
+            const Icon = icons[topic.type]
+            return (
+              <button
+                key={group.key}
+                type="button"
+                className="object-graph-node"
+                style={{ left: x - 78, top: y - 36 }}
+                data-hint={topic.title + ' · ' + label(topic)}
+                data-linked={!!selected && selected.group.links.has(group.key)}
+                onPointerEnter={() => setFocus(group.key)}
+                onPointerLeave={() => setFocus('')}
+                onFocus={() => setFocus(group.key)}
+                onBlur={() => setFocus('')}
+                onClick={() => inspect(group.key)}
+              >
+                <span>
+                  <Icon size={14} />
+                  {label(topic)}
+                </span>
+                <strong>{topic.title}</strong>
+              </button>
+            )
+          })}
         </div>
       </div>
     </section>

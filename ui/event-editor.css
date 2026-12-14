@@ -1,81 +1,295 @@
-/* Explicit labels keep date and recurrence controls readable in both languages. */
-.calendar-editor {
-  gap: 12px;
-}
+/* Keep the editor on one surface; the inputs paint their own field once. */
 dialog:has(.calendar-editor) {
-  width: 540px;
+  width: 520px;
   border: none;
-  box-shadow: 0 12px 54px #18192525;
 }
-.calendar-editor > label,
+
+dialog:has(.calendar-editor) .modal {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 36px);
+  padding: 20px 24px 24px;
+}
+
+.calendar-editor {
+  --event-control-height: 44px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 0;
+  margin-block-start: 16px;
+  --field-surface: var(--control-fill);
+}
+
+.calendar-editor-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin-inline-end: -12px;
+  padding-inline-end: 12px;
+}
+
+.calendar-editor-fields > label,
 .calendar-editor .calendar-editor-field,
 .calendar-editor-times > div,
 .calendar-editor .calendar-inline-field {
   display: grid;
   min-width: 0;
-  gap: 5px;
+  gap: 7px;
 }
-.calendar-editor > label,
-.calendar-editor-field > label,
-.calendar-editor-times > div > label,
+
+.modal .calendar-editor label:not(:has(input[type='checkbox'])) {
+  margin: 0;
+  gap: 7px;
+}
+
+.calendar-editor label,
+.calendar-repeat-days > legend,
 .calendar-inline-field > span {
   font: var(--text-caption-strong);
   letter-spacing: var(--text-tracking);
   color: var(--muted);
 }
-.calendar-editor > label > input,
+
+.calendar-event-name > span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.calendar-editor-fields > label > input,
 .calendar-editor .calendar-inline-field > input,
 .calendar-editor .rs-select > .rs-trigger,
 .calendar-editor .rs-datetime {
-  font: var(--text-label);
-  letter-spacing: var(--text-tracking);
   box-sizing: border-box;
-  height: 36px;
-  min-height: 36px;
-  margin-block: 0;
-}
-.calendar-editor > label > input,
-.calendar-editor .calendar-inline-field > input {
   width: 100%;
-  background: var(--panel);
-}
-.calendar-editor > label > input {
+  height: var(--event-control-height);
+  min-height: var(--event-control-height);
+  margin: 0;
+  border: 0;
+  border-radius: 9px;
   font: var(--text-body);
   letter-spacing: var(--text-tracking);
   color: var(--ink);
+  background: var(--field-surface);
+  box-shadow: none;
 }
-.calendar-editor .calendar-inline-field > input,
-.calendar-editor .rs-datetime-text {
+
+.calendar-editor-fields > label > input,
+.calendar-editor .calendar-inline-field > input {
+  padding: 10px 12px;
+}
+
+.calendar-editor-fields > .calendar-event-name > input {
+  font: var(--text-body-strong);
+}
+
+.calendar-editor .rs-select > .rs-trigger {
+  padding-inline: 12px;
+}
+
+/* The enclosing DateTime is the field. Its text input must stay transparent,
+   including under the glass theme's generic modal-input rule. */
+:root .modal .calendar-editor .rs-datetime > input.rs-datetime-text,
+:root[data-glass='true'] .modal .calendar-editor .rs-datetime > input.rs-datetime-text {
+  min-width: 0;
+  height: var(--event-control-height);
+  min-height: var(--event-control-height);
+  padding: 10px 12px;
+  background: transparent;
+  box-shadow: none;
+  font: var(--text-body);
   font-variant-numeric: tabular-nums;
-}
-.calendar-editor .calendar-repeat-row > :only-child {
-  grid-column: 1 / -1;
-}
-.calendar-editor .calendar-repeat-days > div {
-  gap: 4px;
-  padding: 4px;
-  border-radius: 10px;
-  background: var(--panel);
-}
-.calendar-editor .calendar-repeat-days button {
-  height: 30px;
-  min-height: 30px;
-  border-radius: 6px;
-  font-variant-numeric: tabular-nums;
-}
-.calendar-editor .calendar-repeat-days button[aria-pressed='true'] {
-  background: var(--bg);
-}
-.calendar-editor .calendar-repeat-days button:focus-visible {
-  background: var(--hover);
   color: var(--ink);
 }
-.calendar-editor .calendar-month-days > div {
-  grid-template-columns: repeat(7, minmax(0, 1fr));
+
+.calendar-editor .rs-datetime .rs-date-trigger {
+  width: var(--event-control-height);
+  height: var(--event-control-height);
+  min-height: var(--event-control-height);
+  border-radius: 6px;
 }
-.calendar-month-hint {
-  font: var(--text-caption);
-  letter-spacing: var(--text-tracking);
-  margin: 5px 0 0;
+
+.calendar-editor .calendar-inline-field > input {
+  font-variant-numeric: tabular-nums;
+}
+
+.calendar-editor-times,
+.calendar-repeat-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  align-items: end;
+}
+
+.calendar-repeat {
+  display: grid;
+  gap: 16px;
+}
+
+.calendar-repeat-frequency {
+  grid-template-columns: minmax(0, 1fr) 104px;
+}
+
+.calendar-repeat-ending {
+  grid-template-columns: minmax(0, 1fr) minmax(104px, 1fr);
+}
+
+.calendar-repeat-row > :only-child {
+  grid-column: 1 / -1;
+}
+
+.calendar-repeat-days {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.calendar-repeat-days > legend {
+  padding: 0;
+  margin-block-end: 7px;
+}
+
+.calendar-repeat-days > div {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.calendar-repeat-days button {
+  height: var(--event-control-height);
+  min-height: var(--event-control-height);
+  padding: 0;
+  border-radius: 9px;
+  font: var(--text-caption-strong);
   color: var(--muted);
+  background: var(--control-fill);
+  font-variant-numeric: tabular-nums;
+  text-transform: capitalize;
+}
+
+.calendar-repeat-days button[aria-pressed='true'] {
+  background: var(--ink);
+  color: var(--bg);
+}
+
+.calendar-repeat-days button:hover:enabled {
+  background: var(--control-hover);
+  color: var(--ink);
+}
+
+.calendar-repeat-days button[aria-pressed='true']:hover:enabled {
+  background: color-mix(in srgb, var(--ink) 85%, var(--bg));
+  color: var(--bg);
+}
+
+.calendar-month-hint {
+  margin: 8px 0 0;
+  font: var(--text-caption);
+  color: var(--muted);
+}
+
+.calendar-editor-scope {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 13px;
+  background: var(--control-fill);
+}
+
+.calendar-editor-scope button {
+  flex: 1;
+  min-height: 36px;
+  border-radius: 9px;
+  font: var(--text-label);
+  color: var(--muted);
+}
+
+.calendar-editor-scope button[aria-pressed='true'] {
+  background: var(--selected-fill);
+  color: var(--ink);
+}
+
+.calendar-editor-actions,
+.calendar-editor-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-block-start: 4px;
+}
+
+.calendar-editor-actions > button,
+.calendar-editor-confirm > button {
+  height: var(--event-control-height);
+  min-height: var(--event-control-height);
+  padding-inline: 16px;
+}
+
+.calendar-editor-actions > .calendar-delete {
+  width: var(--event-control-height);
+  padding: 0;
+  margin-inline-end: auto;
+  color: var(--red);
+}
+
+.calendar-editor-confirm > span {
+  flex: 1 1 100%;
+  margin-block-end: 4px;
+  font: var(--text-body);
+  overflow-wrap: anywhere;
+  max-height: 22dvh;
+  overflow: auto;
+}
+
+.calendar-editor-error {
+  margin: 0;
+  font: var(--text-body-small);
+  color: var(--red);
+}
+
+.calendar-editor :is(input:not(.rs-datetime-text), button):focus-visible,
+.calendar-editor .rs-datetime:has(.rs-datetime-text:focus-visible) {
+  box-shadow: inset 0 0 0 2px var(--accent-ink);
+}
+
+@media (max-width: 520px) {
+  dialog:has(.calendar-editor) .modal {
+    padding: 18px;
+  }
+  .calendar-editor-times,
+  .calendar-repeat-row:not(.calendar-repeat-frequency) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .calendar-editor .rs-datetime-text,
+  .calendar-editor-fields > label > input,
+  .calendar-editor .calendar-inline-field > input {
+    font-size: 16px;
+  }
+  :root .modal .calendar-editor .rs-datetime > input.rs-datetime-text {
+    font-size: 16px;
+  }
+}
+@media (max-height: 560px) {
+  dialog:has(.calendar-editor) .modal {
+    padding: 12px 18px 16px;
+  }
+  .calendar-editor {
+    --event-control-height: 36px;
+    margin-block-start: 10px;
+    gap: 10px;
+  }
+  .calendar-editor-fields,
+  .calendar-repeat {
+    gap: 12px;
+  }
 }

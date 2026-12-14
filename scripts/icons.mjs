@@ -15,24 +15,54 @@ function draw(name, n, body) {
     '</svg>'
   writeFileSync('dist/' + name + '.png', new Resvg(svg).render().asPng())
 }
+// Keep packaged identity stable; runtime variants only update in-memory native images.
+for (const dark of [false, true]) {
+  const theme = dark ? 'dark' : 'light'
+  const background = dark ? '#ffffff' : '#000000'
+  const foreground = dark ? '#000000' : '#ffffff'
+  const body =
+    '<rect x="2" y="2" width="28" height="28" rx="7" fill="' +
+    background +
+    '"/><path d="' +
+    path +
+    '" fill="' +
+    foreground +
+    '"/>'
+  draw('icon-' + theme, 1024, body)
+  draw(
+    'icon-' + theme + '-recording',
+    1024,
+    body +
+      '<circle cx="25" cy="25" r="6" fill="#e32636" stroke="' +
+      background +
+      '" stroke-width="1.5"/><rect x="22.5" y="22.5" width="5" height="5" rx=".8" fill="#fff"/>',
+  )
+  draw(
+    'tray-win-' + theme,
+    64,
+    '<rect x="3" y="3" width="26" height="26" rx="7" fill="' +
+      background +
+      '"/><path d="' +
+      path +
+      '" fill="' +
+      foreground +
+      '"/>',
+  )
+}
 draw(
   'icon',
   1024,
-  '<rect x="2" y="2" width="28" height="28" rx="7" fill="#353638"/><path d="' +
-    path +
-    '" fill="#fff"/>',
+  '<rect x="2" y="2" width="28" height="28" rx="7" fill="#000"/><path d="' + path + '" fill="#fff"/>',
 )
 draw(
   'tray-win',
   64,
-  '<path d="' +
-    path +
-    '" transform="translate(-4 -4) scale(1.25)" stroke="#171717" stroke-width="1.25" fill="#ffffff"/>',
+  '<rect x="3" y="3" width="26" height="26" rx="7" fill="#fff"/><path d="' + path + '" fill="#000"/>',
 )
 draw('tray', 64, '<path d="' + path + '" transform="translate(-4 -4) scale(1.25)" fill="#191923"/>')
 draw(
   'active',
   64,
-  '<circle cx="16" cy="16" r="13" fill="#fa4449"/><rect x="11" y="11" width="10" height="10" rx="2" fill="#fff"/>',
+  '<circle cx="16" cy="16" r="13" fill="#e32636"/><rect x="11" y="11" width="10" height="10" rx="2" fill="#fff"/>',
 )
 writeFileSync('dist/icon.ico', await pngToIco('dist/icon.png'))

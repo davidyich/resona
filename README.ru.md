@@ -6,21 +6,21 @@ Resona записывает встречи без бота, сохраняет �
 
 ## Скачать
 
-[![Скачать для macOS, Apple Silicon](assets/download-macos.svg)](https://github.com/davidyich/resona/releases/download/v0.1.17/Resona-0.1.17-mac-arm64.dmg)
-[![Скачать для Windows x64](assets/download-windows.svg)](https://github.com/davidyich/resona/releases/download/v0.1.17/Resona-Setup-0.1.17-win-x64.exe)
+[![Скачать для macOS, Apple Silicon](assets/download-macos.svg)](https://github.com/davidyich/resona/releases/download/v0.1.18/Resona-0.1.18-mac-arm64.dmg)
+[![Скачать для Windows x64](assets/download-windows.svg)](https://github.com/davidyich/resona/releases/download/v0.1.18/Resona-Setup-0.1.18-win-x64.exe)
 
-**Версия 0.1.17** — macOS 13 или новее на Apple Silicon либо Windows 11 x64. Для локального распознавания на Windows также нужен [Microsoft Visual C++ Redistributable x64](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170).
+**Версия 0.1.18** — macOS 13 или новее на Apple Silicon либо Windows 11 x64. Для локального распознавания на Windows также нужен [Microsoft Visual C++ Redistributable x64](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170).
 
-[ZIP для macOS](https://github.com/davidyich/resona/releases/download/v0.1.17/Resona-0.1.17-mac-arm64.zip) · [Портативный ZIP для Windows](https://github.com/davidyich/resona/releases/download/v0.1.17/Resona-0.1.17-win-x64.zip) · [Контрольные суммы SHA-256](https://github.com/davidyich/resona/releases/download/v0.1.17/SHA256SUMS.txt) · [Описание выпуска](https://github.com/davidyich/resona/releases/tag/v0.1.17) · [Все выпуски](https://github.com/davidyich/resona/releases)
+[ZIP для macOS](https://github.com/davidyich/resona/releases/download/v0.1.18/Resona-0.1.18-mac-arm64.zip) · [Портативный ZIP для Windows](https://github.com/davidyich/resona/releases/download/v0.1.18/Resona-0.1.18-win-x64.zip) · [Контрольные суммы SHA-256](https://github.com/davidyich/resona/releases/download/v0.1.18/SHA256SUMS.txt) · [Описание выпуска](https://github.com/davidyich/resona/releases/tag/v0.1.18) · [Все выпуски](https://github.com/davidyich/resona/releases)
 
-Сборка для Mac подписана ad hoc и не прошла нотарификацию Apple. У пакетов Windows нет цифровой подписи. Инструкции для первого запуска — в разделе [установки](INSTALL.ru.md).
+Сборка для Mac подписана самоподписанным сертификатом и не прошла нотарификацию Apple. [Как открыть Resona через Gatekeeper](INSTALL.ru.md#gatekeeper). [Пакеты для Windows](INSTALL.ru.md#windows-x64) без цифровой подписи.
 
 ## Возможности
 
 - Записывайте микрофон и системный звук во время встреч или создавайте голосовые заметки. Импортируйте аудио и видео для расшифровки.
 - Расшифровывайте речь на компьютере с помощью локальных моделей, редактируйте тексты и ищите по библиотеке. Модели загружаются только после подтверждения.
 - Надиктовывайте текст в другие приложения с настраиваемыми сочетаниями для удержания и режима без рук. Добавляйте имена и термины в словарь и при желании включайте правку диктовки с ИИ.
-- Проверяйте предложенные задачи и объекты в самой встрече, перемещайте карточки по настраиваемой доске и открывайте выжимки за день или неделю в календаре и записях.
+- Проверяйте предложенные задачи и объекты в самой встрече, перемещайте карточки по доске задач и открывайте выжимки за день или неделю в календаре и записях.
 
 ## Начало работы
 
@@ -32,11 +32,11 @@ Resona записывает встречи без бота, сохраняет �
 
 ## Приватность и синхронизация
 
-В версии 0.1.17 новые библиотеки создаются без шифрования. Все, у кого есть доступ к папке библиотеки, могут прочитать записи, настройки и сохранённые ключи доступа. Включите **Настройки → Данные → Зашифровать**, чтобы защитить старые и новые данные. Сохраните созданный пароль в менеджере паролей. Защищённые библиотеки 0.1.16 сохраняют защиту.
+Новые библиотеки создаются без шифрования. Все, у кого есть доступ к папке библиотеки, могут прочитать записи, настройки и сохранённые ключи доступа. Включите **Настройки → Данные → Зашифровать**, чтобы защитить старые и новые данные. Сохраните созданный пароль в менеджере паролей. Защищённые библиотеки 0.1.16 сохраняют защиту.
 
 При локальном распознавании аудио обрабатывается на компьютере. Если выбрать распознавание через OpenAI, фрагменты аудио отправляются в OpenAI. При использовании правки диктовки, анализа, чата или выжимок с ИИ приложение отправляет нужные фрагменты текста выбранному провайдеру.
 
-[Синхронизация через GitHub](sync/README.ru.md) выключена по умолчанию. В **Настройки → Синхронизация** можно подключить приватный репозиторий. Передачу аудио и автоматический обмен можно включить независимо друг от друга. Git и GitHub CLI для синхронизации и обновлений не нужны.
+[Синхронизация через GitHub](sync/README.ru.md) подключается по желанию. Добавьте приватный репозиторий в **Настройки → Данные → GitHub**. Новое подключение синхронизируется каждые две минуты. Можно изменить интервал, отключить автоматический обмен или включить передачу аудио. Устанавливать Git и GitHub CLI необязательно.
 
 ## Подробнее
 

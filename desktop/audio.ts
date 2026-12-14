@@ -1,16 +1,8 @@
-import koffi from 'koffi'
-import { join } from 'node:path'
+import { nativeLibrary } from './native-library'
 
 function openCore() {
-  const bin =
-    process.versions.electron && !process.defaultApp
-      ? join(process.resourcesPath, 'bin')
-      : join(process.cwd(), 'native', 'bin')
-  // Set the codec worker stack before the first Koffi load.
-  const stack = 2 * 1024 * 1024
-  if ((koffi.config().async_stack_size ?? 0) < stack) koffi.config({ async_stack_size: stack })
-  const core = koffi.load(
-    join(bin, process.platform === 'win32' ? 'resona_audio.dll' : 'libresona_audio.dylib'),
+  const core = nativeLibrary(
+    process.platform === 'win32' ? 'resona_audio.dll' : 'libresona_audio.dylib',
   )
   return {
     encode: core.func(

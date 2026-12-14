@@ -134,6 +134,7 @@ export class Recorder {
   private error = ''
   private quiet = new SilenceReminder()
   private stopping = false
+  private discarded = false
   private log: NodeJS.Timeout
   private stopTimer?: NodeJS.Timeout
   readonly done: Promise<void>
@@ -170,7 +171,7 @@ export class Recorder {
     this.child.stdin.on('error', () => {})
     this.child.stderr.resume()
     this.timeline = new Timeline((track, bytes) => {
-      if (this.overloaded || this.saveFailed) return
+      if (this.overloaded || this.saveFailed || this.discarded) return
       // Blocking the pipe would move the backlog into the native capture helper.
       if (this.pendingTracks >= maxPendingTracks) {
         this.overloaded = true
@@ -181,7 +182,7 @@ export class Recorder {
       this.pendingTracks++
       this.flushing = this.flushing.then(async () => {
         try {
-          if (!this.saveFailed) {
+          if (!this.saveFailed && !this.discarded) {
             await saveTrack(this.vault, item.id, track, bytes)
             if (!this.stopping) onSaved?.(this.vault.get(item.id))
           }
@@ -227,7 +228,8 @@ export class Recorder {
           this.state.starting = false
           this.start = performance.now()
         }
-        if (event.type !== 'audio' || this.state.paused || !this.start || this.error) return
+        if (event.type !== 'audio' || this.state.paused || !this.start || this.error || this.discarded)
+          return
         const bytes = Buffer.from(event.data, 'base64')
         const channel = event.channel as Channel
         this.timeline.add(channel, event.at - this.removed, bytes)
@@ -250,8 +252,10 @@ export class Recorder {
         reader.close()
         const endedAt = Date.now()
         await this.flushing
+        if (this.discarded) return
         this.timeline.finish()
         await this.flushing
+        if (this.discarded) return
         vault.update(item.id, { endedAt })
         if (this.error || !this.stopping || !vault.get(item.id).tracks.length)
           throw Error(this.error || 'Источник не передал звук или запись прервалась')
@@ -273,6 +277,12 @@ export class Recorder {
       this.pausedAt = 0
     } else this.pausedAt = performance.now()
     this.state.paused = !this.state.paused
+  }
+  discard() {
+    if (this.stopping || this.state.kind === 'dictation') return false
+    this.discarded = true
+    this.stop()
+    return true
   }
   stop() {
     if (this.stopping) return

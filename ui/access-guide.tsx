@@ -12,6 +12,7 @@ import {
   ChevronRight,
 } from 'lucide-react'
 import type { AccessState } from '../desktop/domain'
+import { keyPrivacyLabel } from '../desktop/key-access'
 import { t } from '../desktop/i18n'
 import { act, call, Modal } from './common'
 import { Segments } from './controls'
@@ -23,14 +24,16 @@ export function AccessGuide({
   close,
   check,
   checking,
+  recover,
 }: {
   s: AccessState
+  recover?: AccessKind
   close: () => void
   check: (onError: (message: string) => void) => Promise<void>
   checking: boolean
 }) {
   const panelId = useId()
-  const [repair, setRepair] = useState(false)
+  const [resetTarget, setResetTarget] = useState(recover === 'keys' ? s.permissions.issue : recover)
   const [working, setWorking] = useState(false)
   const [error, showError] = useState('')
   const input = s.permissions.issue === 'input'
@@ -49,7 +52,7 @@ export function AccessGuide({
       ready: s.permissions.hook,
       section: input
         ? t('Мониторинг ввода', 'Input Monitoring')
-        : t('Универсальный доступ', 'Accessibility'),
+        : keyPrivacyLabel(s.permissions.keyPane),
     },
     {
       id: 'system',
@@ -68,21 +71,35 @@ export function AccessGuide({
   ] as const
   const next =
     steps.find((item) => !item.ready && (item.id !== 'keys' || s.prefs.listen !== false))?.id ?? 'test'
-  const [step, select] = useState<AccessKind | 'test'>(next)
+  const [step, select] = useState<AccessKind | 'test'>(recover ?? next)
   const current = steps.find((x) => x.id === step)!
   const disabled = working || checking
+  const target = step === 'keys' ? s.permissions.issue : step
+  const checkListener = step === 'keys' && (s.permissions.issue === 'failed' || s.permissions.keys)
+  const repair = !!resetTarget && resetTarget === target && !checkListener
   function go(id: typeof step) {
     showError('')
     select(id)
-    setRepair(false)
+    setResetTarget(undefined)
   }
   async function request() {
     if (step === 'test') return
     showError('')
     setWorking(true)
     try {
-      await call({ op: repair ? 'repairAccess' : 'access', what: step }, showError)
-      setRepair(false)
+      await call(
+        repair
+          ? {
+              op: 'repairAccess',
+              what: step,
+              issue: step === 'keys' ? (input ? 'input' : 'accessibility') : undefined,
+            }
+          : checkListener
+            ? { op: 'permissions' }
+            : { op: 'access', what: step },
+        showError,
+      )
+      setResetTarget(undefined)
     } finally {
       setWorking(false)
     }
@@ -137,7 +154,11 @@ export function AccessGuide({
                         ? t('Выключена', 'Off')
                         : ready
                           ? t('Клавиши работают', 'Shortcut ready')
-                          : t('Нет доступа', 'No access')}
+                          : s.permissions.issue === 'failed'
+                            ? t('Ошибка запуска', 'Listener error')
+                            : s.permissions.keys
+                              ? t('Есть доступ', 'Allowed')
+                              : t('Нет доступа', 'No access')}
                     </b>
                   )}
                 </div>
@@ -170,17 +191,41 @@ export function AccessGuide({
           ) : step === 'keys' && s.prefs.listen === false ? (
             <p>
               {t(
-                'Включите диктовку в «Настройки → Клавиши».',
-                'Enable dictation in Settings → Shortcuts.',
+                'Включите диктовку в «Настройки → Клавиши и доступ».',
+                'Enable dictation in Settings → Shortcuts & access.',
               )}
             </p>
+          ) : checkListener ? (
+            <>
+              <h3>
+                {s.permissions.keys
+                  ? t('Доступ есть', 'Access granted')
+                  : t(
+                      'Не удалось запустить обработчик клавиш',
+                      'The shortcut listener could not start',
+                    )}
+              </h3>
+              <p>
+                {t(
+                  'Повторите проверку клавиш. Если они не заработают, перезапустите Resona.',
+                  'Check the shortcuts again. If they still don’t work, restart Resona.',
+                )}
+              </p>
+            </>
           ) : repair ? (
             <>
               <h3>{t('Сбросить разрешение?', 'Reset permission?')}</h3>
               <p>
-                {t('Resona заново запросит доступ к разделу «', 'Resona will request access to “')}
-                {current.section}
-                {t('».', '”.')}
+                {t(
+                  `Переключатель может оставаться включённым для старой версии. Resona проверит доступ и при необходимости сбросит только своё разрешение в разделе «${current.section}».`,
+                  `The switch may still be on for an older version. Resona will recheck access and reset only its own permission in “${current.section}” if needed.`,
+                )}
+              </p>
+              <p>
+                {t(
+                  'Затем разрешите доступ для Resona из «Программ».',
+                  'Then allow the copy of Resona in Applications.',
+                )}
               </p>
             </>
           ) : (
@@ -198,22 +243,24 @@ export function AccessGuide({
                     ? input
                       ? t('Распознаёт клавиши диктовки.', 'Detects the dictation shortcut.')
                       : t(
-                          'Вставляет текст в поле под курсором.',
-                          'Inserts dictated text at the cursor.',
+                          'Включите Resona в этом разделе системных настроек для работы клавиш и вставки текста. Вернитесь сюда для проверки.',
+                          'Enable Resona in this section of System Settings for shortcuts and text insertion. Come back here to check access.',
                         )
                     : t(
                         'Записывает ваш голос для встреч, заметок и диктовки.',
                         'Captures your voice for meetings, notes and dictation.',
                       )}
               </p>
-              <button
-                className="quiet guide-repair"
-                disabled={disabled}
-                onClick={() => setRepair(true)}
-              >
-                {t('Уже включено, но доступа нет', 'Already enabled but still unavailable')}
-                <ChevronRight size={14} />
-              </button>
+              {target && target !== 'test' && target !== 'failed' && (
+                <button
+                  className="quiet guide-repair"
+                  disabled={disabled}
+                  onClick={() => setResetTarget(target)}
+                >
+                  {t('Уже включено, но доступа нет', 'Already enabled but still unavailable')}
+                  <ChevronRight size={14} />
+                </button>
+              )}
             </>
           )}
           {error && (
@@ -262,15 +309,17 @@ export function AccessGuide({
               {t('Перенести', 'Move')}
             </button>
           ) : (
-            <button className="primary" onClick={request} disabled={disabled}>
+            <button
+              className={repair ? 'primary danger' : 'primary'}
+              onClick={request}
+              disabled={disabled}
+            >
               {working ? <Spinner size={15} /> : <ArrowUpRight size={15} />}
               {repair
                 ? t('Сбросить и запросить', 'Reset and request')
-                : step === 'keys' && s.permissions.issue === 'failed'
+                : checkListener
                   ? t('Проверить', 'Check')
-                  : step !== 'keys' && s.permissions[step] === 'not-determined'
-                    ? t('Разрешить', 'Allow')
-                    : t('Открыть настройки', 'Open Settings')}
+                  : t('Разрешить', 'Allow')}
             </button>
           )}
         </div>

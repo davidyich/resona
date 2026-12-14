@@ -1,11 +1,19 @@
-import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, unlinkSync, rmSync } from 'node:fs'
+import { createHash, randomBytes } from 'node:crypto'
+import { existsSync, mkdirSync, readdirSync, unlinkSync, rmSync, lstatSync } from 'node:fs'
 import { LibraryStorage, uuid, filename, type Keychain } from './library-storage'
 export { KeyStoreUnavailable, PasswordError } from './library-storage'
 import { t } from './i18n'
 import { join } from 'node:path'
 import { stat } from 'node:fs/promises'
-import { defaults, sections, validSectionOrder, type Entry, type Settings } from './domain'
+import {
+  defaults,
+  sections,
+  validSectionOrder,
+  maxRecordingNotes,
+  maxRecordingPreviewBytes,
+  type Entry,
+  type Settings,
+} from './domain'
 import { normalizeProviderPreferences } from './provider-settings'
 import { topicValid } from './objects'
 import { statusPatch, validTaskStatuses } from './task-status'
@@ -23,6 +31,8 @@ function validate(e: Entry) {
   if (
     !['meeting', 'note', 'dictation'].includes(e.kind) ||
     typeof e.notes !== 'string' ||
+    (e.recordingNotes !== undefined &&
+      (typeof e.recordingNotes !== 'string' || e.recordingNotes.length > maxRecordingNotes)) ||
     typeof e.title !== 'string' ||
     (e.titleSource !== undefined && !['default', 'manual', 'ai'].includes(e.titleSource)) ||
     !Number.isFinite(e.duration) ||
@@ -96,16 +106,32 @@ export class Vault {
   recoveryPassword() {
     return this.storage.recoveryPassword()
   }
-  async setEncryption(enabled: boolean) {
-    if (enabled && (this.prefs.markdownObjects || this.markdownError))
-      throw Error(
-        t(
-          'Сначала отключите копии в Markdown и сохраните настройки.',
-          'Turn off Markdown copies and save settings first.',
-        ),
-      )
-    await this.storage.setEncryption(enabled)
+  private archiveLibraryPassword() {
+    const { repo, encrypted, keys } = this.prefs
+    return repo &&
+      encrypted &&
+      /^[A-Za-z0-9_-]{43}$/.test(keys.passphrase) &&
+      Buffer.from(keys.passphrase, 'base64url').toString('base64url') === keys.passphrase
+      ? keys.passphrase
+      : undefined
+  }
+  libraryPassword() {
+    const saved =
+      this.libraryProtection !== 'plain'
+        ? this.storage.recoveryPassword()
+        : this.archiveLibraryPassword()
+    return saved || randomBytes(32).toString('base64url')
+  }
+  async setEncryption(enabled: boolean, draftPassword?: string) {
+    const password =
+      enabled || this.libraryProtection !== 'plain'
+        ? this.libraryProtection === 'plain'
+          ? this.archiveLibraryPassword() || draftPassword || this.libraryPassword()
+          : this.libraryPassword()
+        : undefined
+    await this.storage.setEncryption(enabled, password)
     this.#digests.clear()
+    if (!enabled && this.prefs.markdownObjects) this.refreshMarkdown()
   }
   private constructor(
     readonly root: string,
@@ -120,6 +146,11 @@ export class Vault {
     this.prefs = {
       ...blank(),
       ...saved,
+      // New plain libraries keep objects readable by type. Preserve an older
+      // library's explicit opt-out and never start an export during an upgrade.
+      markdownObjects:
+        saved.markdownObjects ??
+        (!ids.length && !storage.encrypted && !existsSync(storage.path('settings'))),
       taskStatuses: validTaskStatuses(saved.taskStatuses) ? saved.taskStatuses : [],
       sectionOrder: validSectionOrder(order) ? order : [...sections],
     }
@@ -136,12 +167,14 @@ export class Vault {
         })
     }
     this.#loading = false
-    if (this.prefs.markdownObjects) this.refreshMarkdown()
+    if (this.prefs.markdownObjects && (ids.length || existsSync(this.objectsFolder)))
+      this.refreshMarkdown()
   }
   get objectsFolder() {
     return join(this.root, 'Objects')
   }
   private refreshMarkdown() {
+    if (this.libraryProtection !== 'plain') return
     try {
       updateObjectFiles(this.objectsFolder, this.prefs.markdownObjects ? this.all() : [])
       this.markdownError = false
@@ -208,11 +241,17 @@ export class Vault {
     this.#revision++
     this.#availability.delete(e.id)
     if (e.deleted) rmSync(join(this.root, e.id), { recursive: true, force: true })
+    else if (old && old.objects !== e.objects) {
+      for (const { file } of old.objects ?? []) {
+        if (file && !e.objects.some((o) => o.file?.id === file.id)) this.removeAttachment(e.id, file.id)
+      }
+    }
     if (
       !this.#loading &&
       this.prefs.markdownObjects &&
       (old?.objects?.length || e.objects?.length) &&
-      old?.objects !== e.objects
+      e.status !== 'recording' &&
+      (old?.objects !== e.objects || old?.status === 'recording')
     )
       this.refreshMarkdown()
     return e
@@ -220,9 +259,10 @@ export class Vault {
   update(id: string, patch: Partial<Entry>) {
     const old = this.get(id)
     const updatedAt = Math.max(Date.now(), old.updatedAt + 1)
-    const removed = Array.isArray(patch.objects)
-      ? old.objects.filter((object) => !patch.objects!.some((next) => next.id === object.id))
-      : []
+    const removed =
+      old.status !== 'recording' && Array.isArray(patch.objects)
+        ? old.objects.filter((object) => !patch.objects!.some((next) => next.id === object.id))
+        : []
     return this.put({
       ...old,
       ...patch,
@@ -240,14 +280,59 @@ export class Vault {
   }
   // A partial import has never been published. Don't sync a deletion for it.
   discardImport(id: string) {
+    this.discardUnpublished(id, 'importing')
+  }
+  discardRecording(id: string) {
+    this.discardUnpublished(id, 'recording')
+  }
+  private discardUnpublished(id: string, status: 'recording' | 'importing') {
     checkId(id)
     this.storage.assertWritable()
-    if (this.get(id).status !== 'importing') throw Error('Import already committed')
+    if (this.get(id).status !== status) throw Error('Recording already committed')
     rmSync(join(this.root, id), { recursive: true, force: true })
     unlinkSync(this.storage.path(id))
     this.#index.delete(id)
     this.#revision++
     this.#availability.delete(id)
+  }
+  private attachmentKey(id: string, fileId: string, preview: boolean) {
+    checkId(id)
+    checkId(fileId)
+    const dir = join(this.root, id)
+    if (existsSync(dir) && !lstatSync(dir).isDirectory()) throw Error('Invalid attachment directory')
+    return id + '/attachment-' + fileId + (preview ? '.thumb' : '.bin')
+  }
+  async addAttachment(id: string, fileId: string, bytes: Buffer, preview?: Buffer) {
+    const key = this.attachmentKey(id, fileId, false)
+    if (this.get(id).status !== 'recording') throw Error('Recording has ended')
+    mkdirSync(join(this.root, id), { recursive: true, mode: 0o700 })
+    await this.storage.writeAttachment(key, bytes)
+    if (preview) {
+      try {
+        await this.storage.writeAttachment(this.attachmentKey(id, fileId, true), preview)
+      } catch (error) {
+        this.removeAttachment(id, fileId)
+        throw error
+      }
+    }
+  }
+  removeAttachment(id: string, fileId: string) {
+    this.storage.assertWritable()
+    for (const preview of [true, false])
+      rmSync(this.storage.path(this.attachmentKey(id, fileId, preview)), { force: true })
+  }
+  attachment(id: string, fileId: string, preview = false) {
+    const file = this.get(id).objects.find((o) => o.file?.id === fileId)?.file
+    if (!file) return
+    const key = this.attachmentKey(id, fileId, preview)
+    const path = this.storage.path(key)
+    if (!existsSync(path)) return
+    const info = lstatSync(path)
+    if (!info.isFile() || info.size > (preview ? maxRecordingPreviewBytes : file.size) + 28)
+      throw Error('Invalid attachment')
+    const bytes = this.storage.read(key)
+    if (!preview && bytes.length !== file.size) throw Error('Invalid attachment size')
+    return bytes
   }
   remove(id: string) {
     const old = this.get(id)
@@ -291,7 +376,9 @@ export class Vault {
     const stateKey = (repo: string) =>
       'sync-' + createHash('sha256').update(repo.toLowerCase()).digest('hex')
     return {
-      list: async () => Array.from(this.#index.values()),
+      // Capture can begin while a previous sync is already waiting for GitHub.
+      // Unpublished drafts are local, including any subsequently discarded files.
+      list: async () => Array.from(this.#index.values()).filter((e) => e.status !== 'recording'),
       put: async (item, expected) => {
         const local = this.#index.get(item.id)
         if (expected !== undefined && (local?.updatedAt ?? null) !== (expected?.updatedAt ?? null))

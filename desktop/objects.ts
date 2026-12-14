@@ -1,6 +1,8 @@
 import { objectLabels, type Entry, type Preferences, type Topic } from './domain'
 
-export const builtInTopicTypes = ['person', 'project', 'term', 'fact', 'task'] as const
+import { validFile, validWebLink } from './materials'
+
+export const builtInTopicTypes = ['person', 'project', 'term', 'fact', 'task', 'file', 'link'] as const
 export const maxTopicTitle = 240
 export const maxTopicDescription = 3000
 export const maxCustomType = 60
@@ -44,8 +46,24 @@ export function topicTypeKey(topic: Pick<Topic, 'type' | 'customType'>) {
   return topic.type === 'custom' ? 'custom:' + normalizeTopicText(topic.customType ?? '') : topic.type
 }
 
-export const topicKey = (topic: Pick<Topic, 'type' | 'customType' | 'title'>) =>
-  JSON.stringify([topicTypeKey(topic), normalizeTopicText(topic.title)])
+export function topicKey(
+  topic: Pick<Topic, 'type' | 'customType' | 'title'> &
+    Partial<Pick<Topic, 'id' | 'origin' | 'file' | 'url'>>,
+) {
+  if (topic.type === 'file' && topic.file) return JSON.stringify(['file', topic.file.id])
+  if (topic.type === 'link' && topic.url) return JSON.stringify(['link', new URL(topic.url).href])
+  const title = normalizeTopicText(topic.title)
+  // The localized fallback is a label, not a shared identity. Keep separate
+  // manually created tasks independent without changing stored IDs or links.
+  if (
+    topic.type === 'task' &&
+    topic.origin === 'manual' &&
+    topic.id &&
+    (title === 'новая задача' || title === 'new task')
+  )
+    return JSON.stringify(['task', 'untitled', topic.id])
+  return JSON.stringify([topicTypeKey(topic), title])
+}
 
 export function customTypeNames(entries: Entry[]) {
   const names = new Map<string, string>()
@@ -113,6 +131,9 @@ export function topicValid(value: unknown): value is Topic {
   const o = value as Topic
   return (
     Object.hasOwn(objectLabels, o.type) &&
+    (o.type === 'file' ? validFile(o.file) : o.file === undefined) &&
+    (o.type === 'link' ? validWebLink(o.url) : o.url === undefined) &&
+    (o.noteQuote === undefined || (typeof o.noteQuote === 'string' && o.noteQuote.length <= 500)) &&
     typeof o.id === 'string' &&
     typeof o.title === 'string' &&
     Number.isFinite(o.at) &&

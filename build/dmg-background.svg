@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="460" viewBox="0 0 680 460">
+  <defs>
+    <linearGradient id="paper" x2="0.8" y2="1">
+      <stop stop-color="#f9faf8"/>
+      <stop offset="1" stop-color="#e8ece8"/>
+    </linearGradient>
+    <radialGradient id="light">
+      <stop stop-color="#fff" stop-opacity=".9"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="680" height="460" fill="url(#paper)"/>
+  <ellipse cx="340" cy="210" rx="380" ry="260" fill="url(#light)"/>
+  <g font-family="Helvetica Neue, Helvetica, Arial, sans-serif">
+    <text x="48" y="69" font-size="34" font-weight="600" letter-spacing="-1.3" fill="#292d2b">Resona</text>
+    <text x="48" y="105" font-size="17" fill="#414a44">Drag Resona into Applications</text>
+    <text x="48" y="132" font-size="15" fill="#5c665f">Перетащите Resona в «Программы»</text>
+    <rect x="95" y="172" width="160" height="164" rx="30" fill="#fff" fill-opacity=".7" stroke="#d7ddd7"/>
+    <rect x="425" y="172" width="160" height="164" rx="30" fill="#fff" fill-opacity=".7" stroke="#d7ddd7"/>
+    <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M305 240h66m-18-18 18 18-18 18" stroke="#d3dad3" stroke-width="12"/>
+      <path d="M305 240h66m-18-18 18 18-18 18" stroke="#526a58" stroke-width="3"/>
+    </g>
+    <path d="M48 365h584" stroke="#d0d8d1"/>
+    <text x="48" y="400" font-size="13" fill="#5c665f">Once copied, open Resona from Applications.</text>
+    <text x="48" y="423" font-size="13" fill="#5c665f">После копирования откройте Resona из «Программ».</text>
+  </g>
+</svg>

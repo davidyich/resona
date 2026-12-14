@@ -189,7 +189,7 @@
     .rs-trigger:enabled,
     .field input:enabled,
     .field textarea:enabled,
-    button.secondary:enabled,
+    button.secondary:enabled:where(:not(.danger)),
     .key-entry:enabled:not([aria-pressed='true'])
   ) {
   background: var(--settings-field-surface);
@@ -208,7 +208,7 @@
     .rs-trigger:enabled,
     .field input:enabled,
     .field textarea:enabled,
-    button.secondary:enabled,
+    button.secondary:enabled:where(:not(.danger)),
     .key-entry:enabled:not([aria-pressed='true'])
   ):is(:hover, :focus-visible, [aria-expanded='true']) {
   background: var(--settings-field-hover);
@@ -330,12 +330,14 @@
   top: auto;
   bottom: -6px;
 }
-.settings .digest-settings + .digest-settings {
-  margin-top: var(--settings-gap);
-}
-.settings .digest-settings {
+.settings .digest-settings,
+.settings .digest-period {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--settings-gap);
+}
+.settings .digest-settings .hint {
+  margin: 0;
 }
 
 .settings .digest-details {
