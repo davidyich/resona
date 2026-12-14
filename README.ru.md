@@ -9,9 +9,9 @@ Resona записывает встречи без бота, сохраняет �
 [![Скачать для macOS, Apple Silicon](assets/download-macos.svg)](https://github.com/davidyich/resona/releases/download/v0.1.16/Resona-0.1.16-mac-arm64.dmg)
 [![Скачать для Windows x64](assets/download-windows.svg)](https://github.com/davidyich/resona/releases/download/v0.1.16/Resona-Setup-0.1.16-win-x64.exe)
 
-**Версия 0.1.16 · Предварительная** — macOS 13 или новее на Apple Silicon либо Windows 11 x64. Для локального распознавания на Windows также нужен [Microsoft Visual C++ Redistributable x64](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170).
+**Версия 0.1.16** — macOS 13 или новее на Apple Silicon либо Windows 11 x64. Для локального распознавания на Windows также нужен [Microsoft Visual C++ Redistributable x64](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170).
 
-[ZIP для macOS](https://github.com/davidyich/resona/releases/download/v0.1.16/Resona-0.1.16-mac-arm64.zip) · [Портативный ZIP для Windows](https://github.com/davidyich/resona/releases/download/v0.1.16/Resona-0.1.16-win-x64.zip) · [Контрольные суммы SHA-256](https://github.com/davidyich/resona/releases/download/v0.1.16/SHA256SUMS.txt) · [Описание выпуска](https://github.com/davidyich/resona/releases/tag/v0.1.16)
+[ZIP для macOS](https://github.com/davidyich/resona/releases/download/v0.1.16/Resona-0.1.16-mac-arm64.zip) · [Портативный ZIP для Windows](https://github.com/davidyich/resona/releases/download/v0.1.16/Resona-0.1.16-win-x64.zip) · [Контрольные суммы SHA-256](https://github.com/davidyich/resona/releases/download/v0.1.16/SHA256SUMS.txt) · [Описание выпуска](https://github.com/davidyich/resona/releases/tag/v0.1.16) · [Все выпуски](https://github.com/davidyich/resona/releases)
 
 Сборка для Mac подписана ad hoc и не прошла нотарификацию Apple. У пакетов Windows нет цифровой подписи. Инструкции для первого запуска — в разделе [установки](INSTALL.ru.md).
 

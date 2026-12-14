@@ -9,11 +9,11 @@ Record meetings without a bot, save voice notes and dictate into other apps. Res
 [![Download for macOS, Apple silicon](assets/download-macos.svg)](https://github.com/davidyich/resona/releases/download/v0.1.16/Resona-0.1.16-mac-arm64.dmg)
 [![Download for Windows x64](assets/download-windows.svg)](https://github.com/davidyich/resona/releases/download/v0.1.16/Resona-Setup-0.1.16-win-x64.exe)
 
-**Version 0.1.16 · Preview** — macOS 13 or later on Apple silicon, or Windows 11 x64. Windows local recognition also requires the [Microsoft Visual C++ Redistributable x64](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170).
+**Version 0.1.16** — macOS 13 or later on Apple silicon, or Windows 11 x64. Windows local recognition also requires the [Microsoft Visual C++ Redistributable x64](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170).
 
-[macOS ZIP](https://github.com/davidyich/resona/releases/download/v0.1.16/Resona-0.1.16-mac-arm64.zip) · [Windows portable ZIP](https://github.com/davidyich/resona/releases/download/v0.1.16/Resona-0.1.16-win-x64.zip) · [SHA-256 checksums](https://github.com/davidyich/resona/releases/download/v0.1.16/SHA256SUMS.txt) · [Release notes](https://github.com/davidyich/resona/releases/tag/v0.1.16)
+[macOS ZIP](https://github.com/davidyich/resona/releases/download/v0.1.16/Resona-0.1.16-mac-arm64.zip) · [Windows portable ZIP](https://github.com/davidyich/resona/releases/download/v0.1.16/Resona-0.1.16-win-x64.zip) · [SHA-256 checksums](https://github.com/davidyich/resona/releases/download/v0.1.16/SHA256SUMS.txt) · [Release notes](https://github.com/davidyich/resona/releases/tag/v0.1.16) · [All releases](https://github.com/davidyich/resona/releases)
 
-The Mac preview is ad hoc signed and has not been notarized. Windows packages are unsigned. See [installation](INSTALL.md) for first-launch steps.
+The Mac build is ad hoc signed and has not been notarized. Windows packages are unsigned. See [installation](INSTALL.md) for first-launch steps.
 
 ## What you can do
 
