@@ -1,23 +1,43 @@
 # Resona
 
-[Русский](README.ru.md) · [Download for Mac and Windows](https://github.com/davidyich/resona/releases) · [Installation](INSTALL.md) · [User guide](GUIDE.md)
+[Русский](README.ru.md) · [Installation](INSTALL.md) · [User guide](GUIDE.md)
 
-Record meetings without a bot, save voice notes and dictate into other apps. Resona stores recordings in an encrypted library on your computer. It runs on Apple silicon Macs and Windows 11 x64.
+Record meetings without a bot, save voice notes and dictate into other apps. Resona keeps your recordings in an encrypted library on your computer and can transcribe speech locally.
 
-## First recording
+## Download
 
-1. Allow microphone access for your voice and system audio for other participants. You can skip the sound check.
-2. Choose a speech model. Resona downloads it only after confirmation. You can also do this later in **Settings → Voice**.
-3. Choose **Meeting** or **Note** in the sidebar and click **Record**. You can name a meeting as you record. To transcribe a file, drop it onto the window.
+[![Download for macOS, Apple silicon](assets/download-macos.svg)](https://github.com/davidyich/resona/releases/download/v0.1.16/Resona-0.1.16-mac-arm64.dmg)
+[![Download for Windows x64](assets/download-windows.svg)](https://github.com/davidyich/resona/releases/download/v0.1.16/Resona-Setup-0.1.16-win-x64.exe)
 
-On Windows, hold **Ctrl+Win** to dictate and release to finish, or press **Alt+D** to start hands-free and again to stop. On Mac, hold **Fn**, or press **Fn+Space** for hands-free dictation and **Fn** to finish. Configure the hold and hands-free shortcuts separately during setup or under **Settings → Access**. Click a dictation to copy the text.
+**Version 0.1.16 · Preview** — macOS 13 or later on Apple silicon, or Windows 11 x64. Windows local recognition also requires the [Microsoft Visual C++ Redistributable x64](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170).
 
-**Settings → Voice → Model storage** can remove all downloaded models while keeping recordings and transcripts. Windows uninstallation removes models; updates keep them. On Mac, use **Remove Resona and models** there to move both to the trash. Moving only Resona.app to the trash in Finder leaves the models on disk.
+[macOS ZIP](https://github.com/davidyich/resona/releases/download/v0.1.16/Resona-0.1.16-mac-arm64.zip) · [Windows portable ZIP](https://github.com/davidyich/resona/releases/download/v0.1.16/Resona-0.1.16-win-x64.zip) · [SHA-256 checksums](https://github.com/davidyich/resona/releases/download/v0.1.16/SHA256SUMS.txt) · [Release notes](https://github.com/davidyich/resona/releases/tag/v0.1.16)
 
-## What leaves your device
+The Mac preview is ad hoc signed and has not been notarized. Windows packages are unsigned. See [installation](INSTALL.md) for first-launch steps.
 
-Local recognition runs on your computer. If you select OpenAI transcription, it receives audio chunks. Optional AI analysis and chat send text to your chosen provider.
+## What you can do
 
-[GitHub sync](sync/README.md) is off by default. To share recordings between devices, connect a separate **private** repository in **Settings → Sync**. Audio transfer and automatic sync are separate options. No GitHub software is required for sync or updates.
+- Record your microphone and system audio for meetings, or make a voice note. Import audio and video files for transcription.
+- Transcribe on your computer with local speech models, edit transcripts and search your library. Models are downloaded only after confirmation.
+- Dictate into other apps with configurable hold and hands-free shortcuts. Keep a custom dictionary for names and terms.
+- Organize recordings with notes, tasks, a calendar and connected objects. Optionally use AI to analyze recordings, create summaries and chat with relevant excerpts.
 
-[Release notes](https://github.com/davidyich/resona/releases) · [Build from source](BUILD.md) · [Signing](docs/signing.md) · [Proprietary license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+## Get started
+
+1. Install Resona and allow microphone access for your voice and system audio access for other participants. The audio check is optional.
+2. Choose a speech model and confirm its download, or skip this step and configure it later in **Settings → Voice**.
+3. Choose **Meeting** or **Note** and click **Record**. You can also drop a file onto the window to import it.
+
+On Windows, hold **Ctrl+Win** to dictate or press **Alt+D** to start and stop hands-free. On Mac, hold **Fn**, or press **Fn+Space** to start hands-free and **Fn** to finish. Both shortcuts can be changed in **Settings → Access**. See the [user guide](GUIDE.md) for more.
+
+## Privacy and sync
+
+Recordings, private settings and API keys are encrypted locally. In 0.1.16 the operating system protects the encryption key. Local speech recognition processes audio on your computer. If you choose OpenAI transcription, audio chunks are sent to OpenAI. Optional AI analysis, chat and summaries send relevant text to your selected provider.
+
+[GitHub sync](sync/README.md) is off by default. You can connect a separate private repository in **Settings → Sync**. Audio transfer and automatic sync are separate options. Git or GitHub CLI is not needed for sync or updates.
+
+## More
+
+[Installation](INSTALL.md) · [User guide](GUIDE.md) · [Build from source](BUILD.md) · [Signing](docs/signing.md)
+
+Resona is available under the [MIT License](LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md) for the licenses of dependencies, fonts and models.
