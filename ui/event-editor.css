@@ -19,20 +19,20 @@ dialog:has(.calendar-editor) {
 .calendar-editor-field > label,
 .calendar-editor-times > div > label,
 .calendar-inline-field > span {
+  font: var(--text-caption-strong);
+  letter-spacing: var(--text-tracking);
   color: var(--muted);
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 16px;
 }
 .calendar-editor > label > input,
 .calendar-editor .calendar-inline-field > input,
 .calendar-editor .rs-select > .rs-trigger,
 .calendar-editor .rs-datetime {
+  font: var(--text-label);
+  letter-spacing: var(--text-tracking);
   box-sizing: border-box;
   height: 36px;
   min-height: 36px;
   margin-block: 0;
-  font-size: 13px;
 }
 .calendar-editor > label > input,
 .calendar-editor .calendar-inline-field > input {
@@ -40,8 +40,9 @@ dialog:has(.calendar-editor) {
   background: var(--panel);
 }
 .calendar-editor > label > input {
+  font: var(--text-body);
+  letter-spacing: var(--text-tracking);
   color: var(--ink);
-  font-size: 14px;
 }
 .calendar-editor .calendar-inline-field > input,
 .calendar-editor .rs-datetime-text {
@@ -73,7 +74,8 @@ dialog:has(.calendar-editor) {
   grid-template-columns: repeat(7, minmax(0, 1fr));
 }
 .calendar-month-hint {
+  font: var(--text-caption);
+  letter-spacing: var(--text-tracking);
   margin: 5px 0 0;
   color: var(--muted);
-  font-size: 12px;
 }

@@ -481,7 +481,7 @@ export function EventEditor({
             </button>
             <button
               type="button"
-              className="calendar-delete secondary"
+              className="primary danger"
               onClick={() =>
                 void submit(() =>
                   exceptionDay ? alterOccurrence(exceptionDay, null) : remove(event.id),

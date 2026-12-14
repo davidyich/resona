@@ -173,7 +173,7 @@ export function ModelSetup({ s }: { s: Snapshot }) {
         {row('silero', t('Пропускать тишину', 'Skip silence'), silence, chooseSilence)}
         {row(
           'sortformer',
-          t('Разделять собеседников', 'Separate speakers'),
+          t('Разделять реплики', 'Detect speaker changes'),
           separate,
           chooseSeparation,
         )}

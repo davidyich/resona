@@ -2,7 +2,15 @@ import { _electron as electron } from 'playwright'
 import { strict as assert } from 'node:assert'
 import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
-import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync } from 'node:fs'
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { gunzipSync } from 'node:zlib'
 import { setTimeout as delay } from 'node:timers/promises'
 import { resolve, join } from 'node:path'
@@ -15,12 +23,92 @@ const executablePath = resolve(
   windows ? 'release/win-unpacked/Resona.exe' : 'release/mac-arm64/Resona.app/Contents/MacOS/Resona',
 )
 const profile = mkdtempSync(join(tmpdir(), 'resona-smoke-'))
-const launch = () =>
+const launch = (guarded = false) =>
   electron.launch({
     executablePath,
-    args: ['--lang=en-US', '--user-data-dir=' + profile],
+    args: ['--lang=en-US', '--user-data-dir=' + profile, ...(guarded ? ['--onboarding'] : [])],
     timeout: 45000,
   })
+async function libraryWindow(application) {
+  const deadline = Date.now() + 45000
+  do {
+    const page = application.windows().find((window) => window.url().endsWith('#library'))
+    if (page) {
+      page.setDefaultTimeout(15000)
+      return page
+    }
+    await delay(100)
+  } while (Date.now() < deadline)
+  throw Error('Library window did not appear after the startup splash')
+}
+// Only an ephemeral hosted Windows user exercises the real OS store.
+const testDPAPI = windows && hosted
+async function mockKeyStore(application, allowed = false) {
+  await application.evaluate(
+    ({ safeStorage, clipboard }, { allowed, testDPAPI }) => {
+      globalThis.__resonaSmokeKeyStoreCalls = []
+      globalThis.__resonaSmokeClipboard = ''
+      clipboard.writeText = async (text) => {
+        globalThis.__resonaSmokeClipboard = text
+      }
+      clipboard.readText = async () => globalThis.__resonaSmokeClipboard
+      clipboard.clear = async () => {
+        globalThis.__resonaSmokeClipboard = ''
+      }
+      if (testDPAPI) {
+        // Preserve the original bindings before setting up the denial test.
+        globalThis.__dpapi ??= Object.fromEntries(
+          ['isAsyncEncryptionAvailable', 'encryptStringAsync', 'decryptStringAsync'].map((name) => [
+            name,
+            safeStorage[name].bind(safeStorage),
+          ]),
+        )
+        if (allowed) {
+          Object.assign(safeStorage, globalThis.__dpapi)
+          return
+        }
+      }
+      const access = (name) => {
+        globalThis.__resonaSmokeKeyStoreCalls.push(name)
+        if (!allowed) throw Error('Test OS key store unavailable')
+      }
+      const encode = (text) => {
+        access('encrypt')
+        return Buffer.from('resona-smoke-fake:' + Buffer.from(text).toString('base64'))
+      }
+      const decode = (bytes) => {
+        access('decrypt')
+        const text = Buffer.from(bytes).toString()
+        if (!text.startsWith('resona-smoke-fake:')) throw Error('Unexpected non-test key envelope')
+        return Buffer.from(text.slice('resona-smoke-fake:'.length), 'base64').toString()
+      }
+      safeStorage.isEncryptionAvailable = () => {
+        access('available')
+        return true
+      }
+      safeStorage.isAsyncEncryptionAvailable = async () => {
+        access('available')
+        return true
+      }
+      safeStorage.encryptString = encode
+      safeStorage.encryptStringAsync = async (text) => encode(text)
+      safeStorage.decryptString = decode
+      safeStorage.decryptStringAsync = async (bytes) => ({
+        result: decode(bytes),
+        shouldReEncrypt: false,
+      })
+    },
+    { allowed, testDPAPI },
+  )
+}
+const denyKeyStore = (application) => mockKeyStore(application, false)
+async function resumeGuardedLibrary(page) {
+  await page.locator('.welcome').waitFor()
+  await page.evaluate(() => window.resona.invoke({ op: 'initialize', skip: true, language: 'en' }))
+}
+async function assertNoKeyStore(application) {
+  assert.deepEqual(await application.evaluate(() => globalThis.__resonaSmokeKeyStoreCalls), [])
+}
 let app
 try {
   const path = join(profile, 'sample.m4a')
@@ -46,8 +134,8 @@ try {
   app = await launch()
   const actualProfile = await app.evaluate(({ app }) => app.getPath('userData'))
   assert.equal(realpathSync(actualProfile), realpathSync(profile))
-  const page = await app.firstWindow()
-  page.setDefaultTimeout(15000)
+  await denyKeyStore(app)
+  const page = await libraryWindow(app)
   await page.locator('.welcome').waitFor()
   await page.locator('.toolbar').getByRole('combobox', { name: 'Interface language' }).waitFor()
   await page.getByRole('button', { name: 'Set up', exact: true }).click()
@@ -73,21 +161,10 @@ try {
     await page.getByText('Работает', { exact: true }).waitFor()
     console.log('Windows dictation listener checked before library creation')
   }
-  assert.equal(existsSync(master), false, 'Audio setup must precede the first Keychain request')
+  assert.equal(existsSync(master), false, 'Audio setup must not create an encryption key')
   assert.equal(await page.evaluate(() => window.resona.invoke({ op: 'snapshot' })), undefined)
-  // Deny only the first attempt. The retry must go through the actual system key store.
-  await app.evaluate(({ safeStorage }) => {
-    const available = safeStorage.isAsyncEncryptionAvailable
-    safeStorage.isAsyncEncryptionAvailable = async () => {
-      safeStorage.isAsyncEncryptionAvailable = available
-      return false
-    }
-  })
+  // Fresh libraries stay plain on both platforms, even when the OS key store is unavailable.
   await page.getByRole('button', { name: 'Продолжить', exact: true }).click()
-  await page.getByRole('heading', { name: 'Библиотека закрыта' }).waitFor()
-  assert.equal(existsSync(master), false)
-  assert.equal(await page.evaluate(() => window.resona.invoke({ op: 'snapshot' })), undefined)
-  await page.getByRole('button', { name: 'Открыть библиотеку', exact: true }).click()
   await page.getByRole('heading', { name: 'Модели речи' }).waitFor()
   const resources = await app.evaluate(() => process.resourcesPath)
   if (process.platform === 'darwin') {
@@ -107,6 +184,10 @@ try {
     assert.equal(before.prefs.hotkey, 'Alt+KeyJ')
     assert.equal(before.prefs.handsFreeHotkey, 'Control+KeyJ')
   }
+  assert.equal(before.libraryProtection, 'plain')
+  assert.equal(existsSync(master), false)
+  await assertNoKeyStore(app)
+  assert.equal(before.prefs.theme, 'system')
   assert.equal(before.prefs.glass, false)
   assert.equal(before.prefs.accent, 'blue')
   assert.equal(before.prefs.autoSync, false)
@@ -120,8 +201,19 @@ try {
   await page.locator('aside').waitFor()
   assert.equal(existsSync(join(profile, 'models')), false)
   console.log('No bundled weights or first-run downloads without confirmation')
-  assert.ok(existsSync(master))
-  await page.evaluate(() => window.resona.invoke({ op: 'settings', prefs: { listen: false } }))
+  assert.equal(existsSync(master), false)
+  await page.evaluate(async () => {
+    window.received = []
+    window.unwatch = window.resona.onState((state) =>
+      window.received.push({
+        records: state.entries?.map((e) => e.id),
+        media: state.media,
+        listening: state.prefs.listen,
+      }),
+    )
+    await window.resona.invoke({ op: 'settings', prefs: { listen: false } })
+  })
+  await page.waitForFunction(() => window.received.some((s) => !s.listening && !s.records && !s.media))
   await app.evaluate(({ dialog }, source) => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [source] })
   }, path)
@@ -146,22 +238,45 @@ try {
     const response = await net.fetch('resona-audio://' + id + '/mix')
     return Array.from(new Uint8Array(await response.arrayBuffer()).slice(44))
   }, item.id)
-  assert.ok(Buffer.from(playback).equals(expected), 'Decrypted playback must match decoded samples')
+  assert.ok(Buffer.from(playback).equals(expected), 'Plain playback must match decoded samples')
+  const vault = join(profile, 'vault')
+  function assertStorage(encrypted) {
+    assert.equal(existsSync(master), encrypted)
+    for (const name of ['settings', item.id]) {
+      assert.equal(existsSync(join(vault, name + '.json')), !encrypted)
+      assert.equal(existsSync(join(vault, name + '.box')), encrypted)
+    }
+    for (const track of item.tracks) {
+      assert.equal(existsSync(join(vault, item.id, track.name)), !encrypted)
+      assert.equal(existsSync(join(vault, item.id, track.name + '.box')), encrypted)
+    }
+  }
+  assertStorage(false)
+  await page.waitForFunction(
+    (id) => window.received.some((s) => s.records?.includes(id) && s.media.includes(id)),
+    item.id,
+  )
+  await page.evaluate(() => window.unwatch())
+  await assertNoKeyStore(app)
   // Use real pointer clicks to exercise the popover above the recording dock.
   const sourceTrigger = page.getByRole('button', { name: 'Настроить звук встречи' })
   await sourceTrigger.click()
   const audio = page.getByRole('dialog', { name: 'Источники звука' })
   const entire = audio.getByRole('button', { name: 'Весь компьютер' })
-  const fullMic = audio.getByRole('switch', { name: 'Микрофон' })
+  const fullMic = audio.getByRole('combobox', { name: 'Микрофон' })
   await entire.click()
   assert.equal(await entire.getAttribute('aria-pressed'), 'true')
   await fullMic.click()
+  await page.getByRole('option', { name: 'Не использовать микрофон', exact: true }).click()
+  // Closing a nested Select must keep the sources dialog open.
+  assert.equal(await audio.isVisible(), true)
   await page.keyboard.press('Escape')
   await audio.waitFor({ state: 'hidden' })
   assert.equal(await sourceTrigger.evaluate((button) => document.activeElement === button), true)
   await sourceTrigger.click()
-  assert.equal(await fullMic.getAttribute('aria-checked'), 'true')
+  assert.equal(await fullMic.textContent(), 'Системный по умолчанию')
   await fullMic.click()
+  await page.getByRole('option', { name: 'Не использовать микрофон', exact: true }).click()
   await audio.getByRole('button', { name: 'Готово' }).click()
   const visible = () =>
     app.evaluate(({ BrowserWindow }) =>
@@ -176,10 +291,11 @@ try {
   await mini.waitForFunction(() => !document.hidden)
   assert.deepEqual(await visible(), ['#mini'])
   await mini.getByRole('button', { name: 'Настроить звук встречи' }).click()
-  const microphone = mini.getByRole('switch', { name: 'Микрофон' })
+  const microphone = mini.getByRole('combobox', { name: 'Микрофон' })
   await microphone.waitFor()
-  assert.equal(await microphone.getAttribute('aria-checked'), 'false')
+  assert.equal(await microphone.textContent(), 'Не использовать микрофон')
   await microphone.click()
+  await mini.getByRole('option', { name: 'Системный по умолчанию', exact: true }).click()
   await mini.getByRole('button', { name: 'Готово' }).click()
   await mini.getByRole('button', { name: 'Заметка' }).click()
   await mini.getByRole('button', { name: 'Развернуть приложение' }).click()
@@ -211,9 +327,17 @@ try {
   await mini.getByText('Meeting', { exact: true }).waitFor({ timeout: 10000 })
   await mini.getByRole('button', { name: 'Expand app' }).click()
   await page.waitForFunction(() => !document.hidden)
+  await assertNoKeyStore(app)
   await app.close()
+  // Upgrade from the old version-specific marker without re-entering permissions setup.
+  const installation = join(profile, 'installation.json')
+  writeFileSync(
+    installation,
+    JSON.stringify({ id: '0.1.16-previous-binary', language: 'en', pendingAccess: false }),
+  )
   app = await launch()
-  const again = await app.firstWindow()
+  await denyKeyStore(app)
+  let again = await libraryWindow(app)
   await again.locator('.list-item').waitFor()
   await again.locator('aside').getByText('All recordings', { exact: true }).waitFor()
   const reopened = await again.evaluate(() => window.resona.invoke({ op: 'snapshot' }))
@@ -239,13 +363,143 @@ try {
       return a.duration
     })
   assert.ok(Math.abs(duration - item.duration / 1000) < 0.02, 'Incorrect saved audio duration')
+  assert.equal(reopened.libraryProtection, 'plain')
+  assertStorage(false)
+  await assertNoKeyStore(app)
   assert.equal(reopened.entries[0].id, item.id)
   assert.equal(reopened.prefs.uiLanguage, 'en')
   assert.equal(reopened.prefs.language, 'auto')
   assert.match(reopened.prefs.summaryPrompt, /in English/)
   console.log('English UI in both windows and separate speech language survived restart')
+  assert.equal(existsSync(master), false)
+  await mockKeyStore(app, true)
+  await again.locator('aside').getByRole('button', { name: 'Settings', exact: true }).click()
+  await again.locator('.tabs').getByText('Data', { exact: true }).click()
+  await again
+    .locator('.library-protection')
+    .getByRole('button', { name: 'Encrypt', exact: true })
+    .click()
+  const encryption = again.locator('.library-encryption')
+  await encryption.waitFor()
+  assert.equal(await encryption.locator('input').count(), 0)
+  await encryption.getByRole('button', { name: 'Encrypt', exact: true }).click()
+  await encryption.getByRole('button', { name: 'Copy password', exact: true }).click()
+  await encryption.getByText('Copied', { exact: true }).waitFor()
+  await encryption.getByRole('button', { name: 'Done', exact: true }).click()
+  await again
+    .locator('.library-protection')
+    .getByRole('button', { name: 'Copy password', exact: true })
+    .waitFor()
+  const protectedState = await again.evaluate(() => window.resona.invoke({ op: 'snapshot' }))
+  assert.equal(protectedState.libraryProtection, 'system')
+  assert.equal(protectedState.entries.find((entry) => entry.id === item.id)?.duration, item.duration)
+  assertStorage(true)
+  const password = await app.evaluate(({ clipboard }) => clipboard.readText())
+  // Boolean assertions avoid putting the recovery secret into assertion output.
+  assert.ok(/^[A-Za-z0-9_-]{43}$/.test(password), 'Expected a generated 32-byte recovery key')
+  const protectedMaster = readFileSync(master)
+  await app.close()
+  // --onboarding prevents a protected startup racing the test doubles and touching Keychain.
+  // initialize then exercises automatic system unlock without entering a password.
+  app = await launch(!testDPAPI)
+  await mockKeyStore(app, true)
+  again = await libraryWindow(app)
+  if (!testDPAPI) await resumeGuardedLibrary(again)
+  await again.locator('.list-item').waitFor()
+  assert.equal(await again.locator('.library-unlock').count(), 0)
+  assert.equal(
+    (await again.evaluate(() => window.resona.invoke({ op: 'snapshot' }))).libraryProtection,
+    'system',
+  )
+  if (testDPAPI) console.log('Windows DPAPI protected restart passed')
+  else assert.ok((await app.evaluate(() => globalThis.__resonaSmokeKeyStoreCalls)).includes('decrypt'))
+  await app.close()
+  app = await launch(true)
+  await denyKeyStore(app)
+  again = await libraryWindow(app)
+  await resumeGuardedLibrary(again)
+  const locked = again.locator('.locked-library')
+  await locked.waitFor()
+  assert.equal(await again.evaluate(() => window.resona.invoke({ op: 'snapshot' })), undefined)
+  assert.ok(readFileSync(master).equals(protectedMaster), 'Denied OS store must preserve master.key')
+  assertStorage(true)
+  await locked.locator('.recover-library').click()
+  const unlock = again.locator('form.library-unlock')
+  await unlock.locator('input[type=password]').waitFor()
+  assert.equal(await unlock.locator('input[type=password]').count(), 1)
+  await unlock.locator('input[type=password]').fill('Incorrect smoke password')
+  await unlock.locator('button[type=submit]').click()
+  await unlock.locator('[role=alert]').waitFor()
+  assert.ok((await unlock.locator('[role=alert]').innerText()).trim())
+  assert.equal(await again.evaluate(() => window.resona.invoke({ op: 'snapshot' })), undefined)
+  assert.ok(readFileSync(master).equals(protectedMaster), 'Wrong recovery key must preserve master.key')
+  assertStorage(true)
+  // Avoid Playwright fill call logs containing the generated recovery secret on failure.
+  await unlock.locator('input[type=password]').evaluate((input, value) => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
+    setter.call(input, value)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  }, password)
+  await unlock.locator('button[type=submit]').click()
+  await unlock.waitFor({ state: 'hidden' })
+  await again.locator('.list-item').waitFor()
+  const recovered = await again.evaluate(() => window.resona.invoke({ op: 'snapshot' }))
+  assert.equal(recovered.libraryProtection, 'recovered')
+  assert.equal(recovered.entries.find((entry) => entry.id === item.id)?.duration, item.duration)
+  const decrypted = await app.evaluate(async ({ net }, id) => {
+    const response = await net.fetch('resona-audio://' + id + '/mix')
+    return Array.from(new Uint8Array(await response.arrayBuffer()).slice(44))
+  }, item.id)
+  assert.ok(Buffer.from(decrypted).equals(expected), 'Recovered playback must match samples')
+  await mockKeyStore(app, true)
+  assert.equal(
+    await again.evaluate(() => window.resona.invoke({ op: 'libraryEncryption', enabled: true })),
+    true,
+  )
+  assert.equal(
+    (await again.evaluate(() => window.resona.invoke({ op: 'snapshot' }))).libraryProtection,
+    'system',
+  )
+  assert.equal(await again.evaluate(() => window.resona.invoke({ op: 'copyLibraryPassword' })), true)
+  assert.ok(
+    await app.evaluate(
+      async ({ clipboard }, expected) => (await clipboard.readText()) === expected,
+      password,
+    ),
+    'Rewrapping must retain the recovery key',
+  )
+  assertStorage(true)
+  assert.equal(
+    await again.evaluate(() => window.resona.invoke({ op: 'libraryEncryption', enabled: false })),
+    true,
+  )
+  assert.equal(
+    (await again.evaluate(() => window.resona.invoke({ op: 'snapshot' }))).libraryProtection,
+    'plain',
+  )
+  assertStorage(false)
+  await app.close()
+  app = await launch()
+  await denyKeyStore(app)
+  again = await libraryWindow(app)
+  await again.locator('.list-item').waitFor()
+  assert.equal(await again.locator('.library-unlock').count(), 0)
+  const unprotected = await again.evaluate(() => window.resona.invoke({ op: 'snapshot' }))
+  assert.equal(unprotected.libraryProtection, 'plain')
+  assert.equal(unprotected.entries.find((entry) => entry.id === item.id)?.duration, item.duration)
+  const plainAgain = await app.evaluate(async ({ net }, id) => {
+    const response = await net.fetch('resona-audio://' + id + '/mix')
+    return Array.from(new Uint8Array(await response.arrayBuffer()).slice(44))
+  }, item.id)
+  assert.ok(
+    Buffer.from(plainAgain).equals(expected),
+    'Plain playback after decryption must match samples',
+  )
+  assertStorage(false)
+  await assertNoKeyStore(app)
   console.log(
-    'Packaged import, calendar, floating window and encrypted archive passed on ' + process.platform,
+    'Packaged plain/system migration, OS-store denial, recovery and return to plain passed on ' +
+      process.platform,
   )
   if (hosted) {
     const invoke = (cmd) => again.evaluate((value) => window.resona.invoke(value), cmd)

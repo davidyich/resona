@@ -11,6 +11,7 @@
   background: var(--panel);
 }
 .library-input {
+  --bar-control: 32px;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -23,31 +24,6 @@
 .library-input:focus-within {
   background: color-mix(in srgb, var(--panel) 55%, var(--hover));
 }
-.library-input:has(.segments) {
-  padding-inline-start: 5px;
-}
-.library-input .segments {
-  flex: none;
-  border-radius: 17px;
-  height: 34px;
-  font-size: 12px;
-  background: var(--hover);
-}
-.library-input .segments :is(button, .segment-thumb) {
-  border-radius: 14px;
-}
-.library-input .segments .segment-thumb {
-  background: var(--bg);
-  box-shadow: none;
-}
-.library-input .segments button {
-  gap: 4px;
-  padding-inline: 7px;
-}
-.library-input .segments svg {
-  width: 14px;
-  height: 14px;
-}
 .library-input > svg {
   flex: none;
 }
@@ -59,13 +35,15 @@
   padding: 0;
   background: transparent;
   color: var(--ink);
-  height: 36px;
+  height: var(--bar-control);
   box-shadow: none;
 }
 .library-input:has(> kbd) {
   padding-inline-end: 12px;
 }
 .library-input kbd {
+  font: var(--text-caption-strong);
+  letter-spacing: var(--text-tracking);
   flex: none;
   display: inline-flex;
   align-items: center;
@@ -74,14 +52,13 @@
   border-radius: 6px;
   min-width: 32px;
   padding: 0 7px;
-  font-size: 11px;
   text-align: center;
   white-space: nowrap;
 }
 .library-input .icon {
   border-radius: 50%;
-  width: 32px;
-  height: 32px;
+  width: var(--bar-control);
+  height: var(--bar-control);
   flex: none;
   transition: transform 100ms ease-out;
 }
@@ -133,8 +110,7 @@
     backdrop-filter: blur(20px);
     --muted: color-mix(in srgb, var(--ink) 84%, var(--bg));
   }
-  .shell.glass .library-input kbd,
-  .shell.glass .library-input .segments {
+  .shell.glass .library-input kbd {
     background: var(--control-hover);
   }
 
@@ -147,9 +123,10 @@
   overscroll-behavior: contain;
 }
 .library-results p {
+  font: var(--text-body-small);
+  letter-spacing: var(--text-tracking);
   margin: 8px 10px;
   color: var(--muted);
-  font-size: 13px;
 }
 .library-hit {
   padding: 9px 10px;
@@ -176,34 +153,37 @@
   text-overflow: ellipsis;
 }
 .library-hit strong {
-  font-size: 14px;
-  font-weight: 550;
+  font: var(--text-body-strong);
+  letter-spacing: var(--text-tracking);
 }
 .library-hit small {
+  font: var(--text-body-small);
+  letter-spacing: var(--text-tracking);
   color: var(--muted);
-  font-size: 13px;
   white-space: normal;
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
 .library-hit time {
+  font: var(--text-caption);
+  letter-spacing: var(--text-tracking);
   margin-left: auto;
-  font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 .library-hit :is(svg, b, time) {
   flex: none;
   color: var(--muted);
   margin-top: 2px;
-  font-weight: 500;
+  font-weight: var(--text-weight-medium);
 }
 .assistant-heading {
+  font: var(--text-body-small);
+  letter-spacing: var(--text-tracking);
   display: flex;
   align-items: center;
   gap: 6px;
   padding-left: 9px;
-  font-size: 13px;
   color: var(--muted);
 }
 .assistant-heading span {
@@ -211,7 +191,6 @@
 }
 .assistant-turn {
   padding: 8px 10px;
-  line-height: 1.55;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -224,34 +203,22 @@
   background: var(--panel);
 }
 .assistant-turn .library-hit {
-  font-size: 12px;
+  font: var(--text-caption);
+  letter-spacing: var(--text-tracking);
   padding: 4px 8px;
   align-items: center;
 }
 .assistant-turn .library-hit strong {
-  font-size: 13px;
-  font-weight: 450;
+  font: var(--text-body-small);
+  letter-spacing: var(--text-tracking);
 }
 .assistant-turn .proposal {
   margin-top: 8px;
   max-width: 100%;
 }
-@container main (width < 490px) {
-  .library-input .segments svg,
-  .library-input:has(.segments) kbd {
-    display: none;
-  }
-}
 @container main (width < 330px) {
   .library-bar {
     width: calc(100% - 20px);
-  }
-  .library-input .segments button {
-    font-size: 0;
-    gap: 0;
-  }
-  .library-input .segments svg {
-    display: block;
   }
 }
 @media (max-height: 490px) {
@@ -277,26 +244,52 @@
   padding-inline-start: 5px;
 }
 .library-modes {
+  --mode-gap: 2px;
+  position: relative;
   display: flex;
   flex: none;
-  align-items: center;
-  gap: 1px;
-  padding: 1px;
-  border-radius: 18px;
-  background: var(--hover);
+  gap: var(--mode-gap);
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--control-fill);
 }
-.library-modes .icon {
-  width: 32px;
-  height: 32px;
+.library-modes::before {
+  content: '';
+  position: absolute;
+  width: var(--bar-control);
+  height: var(--bar-control);
+  border-radius: 50%;
+  background: white;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.1);
+  transition: transform 180ms var(--ease);
+}
+.library-modes[data-chat='true']::before {
+  transform: translateX(calc(100% + var(--mode-gap)));
+}
+.library-input .library-modes .icon {
+  position: relative;
   color: var(--muted);
+  transition:
+    color 140ms ease,
+    transform 100ms ease-out;
 }
-.library-modes .icon[aria-pressed='true'] {
-  color: var(--ink);
-  background: var(--bg);
+.library-input .library-modes .icon[aria-pressed='true'] {
+  color: #111;
+  background: transparent;
 }
-.library-input .library-modes .icon:is(:hover, :focus-visible) {
+.library-input .library-modes .icon[aria-pressed='false']:is(:hover, :focus-visible) {
   color: var(--ink);
-  background: var(--active);
+  background: var(--control-hover);
+}
+.library-input .library-modes .icon:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--accent-ink);
+}
+@media (prefers-reduced-motion: reduce) {
+  .library-modes::before,
+  .library-input .library-modes .icon,
+  .library-results {
+    transition: none;
+  }
 }
 @container main (width < 490px) {
   .library-input:has(.library-modes) kbd {
@@ -304,17 +297,6 @@
   }
 }
 
-:root .library-input .segments > button[aria-pressed='false']:hover:enabled,
-:root .library-input .segments > button[aria-selected='false']:hover:enabled {
-  background: color-mix(in srgb, var(--ink) 10%, transparent);
-  color: var(--ink);
-}
-:root
-  .library-input
-  .segments
-  > button:is([aria-pressed='true'], [aria-selected='true']):hover:enabled {
-  background: transparent;
-}
 main:has(#object-action-slot:not(:empty)) .library-bar-inline {
   display: none;
 }

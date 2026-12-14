@@ -16,7 +16,7 @@ npm start
 
 The first build fetches Rust dependencies and the FFmpeg 8.1.2 binary for your platform, then verifies its SHA-256. Run `npm run native` after changing native code. Run `npm run dist` to package the desktop app in `release`. Maintainers can also use **Desktop → Run workflow** on GitHub Actions.
 
-For speech tests, select **Check local ASR in the packaged app**. The workflow downloads about 2.8 GB of model weights. It checks GigaAM v4, Parakeet Ultra and Sortformer on synthetic speech, then checks Whisper Large v3 text and timestamps using a recording with a pause. The temporary library is deleted afterwards. Test your own microphone and system audio in **Settings → Access**.
+For speech tests, select **Check local ASR in the packaged app**. The workflow downloads about 2.8 GB of model weights. It checks GigaAM v4, Parakeet Ultra and Sortformer on synthetic speech, then checks Whisper Large v3 text and timestamps using a recording with a pause. The temporary library is deleted afterwards. Test your own microphone and system audio in **Settings → Shortcuts & access**.
 
 ## Portable Windows archive from a Mac
 

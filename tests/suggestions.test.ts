@@ -19,7 +19,7 @@ test('review checks the entire current database and preserves existing links', (
   current.suggestions = [topic('a', 'New', ['b', 'c']), topic('b', 'Duplicate'), topic('c', 'Rejected')]
   const elsewhere = entry('note', 'Elsewhere', '')
   elsewhere.objects = [topic('other', ' DUPLICATE ')]
-  const result = reviewObjects(current, ['a', 'b'], [current, elsewhere], prefs)
+  const result = reviewObjects(current, ['a', 'b'], ['c'], [current, elsewhere], prefs)
   assert.equal(result.suggestions, undefined)
   assert.equal(result.objects.length, 2)
   assert.equal(result.objects[0], old)
@@ -31,7 +31,7 @@ test('review checks the entire current database and preserves existing links', (
 test('hidden types and dictations cannot add objects', () => {
   const current = entry('dictation', '', '')
   current.suggestions = [topic('a', 'New')]
-  assert.deepEqual(reviewObjects(current, ['a'], [], prefs).objects, [])
+  assert.deepEqual(reviewObjects(current, ['a'], [], [], prefs).objects, [])
   assert.deepEqual(newSuggestions([topic('a', 'New')], [], { ...prefs, showObjects: false }), [])
 })
 
@@ -53,10 +53,47 @@ test('accepted links survive and explicit rejection leaves old objects intact', 
   const current = entry('meeting', '', '')
   current.objects = [topic('old', 'Existing')]
   current.suggestions = [topic('a', 'First', ['b']), topic('b', 'Second', ['a'])]
-  const accepted = reviewObjects(current, ['a', 'b'], [current], prefs)
+  const accepted = reviewObjects(current, ['a', 'b'], [], [current], prefs)
   assert.deepEqual(accepted.objects[1].related, ['b'])
   assert.deepEqual(accepted.objects[2].related, ['a'])
-  const rejected = reviewObjects(current, [], [current], prefs)
+  const rejected = reviewObjects(current, [], ['a', 'b'], [current], prefs)
   assert.deepEqual(rejected.objects, current.objects)
   assert.equal(rejected.suggestions, undefined)
+})
+
+test('batch review keeps links to pending suggestions without publishing dangling links', () => {
+  const meeting = entry('meeting', 'Planning', '')
+  meeting.suggestions = [topic('a', 'One', ['b', 'c']), topic('b', 'Two'), topic('c', 'Three', ['b'])]
+  const first = reviewObjects(meeting, ['a'], [], [meeting], prefs)
+  assert.deepEqual(first.objects[0].related, [])
+  assert.deepEqual(
+    first.suggestions?.map((t) => t.id),
+    ['b', 'c'],
+  )
+  const second = reviewObjects(first, [], ['c'], [first], prefs)
+  assert.deepEqual(
+    second.suggestions?.map((t) => t.id),
+    ['b'],
+  )
+  const last = reviewObjects(second, ['b'], [], [second], prefs)
+  assert.equal(last.suggestions, undefined)
+  assert.deepEqual(last.objects[1].related, ['a'])
+  assert.deepEqual(
+    last.objects.map((t) => t.id),
+    ['a', 'b'],
+  )
+})
+
+test('task-only review keeps disabled object proposals for later', () => {
+  const meeting = entry('meeting', '', '')
+  meeting.suggestions = [topic('a', 'One'), { ...topic('b', 'Two'), type: 'task' }]
+  const reviewed = reviewObjects(meeting, ['b'], ['a'], [meeting], { ...prefs, showObjects: false })
+  assert.deepEqual(
+    reviewed.suggestions?.map((t) => t.id),
+    ['a'],
+  )
+  assert.deepEqual(
+    reviewed.objects.map((t) => t.id),
+    ['b'],
+  )
 })

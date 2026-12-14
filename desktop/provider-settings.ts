@@ -1,6 +1,12 @@
 import { defaults, type Preferences, type Provider, type Settings, type Secrets } from './domain'
 
-const providerIds: Provider[] = ['openai', 'openrouter', 'polza', 'deepseek']
+export const endpoints: Record<Provider, string> = {
+  openai: 'https://api.openai.com/v1',
+  polza: 'https://polza.ai/api/v1',
+  openrouter: 'https://openrouter.ai/api/v1',
+  deepseek: 'https://api.deepseek.com',
+}
+const providerIds = Object.keys(endpoints) as Provider[]
 const isProvider = (value: unknown): value is Provider => providerIds.includes(value as Provider)
 const modelMap = (base: Record<Provider, string>, saved?: Partial<Record<Provider, string>>) =>
   Object.fromEntries(providerIds.map((id) => [id, saved?.[id] ?? base[id]])) as Record<Provider, string>
@@ -44,6 +50,10 @@ export function validProviderPreferences(prefs: Preferences) {
   return (
     isProvider(prefs.provider) &&
     isProvider(prefs.assistantProvider) &&
+    typeof prefs.dictationCleanup === 'boolean' &&
+    isProvider(prefs.cleanupProvider) &&
+    typeof prefs.cleanupModel === 'string' &&
+    prefs.cleanupModel.length <= 200 &&
     validModels(prefs.models) &&
     validModels(prefs.assistantModels) &&
     typeof prefs.assistantModel === 'string' &&

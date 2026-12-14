@@ -42,7 +42,14 @@ window.indicator.subscribe((s) => {
     pause.disabled = phase === 'starting'
     pause.ariaLabel = pause.title = paused ? (en ? 'Resume' : 'Продолжить') : en ? 'Pause' : 'Пауза'
     if (phase === 'done') message.textContent = en ? '✓  Saved' : '✓  Сохранено'
-    if (phase === 'failed') message.textContent = en ? 'Check dictations' : 'Проверьте диктовки'
+    if (phase === 'failed')
+      message.textContent = s.noSpeech
+        ? en
+          ? 'No speech detected'
+          : 'Речь не услышана'
+        : en
+          ? 'Check dictations'
+          : 'Проверьте диктовки'
   }
   if (phase === 'processing') {
     message.textContent =

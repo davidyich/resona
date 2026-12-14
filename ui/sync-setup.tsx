@@ -146,6 +146,14 @@ export function GitHubSettings({ s }: { s: Snapshot }) {
             />
           )}
         </div>
+        {s.libraryProtection === 'plain' && (
+          <p className="hint">
+            {t(
+              'Токен и ключ архива сохраняются на этом устройстве без шифрования. Включить шифрование библиотеки можно в разделе «Данные».',
+              'The token and archive key are saved unencrypted on this device. You can enable library encryption under Data.',
+            )}
+          </p>
+        )}
         <div className="group sync-block sync-connection">
           <label className="sync-input">
             <span className="sync-field-label">
@@ -186,19 +194,6 @@ export function GitHubSettings({ s }: { s: Snapshot }) {
               }}
             />
           </label>
-          {disconnecting && (
-            <div className="sync-line">
-              <small>
-                {t(
-                  'Записи останутся на компьютере и в GitHub. Ключ и токен будут удалены с этого устройства.',
-                  'Recordings stay on this computer and GitHub. The local token and archive key will be removed.',
-                )}
-              </small>
-              <button className="secondary" disabled={busy} onClick={() => void submit('disconnect')}>
-                {t('Подтвердить', 'Confirm')}
-              </button>
-            </div>
-          )}
         </div>
         <div className="group sync-block sync-encryption">
           <div className="sync-line">
@@ -280,21 +275,21 @@ export function GitHubSettings({ s }: { s: Snapshot }) {
         </div>
         <div className="group sync-block sync-options">
           <div className="sync-line">
-            <span>{t('Включать аудио', 'Include audio')}</span>
-            <Toggle
-              label={t('Включать аудио', 'Include audio')}
-              checked={audio}
-              disabled={busy}
-              onChange={setAudio}
-            />
-          </div>
-          <div className="sync-line">
             <span>{t('Автосинхронизация каждые 2 минуты', 'Auto-sync every 2 minutes')}</span>
             <Toggle
               label={t('Автосинхронизация', 'Auto-sync')}
               checked={autoSync}
               disabled={busy}
               onChange={setAutoSync}
+            />
+          </div>
+          <div className="sync-line">
+            <span>{t('Включать аудио', 'Include audio')}</span>
+            <Toggle
+              label={t('Включать аудио', 'Include audio')}
+              checked={audio}
+              disabled={busy}
+              onChange={setAudio}
             />
           </div>
         </div>
@@ -305,31 +300,54 @@ export function GitHubSettings({ s }: { s: Snapshot }) {
           >
             {translateMessage(report?.message || s.syncText || '')}
           </small>
-          <div className="sync-submit-buttons">
-            {connected && (
-              <button className="secondary" disabled={busy} onClick={() => disconnect(!disconnecting)}>
-                <Unplug size={15} />
-                {t('Отключить', 'Disconnect')}
+          {disconnecting ? (
+            <div className="sync-disconnect">
+              <small>
+                {t(
+                  'Записи останутся на компьютере и в GitHub. Ключ архива и токен будут удалены с этого устройства.',
+                  'Recordings stay on this computer and GitHub. The local archive key and token will be removed.',
+                )}
+              </small>
+              <div className="sync-submit-buttons">
+                <button className="secondary" disabled={busy} onClick={() => disconnect(false)}>
+                  {t('Отмена', 'Cancel')}
+                </button>
+                <button
+                  className="primary danger"
+                  disabled={busy}
+                  onClick={() => void submit('disconnect')}
+                >
+                  {t('Отключить GitHub', 'Disconnect GitHub')}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="sync-submit-buttons">
+              {connected && (
+                <button className="secondary danger" disabled={busy} onClick={() => disconnect(true)}>
+                  <Unplug size={15} />
+                  {t('Отключить', 'Disconnect')}
+                </button>
+              )}
+              <button
+                className="secondary"
+                disabled={busy || !valid}
+                onClick={() => void submit('probe')}
+              >
+                {t('Проверить', 'Test connection')}
               </button>
-            )}
-            <button
-              className="secondary"
-              disabled={busy || !valid}
-              onClick={() => void submit('probe')}
-            >
-              {t('Проверить', 'Test connection')}
-            </button>
-            <button className="primary" disabled={busy || !valid} onClick={() => void submit('sync')}>
-              {busy ? <Spinner size={15} /> : <RefreshCw size={15} />}
-              {busy
-                ? t('Подождите…', 'Working…')
-                : connected
-                  ? changed
-                    ? t('Сохранить и синхронизировать', 'Save and sync')
-                    : t('Синхронизировать', 'Sync')
-                  : t('Подключить и синхронизировать', 'Connect and sync')}
-            </button>
-          </div>
+              <button className="primary" disabled={busy || !valid} onClick={() => void submit('sync')}>
+                {busy ? <Spinner size={15} /> : <RefreshCw size={15} />}
+                {busy
+                  ? t('Подождите…', 'Working…')
+                  : connected
+                    ? changed
+                      ? t('Сохранить и синхронизировать', 'Save and sync')
+                      : t('Синхронизировать', 'Sync')
+                    : t('Подключить и синхронизировать', 'Connect and sync')}
+              </button>
+            </div>
+          )}
         </div>
         <button className="sync-guide-toggle" aria-expanded={guide} onClick={() => expand(!guide)}>
           {t('Как подключить другое устройство или агента', 'Connect another device or agent')}

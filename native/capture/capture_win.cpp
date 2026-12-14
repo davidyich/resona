@@ -37,6 +37,7 @@ static_assert(sizeof(AUDIOCLIENT_ACTIVATION_PARAMS) == 12);
 #include <chrono>
 #include <cstdio>
 #include <iostream>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <stdexcept>
@@ -418,11 +419,11 @@ UINT64 nowHundredNanos() {
     return whole * 10000000 + remainder * 10000000 / frequency.QuadPart;
 }
 
-void drain(Stream& stream, bool probe, std::vector<Packet>& packets) {
+void drain(Stream& stream, bool probe, std::vector<Packet>& packets, unsigned int maxPackets = ~0u) {
     if (!stream.started) return;
     UINT32 available = 0;
     check(stream.capture->GetNextPacketSize(&available), "Reading audio packet size");
-    while (available > 0) {
+    while (available > 0 && maxPackets-- > 0) {
         BYTE* data = nullptr;
         UINT32 frames = 0;
         DWORD flags = 0;
@@ -633,6 +634,37 @@ int runCapture(bool probe, bool mic, bool system, const std::vector<DWORD>& pids
             })) break;
         output(packets);
         std::this_thread::sleep_for(5ms);
+    }
+    if (!probe) {
+        // Freeze every producer before draining its queued tail. Never wait for new
+        // packets during shutdown, and tolerate a device that has disappeared.
+        auto stop = [](Stream& stream) {
+            if (stream.started && FAILED(stream.client->Stop())) stream.started = false;
+        };
+        stop(microphone);
+        for (const auto& loopback : loopbacks) stop(*loopback);
+        std::vector<Packet> tail;
+        auto finish = [&](Stream& stream, ProcessMix& mixer) {
+            if (!stream.started) return;
+            std::vector<Packet> pending;
+            try {
+                // A stopped WASAPI stream has a finite queue. The extra bound also
+                // protects shutdown against a misbehaving driver repeating packets.
+                drain(stream, false, pending, 1024);
+            } catch (const std::exception&) {
+                // Preserve packets already read even if the device was invalidated.
+            }
+            stream.started = false;
+            if (mix) {
+                mixer.add(pending, nowHundredNanos());
+            } else {
+                tail.insert(tail.end(), std::make_move_iterator(pending.begin()),
+                            std::make_move_iterator(pending.end()));
+            }
+        };
+        finish(microphone, delayedMicrophone);
+        for (const auto& loopback : loopbacks) finish(*loopback, systemMix);
+        output(tail);
     }
     if (mix) {
         std::vector<Packet> packets;

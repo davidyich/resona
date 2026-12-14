@@ -4,9 +4,10 @@ import { locale, t } from './i18n'
 import type { Vault } from './vault'
 
 export function validateSchedules(p: Settings) {
+  const validEffort = (value: string) => ['auto', 'low', 'medium', 'high', 'none'].includes(value)
   if (
-    !Object.keys(p.models).every((id) =>
-      ['auto', 'low', 'medium', 'high', 'none'].includes(p.effort?.[id as keyof Settings['models']]),
+    ![p.effort, p.assistantEffort].every((map) =>
+      Object.keys(p.models).every((id) => validEffort(map?.[id as keyof Settings['models']])),
     )
   )
     throw Error(t('Проверьте глубину анализа', 'Check the reasoning level'))
@@ -21,6 +22,7 @@ export function validateSchedules(p: Settings) {
       s.weekday < 0 ||
       s.weekday > 6 ||
       !['openai', 'polza', 'openrouter', 'deepseek'].includes(s.provider) ||
+      (s.effort !== undefined && !validEffort(s.effort)) ||
       typeof s.model !== 'string' ||
       s.model.length > 200 ||
       typeof s.prompt !== 'string' ||
@@ -100,11 +102,13 @@ export class Summaries {
             (e) => e.kind === 'meeting' && e.createdAt >= due.start && e.createdAt <= due.end,
           )
           if (sources.some((e) => ['recording', 'importing', 'processing'].includes(e.status))) continue
+          const summarySources: string[] = []
           const texts = sources
             .reverse()
             .map((e) => {
               const body =
                 e.analysisSummary?.trim() || e.notes.trim() || e.segments.map((s) => s.text).join(' ')
+              if (body) summarySources.push(e.id)
               return body ? localKey(new Date(e.createdAt)) + ' · ' + e.title + '\n' + body : ''
             })
             .filter(Boolean)
@@ -117,6 +121,10 @@ export class Summaries {
           const settings = {
             ...prefs,
             provider: schedule.provider,
+            // Older schedules followed analysis preferences until explicitly changed.
+            effort: schedule.effort
+              ? { ...prefs.effort, [schedule.provider]: schedule.effort }
+              : prefs.effort,
             models: { ...prefs.models, [schedule.provider]: schedule.model.trim() },
           }
           const prompt =
@@ -160,6 +168,7 @@ export class Summaries {
               createdAt: due.end,
               notes: parts.join('\n\n'),
               digestKey: due.key,
+              summarySources,
               dayKey: due.day,
             })
             this.notify(label + ' · ' + date)

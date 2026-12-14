@@ -73,6 +73,8 @@ export class LibraryIndex {
     this.postings.clear()
   }
   search(entries: Entry[], prefs: Preferences, query: string, limit = 20, perEntry = 1): SearchHit[] {
+    const terms = tokens(query.slice(0, 2000)).slice(0, 40)
+    if (!terms.length || !Number.isFinite(limit) || limit <= 0) return []
     const present = new Set(entries.filter((e) => !e.deleted).map((e) => e.id))
     for (const [id, cached] of this.cache)
       if (!present.has(id)) {
@@ -124,7 +126,13 @@ export class LibraryIndex {
       }
       for (const object of entry.objects)
         append(
-          [object.title, object.description, object.assignee, ...(object.tags ?? [])]
+          [
+            object.title,
+            ...(object.aliases ?? []),
+            object.description,
+            object.assignee,
+            ...(object.tags ?? []),
+          ]
             .filter(Boolean)
             .join(' '),
           object.at,
@@ -142,8 +150,6 @@ export class LibraryIndex {
       this.cache.set(entry.id, cached)
       for (const chunk of built) this.add(chunk)
     }
-    const terms = tokens(query.slice(0, 2000)).slice(0, 40)
-    if (!terms.length || !Number.isFinite(limit) || limit <= 0) return []
     const scores = new Map<Chunk, number>()
     for (const word of terms) {
       const matches = this.postings.get(word)

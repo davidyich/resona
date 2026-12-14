@@ -1,17 +1,5 @@
 import { useMemo, useState, type DragEvent } from 'react'
-import {
-  ArrowUpRight,
-  CalendarDays,
-  Check,
-  CircleCheck,
-  Flag,
-  Folder,
-  ListTodo,
-  Plus,
-  Search,
-  Trash2,
-  X,
-} from 'lucide-react'
+import { ArrowUp, ArrowDown, CalendarDays, ListTodo, Plus, Trash2, X } from 'lucide-react'
 import type { Snapshot, Topic } from '../desktop/domain'
 import {
   defaultTaskMinutes,
@@ -20,8 +8,9 @@ import {
   topicKey,
   type TopicOccurrence,
 } from '../desktop/objects'
-import { t } from '../desktop/i18n'
-import { IconButton, busy, date, stamp } from './common'
+import { locale, t } from '../desktop/i18n'
+import { taskStatus, taskStatuses, statusPatch, type CustomTaskStatus } from '../desktop/task-status'
+import { IconButton, Modal, call, busy, date, stamp } from './common'
 import { Segments, Select } from './controls'
 import { TopicEditor } from './detail'
 import { saveTopic } from './topic-actions'
@@ -93,6 +82,7 @@ export function useTasks(s: Snapshot, onSaved?: (task: Topic) => void) {
     ) : null
   return {
     tasks,
+    statuses: s.prefs.taskStatuses,
     edit,
     modal,
     change,
@@ -103,112 +93,148 @@ export function useTasks(s: Snapshot, onSaved?: (task: Topic) => void) {
 type Model = ReturnType<typeof useTasks>
 
 function TaskCheck({ item, model }: { item: TopicOccurrence; model: Model }) {
-  const { done, title } = item.topic
   return (
-    <button
-      role="checkbox"
-      className="task-check"
-      aria-checked={!!done}
-      aria-label={t('Выполнено', 'Done') + ' · ' + title}
+    <TaskStatus
+      checkbox
+      topic={item.topic}
+      statuses={model.statuses}
       disabled={model.locked(item)}
-      onClick={() => void model.change(item, { done: !done, inProgress: undefined })}
-    >
-      <span>{done && <Check size={12} strokeWidth={3} />}</span>
-    </button>
+      onChange={(patch) => void model.change(item, patch)}
+    />
   )
 }
 
-export function TasksView({
-  s,
-  open,
-  showDay,
-}: {
-  s: Snapshot
-  open: (id: string, at?: number) => void
-  showDay: (day: Date) => void
-}) {
-  const [status, setStatus] = useState<'open' | 'active' | 'done'>('open')
-  const completed = status === 'done'
-  const [query, search] = useState('')
-  const [tagFilter, setTagFilter] = useState('')
-  const [projectFilter, setProjectFilter] = useState('')
-  const objects = useMemo(
-    () => objectIndex(s.entries, s.prefs),
-    [s.entries, s.prefs.showObjects, s.prefs.showTasks],
+export function TasksView({ s }: { s: Snapshot }) {
+  const [target, setTarget] = useState('')
+  const model = useTasks(s)
+  const [view, setView] = useState<'list' | 'board'>(() =>
+    localStorage.getItem('tasksView') === 'board' ? 'board' : 'list',
   )
+  const [settings, configure] = useState(false)
+  const [draft, setDraft] = useState<CustomTaskStatus[]>([])
+  const [project, setProject] = useState('')
+  const [statusFilter, filterStatus] = useState('')
+  const [tagFilter, filterTag] = useState('')
+  const objects = useMemo(() => objectIndex(s.entries, s.prefs), [s.entries, s.prefs])
   const projects = [...objects.groups.values()].filter(
     (group) => group.primary.topic.type === 'project',
   )
-  const model = useTasks(s, (topic) => {
-    search('')
-    setStatus(topic.done ? 'done' : 'open')
-    setTagFilter('')
-    setProjectFilter('')
-  })
-  const needle = normalizeTopicText(query)
-  const now = new Date()
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
-  const tomorrow = new Date(today)
-  tomorrow.setDate(today.getDate() + 1)
-  const groups = new Map<string, TopicOccurrence[]>()
-  for (const item of model.tasks) {
-    const { topic, entry } = item
-    if (!!topic.done !== completed || (status === 'active' && !topic.inProgress)) continue
-    if (projectFilter && !objects.groups.get(topicKey(topic))?.links.has(projectFilter)) continue
-    if (
-      tagFilter &&
-      !topic.tags?.some((tag) => normalizeTopicText(tag) === normalizeTopicText(tagFilter))
+  const statuses = taskStatuses(s.prefs.taskStatuses)
+  const tags = [...new Set(model.tasks.flatMap(({ topic }) => topic.tags ?? []))]
+  const tasks = model.tasks.filter(
+    ({ topic }) =>
+      (!project || objects.groups.get(topicKey(topic))?.links.has(project)) &&
+      (!statusFilter || taskStatus(topic, s.prefs.taskStatuses) === statusFilter) &&
+      (!tagFilter || topic.tags?.includes(tagFilter)),
+  )
+  const shortDate = new Intl.DateTimeFormat(locale(), { month: 'short', day: 'numeric' })
+  function card(item: TopicOccurrence) {
+    const { topic } = item
+    return (
+      <div
+        key={taskId(item)}
+        className="task-row"
+        data-done={topic.done || undefined}
+        draggable={!model.locked(item)}
+        onDragStart={(event) => startTaskDrag(event, item)}
+        onDragEnd={() => setTarget('')}
+      >
+        <TaskCheck item={item} model={model} />
+        <button
+          className="task-card-open"
+          disabled={model.locked(item)}
+          onClick={() => model.edit(item)}
+        >
+          <strong>{topic.title}</strong>
+          <span>
+            <CalendarDays size={12} />
+            {topic.scheduledAt == null
+              ? t('Без даты', 'No date')
+              : (view === 'board' &&
+                new Date(topic.scheduledAt).getFullYear() === new Date().getFullYear()
+                  ? shortDate.format(topic.scheduledAt)
+                  : date(topic.scheduledAt)) +
+                ' · ' +
+                stamp(topic.scheduledAt)}
+            {topic.assignee && ' · ' + topic.assignee}
+          </span>
+        </button>
+        <IconButton
+          className="task-delete"
+          label={t('Удалить задачу', 'Delete task')}
+          disabled={model.locked(item)}
+          onClick={() => model.remove(item)}
+        >
+          <Trash2 size={15} />
+        </IconButton>
+      </div>
     )
-      continue
-    if (
-      needle &&
-      !normalizeTopicText(
-        [
-          topic.title,
-          topic.description,
-          topic.assignee,
-          entry.title,
-          ...[...(objects.groups.get(topicKey(topic))?.links ?? [])].map(
-            (key) => objects.groups.get(key)?.primary.topic.title ?? '',
-          ),
-          ...(topic.tags ?? []).map((tag) => '#' + tag),
-        ].join(' '),
-      ).includes(needle)
-    )
-      continue
-    const at = topic.scheduledAt
-    const label = completed
-      ? t('Выполненные', 'Completed')
-      : at == null
-        ? t('Без даты', 'Unscheduled')
-        : at < +today
-          ? t('Ранее', 'Earlier')
-          : at < +tomorrow
-            ? t('Сегодня', 'Today')
-            : t('Предстоит', 'Upcoming')
-    if (!groups.has(label)) groups.set(label, [])
-    groups.get(label)!.push(item)
   }
-  const add = () => model.edit()
+  async function saveStatuses() {
+    const removed = new Set(
+      s.prefs.taskStatuses
+        .filter(({ id }) => !draft.some((item) => item.id === id))
+        .map(({ id }) => id),
+    )
+    if (
+      await call({
+        op: 'settings',
+        prefs: { taskStatuses: draft.map((item) => ({ ...item, name: item.name.trim() })) },
+      })
+    ) {
+      if (removed.has(statusFilter)) filterStatus('')
+      configure(false)
+    }
+  }
   return (
     <section className="tasks-page">
       <header className="tasks-tools">
         <Segments
-          label={t('Статус задачи', 'Task status')}
+          label={t('Представление', 'View')}
           options={[
-            { id: 'open', label: t('Открытые', 'Open') },
-            { id: 'active', label: t('В работе', 'In progress') },
-            { id: 'done', label: t('Выполненные', 'Done') },
+            { id: 'list', label: t('Список', 'List') },
+            { id: 'board', label: t('Доска', 'Board') },
           ]}
-          value={status}
-          onChange={setStatus}
+          value={view}
+          onChange={(next) => {
+            setView(next)
+            localStorage.setItem('tasksView', next)
+          }}
         />
+        <Select
+          className="tasks-project-filter"
+          aria-label={t('Статус задачи', 'Task status')}
+          value={statusFilter}
+          onChange={(e) => filterStatus(e.target.value)}
+        >
+          <option value="">{t('Все статусы', 'All statuses')}</option>
+          {statuses.map(({ id, name }) => (
+            <option key={id} value={id}>
+              {name}
+            </option>
+          ))}
+        </Select>
+        {!!tags.length && (
+          <Select
+            className="tasks-project-filter"
+            aria-label={t('Тег', 'Tag')}
+            value={tagFilter}
+            onChange={(e) => filterTag(e.target.value)}
+          >
+            <option value="">{t('Все теги', 'All tags')}</option>
+            {tags.map((tag) => (
+              <option key={tag} value={tag}>
+                #{tag}
+              </option>
+            ))}
+          </Select>
+        )}
         {!!projects.length && (
           <Select
             className="tasks-project-filter"
             aria-label={t('Проект', 'Project')}
-            value={projectFilter}
-            onChange={(event) => setProjectFilter(event.target.value)}
+            value={project}
+            onChange={(e) => setProject(e.target.value)}
           >
             <option value="">{t('Все проекты', 'All projects')}</option>
             {projects.map((group) => (
@@ -218,183 +244,163 @@ export function TasksView({
             ))}
           </Select>
         )}
-        <div className="tasks-search">
-          <Search size={15} />
-          <input
-            aria-label={t('Поиск задач', 'Search tasks')}
-            placeholder={t('Поиск', 'Search')}
-            value={query}
-            onChange={(event) => search(event.target.value)}
-          />
-          {!!query && (
-            <IconButton label={t('Очистить', 'Clear')} onClick={() => search('')}>
-              <X size={14} />
-            </IconButton>
-          )}
-        </div>
-        <button className="primary" onClick={add}>
+        <button
+          className="secondary"
+          onClick={() => {
+            setDraft(s.prefs.taskStatuses.map((item) => ({ ...item })))
+            configure(true)
+          }}
+        >
+          {t('Статусы', 'Statuses')}
+        </button>
+        <button className="primary" onClick={() => model.edit()}>
           <Plus size={15} />
           {t('Добавить', 'Add')}
         </button>
       </header>
-      {tagFilter && (
-        <div className="task-filter">
-          <button
-            className="task-tag"
-            onClick={() => setTagFilter('')}
-            aria-label={t('Снять фильтр по тегу ', 'Clear tag filter ') + tagFilter}
-          >
-            <span>#{tagFilter}</span>
-            <X size={12} />
+      <div className={view === 'board' ? 'task-board' : 'task-list'}>
+        {statuses.map((status) => {
+          const rows = tasks.filter(
+            ({ topic }) => taskStatus(topic, s.prefs.taskStatuses) === status.id,
+          )
+          if (view === 'list' && !rows.length) return null
+          return (
+            <section
+              className="task-group"
+              key={status.id}
+              data-target={target === status.id || undefined}
+              onDragOver={(event) => {
+                if (!event.dataTransfer.types.includes(taskDragType)) return
+                event.preventDefault()
+                event.dataTransfer.dropEffect = 'move'
+                setTarget(status.id)
+                const board = event.currentTarget.parentElement
+                if (view === 'board' && board) {
+                  const { left, right } = board.getBoundingClientRect()
+                  if (event.clientX - left < 40) board.scrollLeft -= 24
+                  else if (right - event.clientX < 40) board.scrollLeft += 24
+                }
+              }}
+              onDragLeave={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setTarget('')
+              }}
+              onDrop={(event) => {
+                event.preventDefault()
+                setTarget('')
+                const item = model.tasks.find(
+                  (item) => taskId(item) === event.dataTransfer.getData(taskDragType),
+                )
+                if (item && taskStatus(item.topic, model.statuses) !== status.id)
+                  void model.change(item, statusPatch(status.id))
+              }}
+            >
+              <h2>
+                {status.name}
+                <span>{rows.length}</span>
+              </h2>
+              {rows.map(card)}
+            </section>
+          )
+        })}
+      </div>
+      {!tasks.length && view === 'list' && (
+        <div className="empty task-empty">
+          <ListTodo size={30} />
+          <h2>{t('Задач пока нет', 'No tasks yet')}</h2>
+          <button className="primary" onClick={() => model.edit()}>
+            {t('Добавить задачу', 'Add task')}
           </button>
         </div>
       )}
-      {!groups.size && (
-        <div className="empty task-empty">
-          {completed ? <CircleCheck size={30} /> : <ListTodo size={30} />}
-          <h2>
-            {needle || tagFilter || projectFilter || status === 'active'
-              ? t('Ничего не найдено', 'No results')
-              : completed
-                ? t('Нет выполненных задач', 'No completed tasks')
-                : t('Открытых задач нет', 'No open tasks')}
-          </h2>
-          {!needle && !tagFilter && !projectFilter && status === 'open' && (
+      {settings && (
+        <Modal title={t('Статусы задач', 'Task statuses')} close={() => configure(false)}>
+          <div className="task-status-settings">
             <p>
               {t(
-                'Добавляйте задачи вручную или находите поручения в записях с помощью ИИ.',
-                'Add tasks yourself or use AI to find action items in recordings.',
+                'К выполнению → В работе → ваши статусы → Готово',
+                'To do → In progress → your statuses → Done',
               )}
             </p>
-          )}
-          <button
-            className="primary"
-            onClick={
-              needle || tagFilter || projectFilter || status === 'active'
-                ? () => {
-                    search('')
-                    setTagFilter('')
-                    setProjectFilter('')
-                    setStatus('open')
+            {draft.map((item, index) => (
+              <div className="task-status-setting" key={item.id}>
+                <input
+                  aria-label={t('Название статуса', 'Status name')}
+                  value={item.name}
+                  maxLength={128}
+                  onChange={(event) =>
+                    setDraft(
+                      draft.map((row) =>
+                        row.id === item.id ? { ...row, name: event.target.value } : row,
+                      ),
+                    )
                   }
-                : add
-            }
-          >
-            {needle || tagFilter || projectFilter || status === 'active' ? (
-              t('Сбросить фильтры', 'Clear filters')
-            ) : (
-              <>
-                <Plus size={15} />
-                {t('Добавить задачу', 'Add task')}
-              </>
-            )}
-          </button>
-        </div>
-      )}
-      {[...groups].map(([label, rows]) => (
-        <section className="task-group" key={label}>
-          <h2>
-            {label}
-            <span>{rows.length}</span>
-          </h2>
-          {rows.map((item) => {
-            const { entry, topic } = item
-            const { scheduledAt: at, priority, assignee } = topic
-            return (
-              <div key={taskId(item)} className="task-row" data-done={topic.done || undefined}>
-                <TaskCheck item={item} model={model} />
-                <div className="task-body">
-                  <button
-                    className="task-title"
-                    disabled={model.locked(item)}
-                    onClick={() => model.edit(item)}
-                  >
-                    {topic.title}
-                  </button>
-                  <div className="task-meta">
-                    <TaskStatus
-                      topic={topic}
-                      disabled={model.locked(item)}
-                      onChange={(patch) => void model.change(item, patch)}
-                    />
-                    {priority && priority !== 'normal' && (
-                      <span data-priority={priority}>
-                        <Flag size={12} />
-                        {priority === 'high'
-                          ? t('Высокий', 'High')
-                          : priority === 'raised'
-                            ? t('Повышенный', 'Elevated')
-                            : t('Низкий', 'Low')}
-                      </span>
-                    )}
-                    {assignee && <span>{assignee}</span>}
-                    {[...(objects.groups.get(topicKey(topic))?.links ?? [])]
-                      .map((key) => objects.groups.get(key))
-                      .filter((group) => group?.primary.topic.type === 'project')
-                      .map((group) => (
-                        <button
-                          key={group!.key}
-                          className="task-tag task-project"
-                          aria-pressed={projectFilter === group!.key}
-                          onClick={() =>
-                            setProjectFilter(projectFilter === group!.key ? '' : group!.key)
-                          }
-                        >
-                          <Folder size={12} />
-                          <span>{group!.primary.topic.title}</span>
-                        </button>
-                      ))}
-                    {topic.tags?.map((tag) => (
-                      <button
-                        key={tag.toLowerCase()}
-                        className="task-tag"
-                        aria-pressed={normalizeTopicText(tagFilter) === normalizeTopicText(tag)}
-                        aria-label={t('Фильтр по тегу ', 'Filter by tag ') + tag}
-                        onClick={() =>
-                          setTagFilter(
-                            normalizeTopicText(tagFilter) === normalizeTopicText(tag) ? '' : tag,
-                          )
-                        }
-                      >
-                        <span>#{tag}</span>
-                      </button>
-                    ))}
-                    {!entry.objectRecord && (
-                      <button className="task-source" onClick={() => open(entry.id, topic.at)}>
-                        <ArrowUpRight size={13} />
-                        <span>{entry.title}</span>
-                      </button>
-                    )}
-                  </div>
-                </div>
+                />
                 <button
-                  className="task-time"
-                  disabled={(at == null || !s.prefs.showCalendar) && model.locked(item)}
-                  data-hint={
-                    at != null && s.prefs.showCalendar
-                      ? t('Открыть в календаре', 'Show in calendar')
-                      : t('Запланировать', 'Schedule')
-                  }
-                  onClick={() =>
-                    at != null && s.prefs.showCalendar ? showDay(new Date(at)) : model.edit(item)
-                  }
+                  type="button"
+                  className="secondary"
+                  disabled={!index}
+                  aria-label={t('Выше', 'Move up')}
+                  onClick={() => {
+                    const next = [...draft]
+                    ;[next[index - 1], next[index]] = [next[index], next[index - 1]]
+                    setDraft(next)
+                  }}
                 >
-                  <CalendarDays size={14} />
-                  {at != null ? date(at) + ' · ' + stamp(at) : t('Без даты', 'No date')}
+                  <ArrowUp size={14} />
+                </button>
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={index === draft.length - 1}
+                  aria-label={t('Ниже', 'Move down')}
+                  onClick={() => {
+                    const next = [...draft]
+                    ;[next[index], next[index + 1]] = [next[index + 1], next[index]]
+                    setDraft(next)
+                  }}
+                >
+                  <ArrowDown size={14} />
                 </button>
                 <IconButton
-                  className="task-delete"
-                  label={t('Удалить задачу', 'Delete task')}
-                  disabled={model.locked(item)}
-                  onClick={() => model.remove(item)}
+                  label={t('Удалить статус', 'Delete status')}
+                  onClick={() => setDraft(draft.filter((row) => row.id !== item.id))}
                 >
-                  <Trash2 size={15} />
+                  <Trash2 size={14} />
                 </IconButton>
               </div>
-            )
-          })}
-        </section>
-      ))}
+            ))}
+            <button
+              className="secondary"
+              disabled={draft.length >= 32}
+              onClick={() => setDraft([...draft, { id: crypto.randomUUID(), name: '' }])}
+            >
+              <Plus size={14} />
+              {t('Добавить статус', 'Add status')}
+            </button>
+            <small>
+              {t(
+                'При удалении статуса задачи сохраняются и переходят в «В работе».',
+                'Deleting a status keeps its tasks and moves them to In progress.',
+              )}
+            </small>
+            <div className="actions">
+              <button className="secondary" onClick={() => configure(false)}>
+                {t('Отмена', 'Cancel')}
+              </button>
+              <button
+                className="primary"
+                disabled={
+                  draft.some((item) => !item.name.trim()) ||
+                  new Set(draft.map((item) => normalizeTopicText(item.name))).size !== draft.length
+                }
+                onClick={() => void saveStatuses()}
+              >
+                {t('Сохранить', 'Save')}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
       {model.modal}
     </section>
   )

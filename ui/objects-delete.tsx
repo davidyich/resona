@@ -63,7 +63,7 @@ export function ObjectDelete({
         {t('Отмена', 'Cancel')}
       </button>
       <button
-        className="object-confirm"
+        className="primary danger"
         disabled={pending}
         onClick={async () => {
           setPending(true)

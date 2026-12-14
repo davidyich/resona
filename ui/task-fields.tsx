@@ -1,7 +1,24 @@
 import { useState } from 'react'
-import { Flag, UserRound, X, Circle, CircleCheck, CircleDashed, Clock3, Hash } from 'lucide-react'
+import {
+  Flag,
+  UserRound,
+  X,
+  Circle,
+  CircleCheck,
+  CircleDashed,
+  CircleDot,
+  Clock3,
+  Hash,
+} from 'lucide-react'
 import type { Topic } from '../desktop/domain'
 import { t } from '../desktop/i18n'
+import {
+  taskStatus,
+  taskStatuses,
+  statusPatch,
+  nextTaskStatus,
+  type CustomTaskStatus,
+} from '../desktop/task-status'
 import {
   defaultTaskMinutes,
   maxAssignee,
@@ -16,19 +33,48 @@ import './task-fields.css'
 
 type TaskValues = Pick<Topic, 'scheduledAt' | 'durationMinutes' | 'priority' | 'assignee' | 'tags'>
 
-type Progress = Pick<Topic, 'done' | 'inProgress'>
+type Progress = Pick<Topic, 'done' | 'inProgress' | 'status'>
 
 export function TaskStatus({
   topic,
   onChange,
   disabled,
+  statuses = [],
+  checkbox = false,
 }: {
   topic: Progress
   onChange: (patch: Progress) => void
   disabled?: boolean
+  statuses?: CustomTaskStatus[]
+  checkbox?: boolean
 }) {
-  const value = topic.done ? 'done' : topic.inProgress ? 'active' : 'todo'
-  const Icon = topic.done ? CircleCheck : topic.inProgress ? CircleDashed : Circle
+  const value = taskStatus(topic, statuses)
+  const options = taskStatuses(statuses)
+  const Icon =
+    value === 'done'
+      ? CircleCheck
+      : value === 'todo'
+        ? Circle
+        : value === 'active'
+          ? CircleDashed
+          : CircleDot
+  const name = options.find(({ id }) => id === value)!.name
+  if (checkbox)
+    return (
+      <button
+        type="button"
+        className="task-check"
+        role="checkbox"
+        aria-checked={value === 'done' ? true : value === 'todo' ? false : 'mixed'}
+        aria-label={name + ' · ' + t('Следующий статус', 'Next status')}
+        data-hint={name}
+        data-status={value}
+        disabled={disabled}
+        onClick={() => onChange(nextTaskStatus(topic, statuses))}
+      >
+        <Icon size={18} />
+      </button>
+    )
   return (
     <Select
       className={'task-status task-status-' + value}
@@ -36,16 +82,13 @@ export function TaskStatus({
       aria-label={t('Статус задачи', 'Task status')}
       value={value}
       disabled={disabled}
-      onChange={({ target }) =>
-        onChange({
-          done: target.value === 'done',
-          inProgress: target.value === 'active' || undefined,
-        })
-      }
+      onChange={({ target }) => onChange(statusPatch(target.value))}
     >
-      <option value="todo">{t('К выполнению', 'To do')}</option>
-      <option value="active">{t('В работе', 'In progress')}</option>
-      <option value="done">{t('Выполнено', 'Done')}</option>
+      {options.map(({ id, name }) => (
+        <option key={id} value={id}>
+          {name}
+        </option>
+      ))}
     </Select>
   )
 }

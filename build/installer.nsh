@@ -5,6 +5,8 @@
     ${if} $installMode == "all"
       SetShellVarContext current
     ${endif}
+    # Reset only the local installation check; keep system permissions and the vault.
+    Delete "$APPDATA\Resona\installation.json"
     # Keep the sibling vault, settings and key-store data.
     Push $0
     System::Call 'kernel32::GetFileAttributesW(w "$APPDATA\Resona\models") i.r0'

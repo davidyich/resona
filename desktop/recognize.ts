@@ -185,6 +185,7 @@ async function recognizeAudio(
 
   const activity = new SpeechActivity()
   try {
+    // Use diarization for turn boundaries, never as meeting-wide identities.
     await activity.open(dir, p.silence, p.separate && channels.includes('system'), signal)
     signal?.throwIfAborted()
     for (const channel of channels) {
@@ -239,12 +240,24 @@ async function recognizeAudio(
           })
           signal?.throwIfAborted()
           progress?.((completed + ownedEnd - coreFirst) / total)
+          let firstInTurn = true
           for (const segment of result) {
             const start = segment.start + firstSample / samplesPerMs
             const end = segment.end + firstSample / samplesPerMs
             const midpoint = ((start + end) / 2) * samplesPerMs
             if (midpoint < ownedStart || midpoint >= ownedEnd) continue
-            segments.push({ ...segment, start, end, channel, speaker: region.speaker })
+            segments.push({
+              text: segment.text,
+              start,
+              end,
+              channel,
+              ...(firstInTurn &&
+              region.speaker !== undefined &&
+              (i === 0 || regions[i - 1].speaker !== region.speaker)
+                ? { turnStart: true }
+                : {}),
+            })
+            firstInTurn = false
           }
         }
         signal?.throwIfAborted()

@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync, readFileSync, writeFileSync } from 'node:fs'
@@ -19,9 +20,12 @@ test('A denied key store request leaves the original vault intact for a retry', 
   const deny = async (): Promise<never> => {
     throw Error('Access denied')
   }
-  await assert.rejects(Vault.open(dir, { ...keychain, encryptStringAsync: deny }), KeyStoreUnavailable)
-  assert.ok(Vault.isNew(dir))
+  writeFileSync(
+    join(dir, 'master.key'),
+    await keychain.encryptStringAsync(randomBytes(32).toString('base64')),
+  )
   const original = await Vault.open(dir, keychain)
+  assert.equal(original.libraryProtection, 'system')
   original.settings({ ...original.prefs, repo: 'sample/library' })
   const saved = readFileSync(join(dir, 'master.key'))
   await assert.rejects(Vault.open(dir, { ...keychain, decryptStringAsync: deny }), KeyStoreUnavailable)
@@ -35,6 +39,7 @@ test('Two channels retain their offset after encrypted FLAC round trip and a ran
   const store = await Vault.open(dir, keychain)
   const e = entry('meeting', 'Приватная встреча', 'test')
   const jobs: Promise<unknown>[] = []
+  await store.setEncryption(true)
   const timeline = new Timeline((track, pcm) => {
     e.tracks.push(track)
     jobs.push(encode(pcm).then((flac) => store.audio(e.id, track.name, flac)))
@@ -79,6 +84,7 @@ test('Long dictation keeps every encrypted chunk after reopening and supports pl
   for (let sample = 0; sample < expected.length / 2; sample++)
     expected.writeInt16LE(Math.round(6000 * Math.sin((sample * 2 * Math.PI * 440) / 16000)), sample * 2)
   const jobs: Promise<unknown>[] = []
+  await store.setEncryption(true)
   const timeline = new Timeline((track, pcm) => {
     e.tracks.push(track)
     jobs.push(encode(pcm).then((flac) => store.audio(e.id, track.name, flac)))

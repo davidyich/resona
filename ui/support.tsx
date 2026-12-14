@@ -14,29 +14,36 @@ function Help({ mac, version, check }: { mac: boolean; version: string; check: (
     [
       t('Запись и микрофон', 'Recording and microphone'),
       t(
-        'Внизу меню выберите «Встреча» и нажмите на значок звуковой волны для выбора приложений. Для записи только своего голоса выберите «Заметка». Значок микрофона меняет вход для всех режимов.',
-        'Choose Meeting at the bottom of the sidebar and use the waveform button to select apps. Choose Note for your voice alone. The microphone button changes the input for every mode.',
+        'Внизу меню выберите «Встреча» и нажмите на значок звуковой волны. Выберите приложения и микрофон или отключите его для встречи. Для записи только голоса выберите «Заметка».',
+        'Choose Meeting at the bottom of the sidebar and use the waveform button to select apps and a microphone, or turn the microphone off for meetings. Choose Note for your voice alone.',
       ),
     ],
     [
       t('Как проверить звук', 'How to test audio'),
       t(
-        'Включите музыку, откройте «Настройки → Доступ», нажмите «Проверить звук» и говорите. «Тишина» означает, что во время проверки от источника не поступил сигнал.',
-        'Start playing music. In Settings → Access, click Check audio and speak. Silent means that no signal was detected during the test.',
+        'Включите музыку, откройте «Настройки → Клавиши и доступ», нажмите «Проверить звук» и говорите. «Тишина» означает, что во время проверки от источника не поступил сигнал.',
+        'Start playing music. In Settings → Shortcuts & access, click Check audio and speak. Silent means that no signal was detected during the test.',
       ),
     ],
     [
       t('Диктовка и названия', 'Dictation and spelling'),
       t(
-        'В «Настройки → Доступ» задайте сочетания для удержания и диктовки без рук. Нажмите на диктовку, чтобы скопировать текст. Варианты произношения добавляются в «Словаре».',
-        'Set hold and hands-free shortcuts in Settings → Access. Click a dictation to copy its text. Add pronunciations in Dictionary.',
+        'В «Настройки → Клавиши и доступ» задайте сочетания для удержания и диктовки без рук. Нажмите на диктовку, чтобы скопировать текст. Варианты произношения добавляются в «Словаре».',
+        'Set hold and hands-free shortcuts in Settings → Shortcuts & access. Click a dictation to copy its text. Add pronunciations in Dictionary.',
+      ),
+    ],
+    [
+      t('Предложения после анализа', 'Suggestions after analysis'),
+      t(
+        'Откройте во встрече «Объекты» или «Задачи». Отметьте предложения и нажмите «Добавить» или «Отклонить». Остальные можно разобрать позже.',
+        'Open Objects or Tasks in the meeting. Select suggestions and choose Add or Reject. The rest stay available for later.',
       ),
     ],
     [
       t('Данные и синхронизация', 'Data and sync'),
       t(
-        'Библиотека зашифрована на компьютере. Для обмена между устройствами подключите отдельный приватный репозиторий в «Настройки → Синхронизация». Сохраните ключ шифрования в менеджере паролей.',
-        'Your library is encrypted on this computer. To sync devices, connect a separate private repository in Settings → Sync. Keep your encryption key in a password manager.',
+        'Новые библиотеки хранятся без шифрования. Включите шифрование в «Настройки → Данные» и сохраните созданный пароль в менеджере паролей. Для обмена между устройствами подключите отдельный приватный репозиторий в «Настройки → Синхронизация». Сохраните ключ шифрования в менеджере паролей.',
+        'New libraries are unencrypted. Turn on encryption under Settings → Data and save the generated password in your password manager. To sync devices, connect a separate private repository in Settings → Sync. Keep your encryption key in a password manager.',
       ),
     ],
     [

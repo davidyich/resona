@@ -1,0 +1,303 @@
+import { createCipheriv, createDecipheriv, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs'
+import { join } from 'node:path'
+import { setImmediate } from 'node:timers/promises'
+import type { LibraryProtection } from './domain'
+import { t } from './i18n'
+
+export interface Keychain {
+  isAsyncEncryptionAvailable(): Promise<boolean>
+  encryptStringAsync(s: string): Promise<Buffer>
+  decryptStringAsync(b: Buffer): Promise<{ result: string; shouldReEncrypt: boolean }>
+}
+export class KeyStoreUnavailable extends Error {
+  constructor() {
+    super(
+      t(
+        'Нет доступа к системному хранилищу ключей. Проверьте разрешение и повторите попытку.',
+        'System key storage is unavailable. Check access and try again.',
+      ),
+    )
+  }
+}
+export class PasswordError extends Error {
+  constructor() {
+    super(
+      t('Неверный пароль или повреждён ключ библиотеки.', 'Incorrect password or damaged library key.'),
+    )
+  }
+}
+
+const localPrefix = Buffer.from('resona/local-key/1\0')
+const starts = (data: Buffer, prefix: Buffer) => data.subarray(0, prefix.length).equals(prefix)
+const journal = '.resona-convert'
+export const uuid = /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i
+export const filename = /^(mic|system)-\d{6}\.flac$/
+const metadata = (name: string) =>
+  uuid.test(name) || /^(settings|digest-(daily|weekly)|sync-[a-f0-9]{64})$/.test(name)
+const pathFor = (root: string, name: string, encrypted: boolean) =>
+  join(root, name + (encrypted ? '.box' : name.endsWith('.flac') ? '' : '.json'))
+
+function atomic(path: string, data: Buffer) {
+  const tmp = path + '.' + randomUUID() + '.tmp'
+  try {
+    writeFileSync(tmp, data, { mode: 0o600, flag: 'wx', flush: true })
+    renameSync(tmp, path)
+  } finally {
+    if (existsSync(tmp)) unlinkSync(tmp)
+  }
+}
+function seal(key: Buffer, name: string, raw: Buffer) {
+  const nonce = randomBytes(12)
+  const cipher = createCipheriv('aes-256-gcm', key, nonce)
+  cipher.setAAD(Buffer.from('resona/1/' + name))
+  const data = Buffer.concat([cipher.update(raw), cipher.final()])
+  return Buffer.concat([nonce, cipher.getAuthTag(), data])
+}
+function unseal(key: Buffer, name: string, data: Buffer) {
+  const dec = createDecipheriv('aes-256-gcm', key, data.subarray(0, 12))
+  dec.setAAD(Buffer.from('resona/1/' + name))
+  dec.setAuthTag(data.subarray(12, 28))
+  return Buffer.concat([dec.update(data.subarray(28)), dec.final()])
+}
+// Keep the OS envelope compatible with 0.1.16. Only explicit opt-in creates a key.
+// A new envelope must round-trip before it can replace the source files.
+async function protect(key: Buffer, safe: Keychain) {
+  try {
+    if (!(await safe.isAsyncEncryptionAvailable())) throw new KeyStoreUnavailable()
+    const envelope = await safe.encryptStringAsync(key.toString('base64'))
+    const check = await safe.decryptStringAsync(envelope)
+    if (!timingSafeEqual(Buffer.from(check.result, 'base64'), key)) throw new KeyStoreUnavailable()
+    return envelope
+  } catch {
+    throw new KeyStoreUnavailable()
+  }
+}
+async function systemKey(safe: Keychain, data: Buffer, path: string) {
+  let value
+  try {
+    if (!(await safe.isAsyncEncryptionAvailable())) throw new KeyStoreUnavailable()
+    value = await safe.decryptStringAsync(data)
+  } catch {
+    throw new KeyStoreUnavailable()
+  }
+  const key = Buffer.from(value.result, 'base64')
+  if (key.length !== 32) throw new KeyStoreUnavailable()
+  if (value.shouldReEncrypt) atomic(path, await protect(key, safe))
+  return key
+}
+
+// A recovery password is a lossless, URL-safe encoding of the random 256-bit key.
+// Authenticate an existing record before allowing any repair, cleanup or writes.
+function recoveryKey(root: string, password: string) {
+  if (typeof password !== 'string' || !/^[a-zA-Z0-9_-]{43}$/.test(password)) throw new PasswordError()
+  const key = Buffer.from(password, 'base64url')
+  if (key.toString('base64url') !== password) throw new PasswordError()
+  const sample = existsSync(join(root, 'settings.box'))
+    ? 'settings'
+    : readdirSync(root)
+        .find((n) => n.endsWith('.box') && metadata(n.slice(0, -4)))
+        ?.slice(0, -4)
+  if (!sample) throw new PasswordError()
+  const path = pathFor(root, sample, true)
+  if (!lstatSync(path).isFile()) throw new PasswordError()
+  const bytes = readFileSync(path)
+  try {
+    unseal(key, sample, bytes)
+  } catch {
+    throw new PasswordError()
+  }
+  return key
+}
+
+const inconsistent = () =>
+  Error(
+    t(
+      'Проверьте файлы библиотеки. Преобразование не завершено.',
+      'Check the library files. Conversion is incomplete.',
+    ),
+  )
+function files(root: string, encrypted: boolean, includeAudio = true) {
+  const names: string[] = []
+  function add(name: string, file: string, regular: boolean) {
+    if (!regular || pathFor(root, name, encrypted) !== file) throw inconsistent()
+    names.push(name)
+  }
+  for (const item of readdirSync(root, { withFileTypes: true })) {
+    const file = item.name
+    if (uuid.test(file)) {
+      if (!item.isDirectory()) throw inconsistent()
+      // Keep opening the library proportional to record count, not the number of FLAC chunks.
+      if (!includeAudio) continue
+      for (const audio of readdirSync(join(root, file), { withFileTypes: true })) {
+        const name = audio.name.replace(/\.box$/, '')
+        if (filename.test(name)) add(file + '/' + name, join(root, file, audio.name), audio.isFile())
+      }
+    } else if (file.endsWith('.box') || file.endsWith('.json')) {
+      const name = file.replace(/\.(box|json)$/, '')
+      if (!encrypted && file.endsWith('.box') && metadata(name)) throw new KeyStoreUnavailable()
+      if (metadata(name)) add(name, join(root, file), item.isFile())
+      else if (file.endsWith('.box')) throw inconsistent()
+    }
+  }
+  return names
+}
+
+// Until master.key changes, the original format is authoritative. After the atomic
+// switch the other copies can be removed, including after a crash during cleanup.
+function recover(root: string, encrypted: boolean) {
+  const path = join(root, journal)
+  if (!existsSync(path)) return
+  const names: string[] = JSON.parse(readFileSync(path, 'utf8'))
+  if (!Array.isArray(names)) throw inconsistent()
+  for (const name of names) {
+    if (typeof name !== 'string') throw inconsistent()
+    if (!metadata(name)) {
+      const parts = name.split('/')
+      if (
+        parts.length !== 2 ||
+        !uuid.test(parts[0]) ||
+        !filename.test(parts[1]) ||
+        !lstatSync(join(root, parts[0])).isDirectory()
+      )
+        throw inconsistent()
+    }
+    if (!lstatSync(pathFor(root, name, encrypted)).isFile()) throw inconsistent()
+  }
+  for (const name of names) {
+    const other = pathFor(root, name, !encrypted)
+    if (existsSync(other)) {
+      if (!lstatSync(other).isFile()) throw inconsistent()
+      unlinkSync(other)
+    }
+  }
+  unlinkSync(path)
+}
+
+export class LibraryStorage {
+  #key?: Buffer
+  #busy = false
+  get encrypted() {
+    return !!this.#key
+  }
+  get protection(): LibraryProtection {
+    return this.mode
+  }
+  private constructor(
+    readonly root: string,
+    private mode: LibraryProtection,
+    private safe: Keychain,
+    key?: Buffer,
+  ) {
+    this.#key = key
+  }
+  static protection(root: string): LibraryProtection {
+    const path = join(root, 'master.key')
+    if (!existsSync(path)) return 'plain'
+    const data = readFileSync(path)
+    return starts(data, localPrefix) ? 'plain' : 'system'
+  }
+  static async open(root: string, safe: Keychain, password?: string) {
+    mkdirSync(root, { recursive: true, mode: 0o700 })
+    const path = join(root, 'master.key')
+    const data = existsSync(path) ? readFileSync(path) : undefined
+    const legacyLocal = data && starts(data, localPrefix)
+    let key: Buffer | undefined
+    let mode: LibraryProtection = 'plain'
+    if (password !== undefined) {
+      key = recoveryKey(root, password)
+      mode = 'recovered'
+    } else if (data) {
+      if (legacyLocal) {
+        key = data.subarray(localPrefix.length)
+        if (key.length !== 32) throw inconsistent()
+      } else {
+        mode = 'system'
+        key = await systemKey(safe, data, path)
+      }
+    }
+    recover(root, !!key)
+    const storage = new LibraryStorage(root, mode, safe, key)
+    if (legacyLocal) await storage.convert()
+    return storage
+  }
+  recoveryPassword() {
+    if (!this.#key) throw inconsistent()
+    return this.#key.toString('base64url')
+  }
+  records() {
+    return files(this.root, this.encrypted, false).filter((name) => uuid.test(name))
+  }
+  path(name: string) {
+    return pathFor(this.root, name, this.encrypted)
+  }
+  read(name: string) {
+    const data = readFileSync(this.path(name))
+    return this.#key ? unseal(this.#key, name, data) : data
+  }
+  assertWritable() {
+    if (this.#busy || existsSync(join(this.root, journal))) throw inconsistent()
+  }
+  write(name: string, raw: Buffer) {
+    this.assertWritable()
+    atomic(this.path(name), this.#key ? seal(this.#key, name, raw) : raw)
+  }
+  async setEncryption(enabled: boolean) {
+    this.assertWritable()
+    if (this.mode === (enabled ? 'system' : 'plain')) return
+    this.#busy = true
+    try {
+      if (enabled) {
+        const key = this.#key ?? randomBytes(32)
+        const envelope = await protect(key, this.safe)
+        if (this.#key) {
+          // Rebind after manual recovery. Keep the existing key and all recording files.
+          atomic(join(this.root, 'master.key'), envelope)
+          this.mode = 'system'
+        } else await this.convert({ key, envelope })
+      } else {
+        if (this.mode === 'recovered' && !existsSync(join(this.root, 'master.key')))
+          throw new KeyStoreUnavailable()
+        await this.convert()
+      }
+    } finally {
+      this.#busy = false
+    }
+  }
+  private async convert(target?: { key: Buffer; envelope: Buffer }) {
+    const names = files(this.root, this.encrypted)
+    const path = join(this.root, 'master.key')
+    atomic(join(this.root, journal), Buffer.from(JSON.stringify(names)))
+    try {
+      let lastYield = performance.now()
+      for (const name of names) {
+        const raw = this.read(name)
+        const dest = pathFor(this.root, name, !!target)
+        const data = target ? seal(target.key, name, raw) : raw
+        writeFileSync(dest, data, { mode: 0o600, flag: 'wx', flush: true })
+        const saved = readFileSync(dest)
+        if (!(target ? unseal(target.key, name, saved) : saved).equals(raw)) throw inconsistent()
+        if (performance.now() - lastYield > 16) {
+          await setImmediate()
+          lastYield = performance.now()
+        }
+      }
+      if (target) atomic(path, target.envelope)
+      else unlinkSync(path)
+      this.#key?.fill(0)
+      this.#key = target?.key
+      this.mode = target ? 'system' : 'plain'
+    } finally {
+      recover(this.root, this.encrypted)
+    }
+  }
+}

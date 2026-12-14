@@ -45,19 +45,19 @@
 
 .calendar-view .calendar-switch button,
 .calendar-editor-scope button {
+  font: var(--text-label);
+  letter-spacing: var(--text-tracking);
   min-height: 26px;
   padding: 3px 9px;
   border-radius: 6px;
   color: var(--muted);
-  font-size: 13px;
-  line-height: 20px;
 }
 
 .calendar-view .calendar-switch button[aria-pressed='true'],
 .calendar-editor-scope button[aria-pressed='true'] {
   background: var(--bg);
   color: var(--ink);
-  font-weight: 650;
+  font-weight: var(--text-weight-medium);
 }
 
 .calendar-editor-scope {
@@ -79,6 +79,8 @@
 }
 
 .calendar-view .calendar-date-button {
+  font: var(--text-body-small);
+  letter-spacing: var(--text-tracking);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -88,8 +90,6 @@
   max-width: 100%;
   padding: 3px 8px;
   border-radius: 6px;
-  font-weight: 450;
-  font-size: 13px;
   white-space: nowrap;
   text-align: center;
   font-variant-numeric: tabular-nums;
@@ -121,11 +121,12 @@
 }
 
 .calendar-view .calendar-today {
+  font: var(--text-body-small);
+  letter-spacing: var(--text-tracking);
   flex: none;
   padding-inline: 10px;
   border-radius: 10px;
   background: var(--panel);
-  font-size: 13px;
 }
 
 .calendar-view .calendar-picker {
@@ -217,6 +218,8 @@
   text-decoration: line-through;
 }
 .task-slot-preview {
+  font: var(--text-caption);
+  letter-spacing: var(--text-tracking);
   position: absolute;
   z-index: 3;
   inset-inline: 0;
@@ -226,7 +229,6 @@
   padding: 3px 6px;
   border-radius: 6px;
   font-variant-numeric: tabular-nums;
-  font-size: 12px;
 }
 @container (max-width:640px) {
   .calendar-layout .task-drawer {
@@ -234,7 +236,8 @@
     padding-inline: 8px;
   }
   .calendar-layout .task-drawer h2 {
-    font-size: 13px;
+    font: var(--text-label);
+    letter-spacing: var(--text-tracking);
   }
 }
 @container (max-width:430px) {
@@ -260,9 +263,10 @@
 }
 
 .calendar-view .calendar-weekday {
+  font: var(--text-caption);
+  letter-spacing: var(--text-tracking);
   padding-block: 4px;
   color: var(--muted);
-  font-size: 12px;
 }
 
 .calendar-view .calendar-day {
@@ -279,12 +283,12 @@
 
 .calendar-view .calendar-day[aria-current='date'] {
   color: var(--calendar-today);
-  font-weight: 650;
+  font-weight: var(--text-weight-medium);
 }
 
 .calendar-view .calendar-day[aria-pressed='true'] {
   background: var(--active);
-  font-weight: 650;
+  font-weight: var(--text-weight-medium);
 }
 
 .calendar-view .calendar-day[data-occupied]::after {
@@ -352,6 +356,8 @@
 }
 
 .calendar-view .calendar-grid-day {
+  font: var(--text-caption);
+  letter-spacing: var(--text-tracking);
   position: relative;
   isolation: isolate;
   display: flex;
@@ -362,7 +368,6 @@
   padding: 5px 3px;
   border-radius: 0;
   color: var(--muted);
-  font-size: 12px;
   border-inline-start: 1px solid var(--calendar-grid-line);
 }
 
@@ -391,7 +396,7 @@
   padding-inline: 3px;
   border-radius: 6px;
   color: var(--ink);
-  font-weight: 650;
+  font-weight: var(--text-weight-medium);
   font-variant-numeric: tabular-nums;
 }
 
@@ -419,9 +424,10 @@
 }
 
 .calendar-view .calendar-axis {
+  font: var(--text-caption);
+  letter-spacing: var(--text-tracking);
   background: var(--calendar-grid-bg);
   color: var(--muted);
-  font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -527,7 +533,6 @@
   gap: 4px;
   width: 100%;
   min-width: 0;
-  line-height: 14px;
 }
 
 .calendar-view .calendar-event-title svg {
@@ -535,24 +540,24 @@
 }
 
 .calendar-view .calendar-event-title strong {
+  font: var(--text-caption-strong);
+  letter-spacing: var(--text-tracking);
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
   min-width: 0;
-  font-size: 12px;
-  font-weight: 650;
 }
 
 /* Keep the end time whole. A second flex line is clipped if only the start fits. */
 .calendar-view .calendar-event-time {
+  font: var(--text-caption);
+  letter-spacing: var(--text-tracking);
   display: flex;
   flex-wrap: wrap;
   max-width: 100%;
-  max-height: 12px;
+  max-height: 1lh;
   overflow: hidden;
   white-space: nowrap;
-  font-size: 11px;
-  line-height: 12px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -674,10 +679,11 @@ dialog:has(.calendar-editor) {
 }
 
 .calendar-repeat-days > legend {
+  font: var(--text-body-small);
+  letter-spacing: var(--text-tracking);
   padding: 0;
   margin-block-end: 5px;
   color: var(--muted);
-  font-size: 13px;
 }
 
 .calendar-repeat-days > div {
@@ -687,16 +693,17 @@ dialog:has(.calendar-editor) {
 }
 
 .calendar-repeat-days button {
+  font: var(--text-caption-strong);
+  letter-spacing: var(--text-tracking);
   padding-inline: 3px;
   color: var(--muted);
-  font-size: 12px;
   text-transform: capitalize;
 }
 
 .calendar-repeat-days button[aria-pressed='true'] {
   color: var(--ink);
   background: var(--active);
-  font-weight: 650;
+  font-weight: var(--text-weight-medium);
 }
 
 .calendar-editor-actions,
@@ -749,7 +756,8 @@ dialog:has(.calendar-editor) {
   }
 
   .calendar-view .calendar-date-button {
-    font-size: 13px;
+    font: var(--text-label);
+    letter-spacing: var(--text-tracking);
   }
 
   .calendar-view .calendar-date-short {
@@ -773,8 +781,9 @@ dialog:has(.calendar-editor) {
   }
 
   .calendar-view .calendar-date-button {
+    font: var(--text-caption-strong);
+    letter-spacing: var(--text-tracking);
     padding-inline: 1px;
-    font-size: 12px;
   }
 
   .calendar-view :is(.calendar-navigation, .calendar-summary-actions) .icon {
@@ -820,18 +829,18 @@ dialog:has(.calendar-editor) {
   border-radius: 7px;
 }
 .calendar-view .calendar-switch .segments button {
-  font-weight: 450;
+  font-weight: var(--text-weight-regular);
   min-height: 0;
   padding-block: 0;
   background: transparent;
 }
 .calendar-view .calendar-grid-number {
-  font-weight: 500;
+  font-weight: var(--text-weight-medium);
 }
 .calendar-view .calendar-grid-day[aria-current='date'] .calendar-grid-number,
 .calendar-view .calendar-grid-day[aria-current='date'][aria-pressed='true'] .calendar-grid-number,
 .calendar-view .calendar-day[aria-current='date'] {
   background: var(--calendar-today-fill);
   color: white;
-  font-weight: 550;
+  font-weight: var(--text-weight-medium);
 }

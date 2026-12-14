@@ -1,54 +1,20 @@
-import { createCipheriv, createDecipheriv, randomBytes, randomUUID, createHash } from 'node:crypto'
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  readdirSync,
-  writeFileSync,
-  renameSync,
-  unlinkSync,
-  rmSync,
-} from 'node:fs'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, readdirSync, unlinkSync, rmSync } from 'node:fs'
+import { LibraryStorage, uuid, filename, type Keychain } from './library-storage'
+export { KeyStoreUnavailable, PasswordError } from './library-storage'
+import { t } from './i18n'
 import { join } from 'node:path'
 import { stat } from 'node:fs/promises'
 import { defaults, sections, validSectionOrder, type Entry, type Settings } from './domain'
 import { normalizeProviderPreferences } from './provider-settings'
 import { topicValid } from './objects'
+import { statusPatch, validTaskStatuses } from './task-status'
+import { updateObjectFiles } from './object-markdown'
 import type { SyncStore, SyncState } from '../sync'
 
-interface Keychain {
-  isAsyncEncryptionAvailable(): Promise<boolean>
-  encryptStringAsync(s: string): Promise<Buffer>
-  decryptStringAsync(b: Buffer): Promise<{ result: string; shouldReEncrypt: boolean }>
-}
-export class KeyStoreUnavailable extends Error {
-  constructor() {
-    super('Системное хранилище ключей недоступно')
-  }
-}
-
-// Only failures from the OS key store are retryable here. Keep file and vault errors separate.
-async function withKeyStore<T>(request: () => Promise<T>): Promise<T> {
-  try {
-    return await request()
-  } catch {
-    throw new KeyStoreUnavailable()
-  }
-}
-const uuid = /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i
-const filename = /^(mic|system)-\d{6}\.flac$/
 const maxCachedDigests = 2048
 function checkId(id: string) {
   if (!uuid.test(id)) throw Error('Неверный идентификатор записи')
-}
-function atomic(path: string, data: Buffer) {
-  const tmp = path + '.' + randomUUID() + '.tmp'
-  try {
-    writeFileSync(tmp, data, { mode: 0o600, flag: 'wx', flush: true })
-    renameSync(tmp, path)
-  } finally {
-    if (existsSync(tmp)) unlinkSync(tmp)
-  }
 }
 function validate(e: Entry) {
   checkId(e.id)
@@ -94,6 +60,10 @@ function validate(e: Entry) {
         !e.objects[0].title.trim() ||
         e.tracks.length !== 0 ||
         e.segments.length !== 0)) ||
+    (e.summarySources != null &&
+      (!Array.isArray(e.summarySources) ||
+        !e.summarySources.every((id) => typeof id === 'string' && uuid.test(id)))) ||
+    (e.originalDictation != null && typeof e.originalDictation !== 'string') ||
     (e.analysisSummary != null && typeof e.analysisSummary !== 'string')
   )
     throw Error('Неверный формат записи')
@@ -103,38 +73,45 @@ const blank = (): Settings => ({
   keys: { openai: '', polza: '', deepseek: '', openrouter: '', token: '', passphrase: '' },
 })
 export class Vault {
-  #key: Buffer
   #index = new Map<string, Entry>()
   #availability = new Map<string, boolean>()
   #digests = new Map<string, { mtime: number; size: number; digest: string }>()
   prefs: Settings
+  markdownError = false
+  #loading = true
+  #revision = 0
+  get revision() {
+    return this.#revision
+  }
   static isNew(root: string) {
     return !existsSync(root) || readdirSync(root).length === 0
   }
-  static async open(root: string, safe: Keychain) {
-    mkdirSync(root, { recursive: true, mode: 0o700 })
-    const path = join(root, 'master.key')
-    if (!(await withKeyStore(() => safe.isAsyncEncryptionAvailable()))) throw new KeyStoreUnavailable()
-    if (!existsSync(path)) {
-      if (readdirSync(root).some((n) => n.endsWith('.box')))
-        throw Error('Не найден ключ существующего архива')
-      const master = randomBytes(32)
-      atomic(path, await withKeyStore(() => safe.encryptStringAsync(master.toString('base64'))))
-      return new Vault(root, master)
-    }
-    const wrapped = readFileSync(path)
-    const { result, shouldReEncrypt } = await withKeyStore(() => safe.decryptStringAsync(wrapped))
-    const key = Buffer.from(result, 'base64')
-    if (key.length !== 32) throw Error('Не удалось открыть ключ архива')
-    const vault = new Vault(root, key)
-    if (shouldReEncrypt) atomic(path, await withKeyStore(() => safe.encryptStringAsync(result)))
-    return vault
+  static protection = LibraryStorage.protection
+  static async open(root: string, safe: Keychain, password?: string) {
+    return new Vault(root, await LibraryStorage.open(root, safe, password))
+  }
+  get libraryProtection() {
+    return this.storage.protection
+  }
+  recoveryPassword() {
+    return this.storage.recoveryPassword()
+  }
+  async setEncryption(enabled: boolean) {
+    if (enabled && (this.prefs.markdownObjects || this.markdownError))
+      throw Error(
+        t(
+          'Сначала отключите копии в Markdown и сохраните настройки.',
+          'Turn off Markdown copies and save settings first.',
+        ),
+      )
+    await this.storage.setEncryption(enabled)
+    this.#digests.clear()
   }
   private constructor(
     readonly root: string,
-    key: Buffer,
+    private storage: LibraryStorage,
   ) {
-    this.#key = key
+    const ids = storage.records()
     const { dense, style, ...saved } = this.json('settings') ?? {}
     const ordered = Array.isArray(saved.sectionOrder) ? saved.sectionOrder : []
     const order = [
@@ -143,13 +120,14 @@ export class Vault {
     this.prefs = {
       ...blank(),
       ...saved,
+      taskStatuses: validTaskStatuses(saved.taskStatuses) ? saved.taskStatuses : [],
       sectionOrder: validSectionOrder(order) ? order : [...sections],
     }
     this.prefs = { ...this.prefs, ...normalizeProviderPreferences(this.prefs) }
-    for (const file of readdirSync(root)) {
-      if (!file.endsWith('.box') || !uuid.test(file.slice(0, -4))) continue
-      const record = this.json(file.slice(0, -4)) as Entry
+    for (const id of ids) {
+      const record = JSON.parse(storage.read(id).toString()) as Entry
       validate(record)
+      if (record.id !== id) throw Error('Неверный идентификатор записи')
       this.#index.set(record.id, record)
       if (!record.deleted && ['processing', 'recording', 'importing'].includes(record.status))
         this.update(record.id, {
@@ -157,35 +135,60 @@ export class Vault {
           message: 'Работа была прервана. Сохранены доступные фрагменты.',
         })
     }
+    this.#loading = false
+    if (this.prefs.markdownObjects) this.refreshMarkdown()
   }
-  private read(name: string) {
-    const data = readFileSync(join(this.root, name + '.box'))
-    const dec = createDecipheriv('aes-256-gcm', this.#key, data.subarray(0, 12))
-    dec.setAAD(Buffer.from('resona/1/' + name))
-    dec.setAuthTag(data.subarray(12, 28))
-    return Buffer.concat([dec.update(data.subarray(28)), dec.final()])
+  get objectsFolder() {
+    return join(this.root, 'Objects')
   }
-  private write(name: string, raw: Buffer) {
-    const nonce = randomBytes(12),
-      enc = createCipheriv('aes-256-gcm', this.#key, nonce)
-    enc.setAAD(Buffer.from('resona/1/' + name))
-    const data = Buffer.concat([enc.update(raw), enc.final()])
-    atomic(join(this.root, name + '.box'), Buffer.concat([nonce, enc.getAuthTag(), data]))
+  private refreshMarkdown() {
+    try {
+      updateObjectFiles(this.objectsFolder, this.prefs.markdownObjects ? this.all() : [])
+      this.markdownError = false
+    } catch {
+      // A broken external copy must not turn a successful vault write into a failed save.
+      this.markdownError = true
+    }
   }
   private json(name: string) {
-    return existsSync(join(this.root, name + '.box'))
-      ? JSON.parse(this.read(name).toString())
+    return existsSync(this.storage.path(name))
+      ? JSON.parse(this.storage.read(name).toString())
       : undefined
   }
   lastDigest(period: 'daily' | 'weekly') {
     return this.json('digest-' + period)?.key as string | undefined
   }
   completeDigest(period: 'daily' | 'weekly', key: string) {
-    this.write('digest-' + period, Buffer.from(JSON.stringify({ key })))
+    this.storage.write('digest-' + period, Buffer.from(JSON.stringify({ key })))
   }
   settings(next: Settings) {
-    this.write('settings', Buffer.from(JSON.stringify(next)))
+    if (this.libraryProtection !== 'plain' && next.markdownObjects && !this.prefs.markdownObjects)
+      throw Error(
+        t(
+          'Копии в Markdown доступны без шифрования.',
+          'Markdown copies require an unencrypted library.',
+        ),
+      )
+    const previous = this.prefs
+    const removed = new Set(
+      previous.taskStatuses
+        .filter((status) => !next.taskStatuses.some((s) => s.id === status.id))
+        .map((status) => status.id),
+    )
+    this.storage.write('settings', Buffer.from(JSON.stringify(next)))
     this.prefs = next
+    if (removed.size) {
+      // Update each recording once, even when several of its tasks shared a deleted column.
+      for (const e of this.all()) {
+        const affected = (o: Entry['objects'][number]) =>
+          o.type === 'task' && !!o.status && removed.has(o.status)
+        if (e.objects.some(affected))
+          this.update(e.id, {
+            objects: e.objects.map((o) => (affected(o) ? { ...o, ...statusPatch('active') } : o)),
+          })
+      }
+    }
+    if (previous.markdownObjects !== next.markdownObjects || this.markdownError) this.refreshMarkdown()
   }
   get(id: string) {
     const e = this.#index.get(id)
@@ -199,10 +202,19 @@ export class Vault {
   }
   put(e: Entry) {
     validate(e)
-    this.write(e.id, Buffer.from(JSON.stringify(e)))
+    const old = this.#index.get(e.id)
+    this.storage.write(e.id, Buffer.from(JSON.stringify(e)))
     this.#index.set(e.id, e)
+    this.#revision++
     this.#availability.delete(e.id)
     if (e.deleted) rmSync(join(this.root, e.id), { recursive: true, force: true })
+    if (
+      !this.#loading &&
+      this.prefs.markdownObjects &&
+      (old?.objects?.length || e.objects?.length) &&
+      old?.objects !== e.objects
+    )
+      this.refreshMarkdown()
     return e
   }
   update(id: string, patch: Partial<Entry>) {
@@ -229,10 +241,12 @@ export class Vault {
   // A partial import has never been published. Don't sync a deletion for it.
   discardImport(id: string) {
     checkId(id)
+    this.storage.assertWritable()
     if (this.get(id).status !== 'importing') throw Error('Import already committed')
     rmSync(join(this.root, id), { recursive: true, force: true })
-    unlinkSync(join(this.root, id + '.box'))
+    unlinkSync(this.storage.path(id))
     this.#index.delete(id)
+    this.#revision++
     this.#availability.delete(id)
   }
   remove(id: string) {
@@ -258,17 +272,18 @@ export class Vault {
       this.#digests.delete(id + '/' + name)
       this.#availability.delete(id)
       mkdirSync(join(this.root, id), { recursive: true, mode: 0o700 })
-      this.write(id + '/' + name, data)
+      this.storage.write(id + '/' + name, data)
+      this.#revision++
       return data
     }
-    return this.read(id + '/' + name)
+    return this.storage.read(id + '/' + name)
   }
   available(id: string) {
     const cached = this.#availability.get(id)
     if (cached !== undefined) return cached
     const e = this.get(id)
     const ready =
-      e.tracks.length > 0 && e.tracks.every((t) => existsSync(join(this.root, id, t.name + '.box')))
+      e.tracks.length > 0 && e.tracks.every((t) => existsSync(this.storage.path(id + '/' + t.name)))
     this.#availability.set(id, ready)
     return ready
   }
@@ -288,8 +303,9 @@ export class Vault {
         const dir = join(this.root, id)
         return existsSync(dir)
           ? readdirSync(dir)
-              .filter((n) => n.endsWith('.flac.box'))
-              .map((n) => n.slice(0, -4))
+              .filter((n) => n.endsWith(this.storage.encrypted ? '.flac.box' : '.flac'))
+              .map((n) => n.replace(/\.box$/, ''))
+              .filter((n) => filename.test(n))
               .sort()
           : []
       },
@@ -298,7 +314,7 @@ export class Vault {
         checkId(id)
         if (!filename.test(name)) throw Error('Неверное имя аудиофайла')
         const key = id + '/' + name
-        const info = await stat(join(this.root, key + '.box'))
+        const info = await stat(this.storage.path(key))
         const cached = this.#digests.get(key)
         if (cached && cached.mtime === info.mtimeMs && cached.size === info.size) return cached.digest
         if (info.size > 6 * 1024 * 1024 + 28) throw Error('Слишком большой фрагмент аудио')
@@ -317,7 +333,7 @@ export class Vault {
       },
       readState: async (repo) => this.json(stateKey(repo)) as SyncState | undefined,
       writeState: async (repo, state) => {
-        this.write(stateKey(repo), Buffer.from(JSON.stringify(state)))
+        this.storage.write(stateKey(repo), Buffer.from(JSON.stringify(state)))
       },
     }
   }

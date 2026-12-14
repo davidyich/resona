@@ -102,6 +102,10 @@ LRESULT CALLBACK hook(int n, WPARAM w, LPARAM l) {
     };
     if (matches(handsFree, handsFreeMask)) {
         swallowed.insert(code);
+        if (handsFree == -1) {
+            if (pressedKeys.count(VK_LWIN)) swallowed.insert(0x15b);
+            if (pressedKeys.count(VK_RWIN)) swallowed.insert(0x15c);
+        }
         targets[++serial] = current();
         targets.erase(serial - 16);
         std::cout << "toggle " << serial << std::endl;

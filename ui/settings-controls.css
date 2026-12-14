@@ -61,9 +61,10 @@
 }
 
 .settings .tabs button {
+  font: var(--text-label);
+  letter-spacing: var(--text-tracking);
   flex: none;
   padding-inline: 9px;
-  font-size: 13px;
   white-space: nowrap;
   scroll-margin-block: 0;
   height: 34px;
@@ -90,7 +91,7 @@
   --settings-inset: 12px;
   scrollbar-gutter: stable;
   padding-inline-end: 12px;
-  margin-inline-end: -22px;
+  margin-inline-end: max(-22px, -3.8cqw);
   --settings-gap: 12px;
   --settings-control-radius: 9px;
   --settings-group-surface: light-dark(rgb(0 0 0 / 0.026), rgb(255 255 255 / 0.06));
@@ -158,10 +159,11 @@
 
 .settings-scroll.settings-layout > .group .field,
 .settings-scroll.settings-layout > .appearance .group .field {
+  font: var(--text-body-small);
+  letter-spacing: var(--text-tracking);
   min-width: 0;
   gap: 5px;
   margin-block: 0;
-  font-size: 13px;
 }
 
 .settings-scroll.settings-layout > .group .field :is(input, textarea) {
@@ -237,14 +239,15 @@
 }
 
 .settings .ai-connection .model-id-hint {
+  font: var(--text-caption);
+  letter-spacing: var(--text-tracking);
   margin: 8px 0 0;
   color: var(--muted);
-  font-size: 12px;
-  line-height: 1.5;
 }
 .settings .ai-connection .model-id-hint code {
+  font: var(--text-caption);
+  letter-spacing: var(--text-tracking);
   color: var(--ink);
-  font-size: 12px;
   user-select: text;
 }
 .settings .ai-connection .hint:last-child,
@@ -277,7 +280,8 @@
     gap: 1px;
   }
   .settings .tabs button {
-    font-size: 12px;
+    font: var(--text-caption-strong);
+    letter-spacing: var(--text-tracking);
     padding-inline: 6px;
   }
 }
@@ -286,9 +290,10 @@
   gap: 10px;
 }
 .settings .section-hint {
+  font: var(--text-body-small);
+  letter-spacing: var(--text-tracking);
   margin: 0;
   color: var(--muted);
-  font-size: 13px;
 }
 .section-grip {
   display: grid;
@@ -333,7 +338,11 @@
   gap: var(--settings-gap);
 }
 
-.settings .digest-details,
+.settings .digest-details {
+  display: grid;
+  gap: var(--settings-gap);
+  min-width: 0;
+}
 .settings .digest-time {
   display: flex;
   align-items: end;
@@ -347,9 +356,25 @@
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
-.settings .digest-details .ai-pair {
-  flex: 1;
+.settings .settings-scroll .ai-pair {
   min-width: 0;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.3fr) minmax(0, 1fr);
+}
+.settings .settings-scroll .ai-pair:where(.cleanup-pair) {
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.3fr);
+}
+.settings .ai-pair .field :is(input, .rs-select) {
+  width: 100%;
+}
+.settings .ai-pair .rs-trigger:disabled {
+  color: var(--muted);
+  background: var(--control-fill);
+}
+@container main (width < 560px) {
+  .settings .settings-scroll .ai-pair {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
 }
 .settings .digest-settings textarea {
   width: 100%;
@@ -384,15 +409,14 @@
 }
 .settings .group .row strong,
 .settings .dictation-binding > span {
-  font-size: 14px;
-  font-weight: 550;
+  font: var(--text-body-strong);
+  letter-spacing: var(--text-tracking);
 }
 .settings .row small,
 .settings .section-hint,
 .settings .hint {
-  font-size: 12px;
-  line-height: 1.5;
-  font-weight: 430;
+  font: var(--text-caption);
+  letter-spacing: var(--text-tracking);
   color: var(--muted);
 }
 .settings .row small {
@@ -408,10 +432,11 @@
     .group .rs-trigger,
     .group .field input
   ):not(.toggle, .rs-option, .segments button, .rs-popover *) {
+  font: var(--text-label);
+  letter-spacing: var(--text-tracking);
   height: var(--settings-control);
   min-height: var(--settings-control);
   padding-block: 0;
-  font-size: 13px;
   border-radius: var(--settings-control-radius);
 }
 .settings .settings-scroll .group .icon {
@@ -433,11 +458,13 @@
   min-width: 118px;
 }
 .settings .settings-scroll .group .rs-trigger {
-  font-size: 13px;
+  font: var(--text-label);
+  letter-spacing: var(--text-tracking);
 }
 .settings .settings-scroll .group .rs-trigger,
 .settings .ai-connection .field input {
-  font-size: 13px;
+  font: var(--text-label);
+  letter-spacing: var(--text-tracking);
 }
 .settings .ai-connection .model-id-hint + .row {
   margin-top: 12px;
@@ -533,9 +560,6 @@
   min-width: 0;
 }
 @container main (width < 680px) {
-  .settings .digest-details {
-    display: grid;
-  }
   .settings .digest-time {
     display: grid;
     grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
@@ -551,5 +575,32 @@
   .settings .sections-actions,
   .settings .settings-title:has(.section-hint) {
     flex-wrap: wrap;
+  }
+}
+
+.library-encryption .actions {
+  --password-control: 34px;
+  flex-wrap: wrap;
+}
+.library-encryption .actions button {
+  height: var(--password-control);
+  min-height: var(--password-control);
+  padding-block: 0;
+}
+.library-unlock {
+  width: 100%;
+}
+.library-unlock > input {
+  width: 100%;
+  margin-top: 16px;
+  -webkit-app-region: no-drag;
+}
+.library-protection .row > button {
+  flex-shrink: 0;
+}
+@container main (width < 460px) {
+  .settings .library-protection .row {
+    flex-direction: column;
+    align-items: flex-start;
   }
 }

@@ -55,8 +55,7 @@
   padding: 6px 9px;
   border-radius: 8px;
   font: inherit;
-  font-weight: 400;
-  line-height: 20px;
+  font-weight: var(--text-weight-regular);
 }
 
 .settings-vocabulary .vocabulary-editor .field textarea,
@@ -173,8 +172,9 @@
 @media (pointer: coarse) {
   .settings-vocabulary .vocabulary-editor .field :is(input, textarea),
   .modal .vocabulary-edit .field :is(input, textarea) {
+    font: var(--text-reading);
+    letter-spacing: var(--text-tracking);
     min-height: 44px;
-    font-size: 16px;
   }
 
   .vocabulary-editor :is(button, .rs-trigger, summary),
@@ -192,15 +192,18 @@
 }
 
 .settings-vocabulary .field {
+  font: var(--text-body-small);
+  letter-spacing: var(--text-tracking);
   display: grid;
   color: var(--muted);
-  font-size: 13px;
 }
 .settings-vocabulary h2 {
-  font-size: 15px;
+  font: var(--text-heading);
+  letter-spacing: var(--text-tracking-heading);
   margin: 0 0 10px;
 }
 .settings-vocabulary .hint {
+  font: var(--text-body-small);
+  letter-spacing: var(--text-tracking);
   color: var(--muted);
-  font-size: 13px;
 }

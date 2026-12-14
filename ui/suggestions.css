@@ -1,27 +1,39 @@
+.rd-pending-count {
+  font: var(--text-caption);
+  letter-spacing: var(--text-tracking);
+  min-width: 18px;
+  padding-inline: 5px;
+  border-radius: 9px;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent-ink);
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
 .suggestions {
+  --review-height: 36px;
+  margin-bottom: 24px;
   display: flex;
   flex-direction: column;
   gap: 12px;
   min-width: 0;
   min-height: 0;
 }
-dialog:has(.suggestions) {
-  width: min(660px, calc(100vw - 32px));
-}
-.suggestions > small {
-  color: var(--muted);
-  overflow-wrap: anywhere;
+.suggestions h3 {
+  font: var(--text-heading);
+  letter-spacing: var(--text-tracking-heading);
+  margin: 0;
 }
 .suggestions-tools {
+  font: var(--text-body-small);
+  letter-spacing: var(--text-tracking);
   display: flex;
   gap: 8px;
   align-items: center;
   flex-wrap: wrap;
-  font-size: 13px;
 }
 .suggestions-tools > span {
+  font: var(--text-caption);
+  letter-spacing: var(--text-tracking);
   color: var(--muted);
-  font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 .suggestions-tools .rs-select {
@@ -29,12 +41,13 @@ dialog:has(.suggestions) {
   max-width: 100%;
 }
 :root .suggestions-tools :is(.rs-select .rs-trigger, button.secondary) {
-  min-height: 36px;
-  height: 36px;
+  font: var(--text-label);
+  letter-spacing: var(--text-tracking);
+  min-height: var(--review-height);
+  height: var(--review-height);
   padding-inline: 12px;
   border-radius: 9px;
   background: var(--control-fill);
-  font-size: 13px;
 }
 :root
   .suggestions-tools
@@ -49,11 +62,10 @@ dialog:has(.suggestions) {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  scrollbar-gutter: stable;
   overflow: auto;
   overscroll-behavior: contain;
   max-height: clamp(90px, calc(100dvh - 300px), 510px);
-  padding: 2px 6px 2px 2px;
+  padding: 0;
   user-select: none;
 }
 .suggestions .suggestion-row {
@@ -104,20 +116,20 @@ dialog:has(.suggestions) {
   flex-wrap: wrap;
   align-items: baseline;
   gap: 6px;
-  font-weight: 550;
+  font-weight: var(--text-weight-medium);
 }
 .suggestion-content > span,
 .suggestion-content q,
 .suggestion-content strong span,
 .suggestions-hint {
+  font: var(--text-body-small);
+  letter-spacing: var(--text-tracking);
   color: var(--muted);
-  font-size: 13px;
-  font-weight: 400;
-  line-height: 1.45;
 }
 .suggestion-content strong span,
 .suggestions-hint {
-  font-size: 12px;
+  font: var(--text-caption-strong);
+  letter-spacing: var(--text-tracking);
 }
 .suggestions-error {
   color: var(--red);
@@ -130,11 +142,12 @@ dialog:has(.suggestions) {
   justify-content: flex-end;
 }
 .suggestions footer button {
-  min-height: 36px;
-  font-size: 13px;
-  white-space: normal;
+  font: var(--text-label);
+  letter-spacing: var(--text-tracking);
+  height: var(--review-height);
+  min-height: var(--review-height);
 }
-.suggestions footer button:first-child {
+.suggestions footer .suggestions-hint {
   margin-right: auto;
 }
 :root .suggestions button:focus-visible {

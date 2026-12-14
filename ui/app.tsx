@@ -1,3 +1,4 @@
+import { UnlockLibrary } from './library-encryption'
 import { Spinner } from './spinner'
 import { setUiLanguage, t, translateMessage, uiLanguage } from '../desktop/i18n'
 import { Vocabulary } from './vocabulary'
@@ -40,6 +41,7 @@ import {
 } from 'lucide-react'
 import {
   type BootState,
+  type WindowState,
   type SupportPage,
   type Entry,
   type Snapshot,
@@ -73,7 +75,7 @@ import { TasksView } from './tasks'
 import { ModelSetup } from './model-setup'
 import './workspace.css'
 import { DictationList, DictationDetail } from './dictations'
-import { Suggestions } from './suggestions'
+import { pendingItems } from './suggestions'
 import { AssistantBar } from './assistant-bar'
 import type { SearchHit } from '../desktop/retrieval'
 import { saveTopic } from './topic-actions'
@@ -87,6 +89,7 @@ import { Support } from './support'
 const screens = () => ({
   vocabulary: t('Словарь', 'Dictionary'),
   all: t('Все записи', 'All recordings'),
+  summaries: t('Выжимки', 'Summaries'),
   calendar: t('Календарь', 'Calendar'),
   tasks: t('Задачи', 'Tasks'),
   ...kindName,
@@ -155,7 +158,7 @@ function DictationTools({ s, settings }: { s: Snapshot; settings: (tab: Settings
       {(!global || !mic || !installed) && (
         <div className="dictation-fixes">
           {!global && (
-            <button className="secondary" onClick={() => settings(listen ? 'access' : 'shortcuts')}>
+            <button className="secondary" onClick={() => settings('access')}>
               {!listen
                 ? t('Включить горячую клавишу', 'Enable shortcut')
                 : s.permissions.issue === 'input'
@@ -203,7 +206,10 @@ function List({
   const available = new Set(s.media)
   const [playing, play] = useState('')
   const entries = s.entries.filter(
-    (e) => !e.objectRecord && e.kind !== 'dictation' && (page === 'all' || page === e.kind),
+    (e) =>
+      !e.objectRecord &&
+      e.kind !== 'dictation' &&
+      (page === 'all' || (page === 'summaries' ? !!e.dayKey : page === e.kind && !e.dayKey)),
   )
   function toggle(e: Entry) {
     const audio = player.current!
@@ -223,30 +229,48 @@ function List({
   }
   return (
     <>
-      {entries.length === 0 && (
+      {entries.length === 0 && page === 'summaries' ? (
         <div className="empty">
-          <Wave large />
-          <h2>
-            {page === 'meeting'
-              ? t('Встреч пока нет', 'No meetings yet')
-              : page === 'note'
-                ? t('Заметок пока нет', 'No notes yet')
-                : t('Здесь появятся ваши записи', 'Your recordings will appear here')}
-          </h2>
+          <CalendarDays size={28} />
+          <h2>{t('Выжимок пока нет', 'No summaries yet')}</h2>
           <p>
             {t(
-              'Начните запись в боковом меню или перетащите сюда аудиофайл.',
-              'Record from the sidebar or drop an audio file here.',
+              'Создайте выжимку дня в календаре или включите расписание в настройках ИИ.',
+              'Create a daily summary in Calendar or set a schedule in AI settings.',
             )}
           </p>
-          <button
-            className="secondary"
-            onClick={act({ op: 'import', kind: page === 'note' ? 'note' : 'meeting' })}
-          >
-            <Upload />
-            {t('Загрузить файл', 'Import file')}
-          </button>
+          {s.prefs.showCalendar && (
+            <button className="secondary" onClick={() => showDay(new Date())}>
+              {t('Открыть календарь', 'Open calendar')}
+            </button>
+          )}
         </div>
+      ) : (
+        entries.length === 0 && (
+          <div className="empty">
+            <Wave large />
+            <h2>
+              {page === 'meeting'
+                ? t('Встреч пока нет', 'No meetings yet')
+                : page === 'note'
+                  ? t('Заметок пока нет', 'No notes yet')
+                  : t('Здесь появятся ваши записи', 'Your recordings will appear here')}
+            </h2>
+            <p>
+              {t(
+                'Начните запись в боковом меню или перетащите сюда аудиофайл.',
+                'Record from the sidebar or drop an audio file here.',
+              )}
+            </p>
+            <button
+              className="secondary"
+              onClick={act({ op: 'import', kind: page === 'note' ? 'note' : 'meeting' })}
+            >
+              <Upload />
+              {t('Загрузить файл', 'Import file')}
+            </button>
+          </div>
+        )
       )}
       <audio ref={player} onEnded={() => play('')} onPause={() => play('')} />
       {entries.map((e, i) => {
@@ -292,7 +316,18 @@ function List({
                   </button>
                 )}
                 <span>{stamp(e.createdAt)}</span>
-                <KindIcon kind={e.kind} />
+                {e.dayKey ? (
+                  <span className="kind summary-kind">
+                    <CalendarDays size={15} />
+                    {e.digestKey?.startsWith('weekly/')
+                      ? t('Итоги недели', 'Weekly summary')
+                      : t('Итоги дня', 'Daily summary')}
+                    {!!e.summarySources?.length &&
+                      ' · ' + t('Встреч', 'Meetings') + ' ' + e.summarySources.length}
+                  </span>
+                ) : (
+                  <KindIcon kind={e.kind} />
+                )}
                 <ReviewButton entry={e} s={s} review={review} />
                 {e.syncConflictOf && <span>{t('Вторая версия', 'Conflict copy')}</span>}
                 {(busy(e) || e.status === 'pending' || e.status === 'failed') && (
@@ -314,12 +349,13 @@ function List({
                         icon: <ArrowUpRight />,
                         run: () => open(e.id),
                       },
-                      ...(s.prefs.showCalendar && e.kind === 'meeting'
+                      ...(s.prefs.showCalendar && (e.kind === 'meeting' || e.dayKey)
                         ? [
                             {
                               text: t('Показать в календаре', 'Show in calendar'),
                               icon: <CalendarPlus />,
-                              run: () => showDay(new Date(e.createdAt)),
+                              run: () =>
+                                showDay(new Date(e.dayKey ? e.dayKey + 'T12:00:00' : e.createdAt)),
                             },
                           ]
                         : []),
@@ -391,7 +427,7 @@ function ProcessingStatus({ s }: { s: Snapshot }) {
 function SyncIndicator({ s }: { s: Snapshot }) {
   const { prefs, lastSync, syncing, syncFailed } = s
   const github = !!prefs.repo && s.keys.token
-  const cloudMode = prefs.meeting === 'openai' || prefs.autoIndex
+  const cloudMode = prefs.meeting === 'openai' || prefs.autoIndex || prefs.dictationCleanup
   const fileCount = s.syncText.match(/файлов: (\d+)/)?.[1]
   const time =
     lastSync &&
@@ -439,19 +475,33 @@ function SyncIndicator({ s }: { s: Snapshot }) {
       return {
         Icon: Cloud,
         label: t('На устройстве', 'On device'),
-        detail: prefs.meeting === 'openai' ? 'OpenAI' : t('Анализ с ИИ', 'AI analysis'),
+        detail:
+          prefs.meeting === 'openai'
+            ? 'OpenAI'
+            : prefs.dictationCleanup
+              ? t('Правка диктовки с ИИ', 'AI dictation cleanup')
+              : t('Анализ с ИИ', 'AI analysis'),
       }
-    return { Icon: LockKeyhole, label: t('На устройстве', 'On device'), detail: '' }
+    return {
+      Icon: s.libraryProtection === 'plain' ? HardDrive : LockKeyhole,
+      label: t('На устройстве', 'On device'),
+      detail: '',
+    }
   }
   const { Icon, label, detail } = status()
   let hint = label + (detail ? ' · ' + detail : '')
   if (phase === 'idle') {
     hint = github
       ? prefs.repo + ' · ' + detail
-      : t(
-          'Записи зашифрованы на этом устройстве. Подключить синхронизацию можно в «Настройки → Синхронизация».',
-          'Recordings are encrypted on this device. Enable sync under Settings → Sync.',
-        )
+      : prefs.dictationCleanup
+        ? t(
+            'Записи хранятся на устройстве. Текст диктовки отправляется выбранному провайдеру для правки.',
+            'Recordings stay on device. Dictated text is sent to your selected provider for cleanup.',
+          )
+        : t(
+            'Записи хранятся на этом устройстве. Подключить синхронизацию можно в «Настройки → Синхронизация».',
+            'Recordings are stored on this device. Enable sync under Settings → Sync.',
+          )
   } else if (s.syncText && (syncing || phase !== 'busy')) {
     hint = translateMessage(s.syncText)
   }
@@ -466,11 +516,6 @@ function SyncIndicator({ s }: { s: Snapshot }) {
       </span>
     </span>
   )
-}
-function pendingItems(e: Entry, s: Snapshot) {
-  return e.kind !== 'dictation' && s.prefs.objectMode !== 'off'
-    ? (e.suggestions?.filter((item) => topicEnabled(s.prefs, item)) ?? [])
-    : []
 }
 function ReviewButton({ entry, s, review }: { entry: Entry; s: Snapshot; review: (e: Entry) => void }) {
   const count = pendingItems(entry, s).length
@@ -496,15 +541,7 @@ function Library({ s }: { s: Snapshot }) {
   const dragDepth = useRef(0)
   const [focusRequest, focusSearch] = useState(0)
   const [object, editObject] = useState<TopicOccurrence>()
-  const [reviewing, review] = useState<Entry>()
-  const deferred = useRef(new Set<string>())
-  const [pending] = useState(
-    () =>
-      new Map(
-        s.entries.filter((e) => e.suggestions?.length).map((e) => [e.id, e.suggestions?.[0]?.id]),
-      ),
-  )
-  const [selected, select] = useState({ id: '', at: -1 }),
+  const [selected, select] = useState<{ id: string; at: number; review?: boolean }>({ id: '', at: -1 }),
     [day, setDay] = useState(new Date())
   const [collapsed, fold] = useState(false),
     [drawer, show] = useState(false)
@@ -535,41 +572,14 @@ function Library({ s }: { s: Snapshot }) {
       open(entry.id, hit.at)
     }
   }
-  useEffect(() => {
-    for (const entry of s.entries) {
-      if (!entry.suggestions?.length) {
-        pending.delete(entry.id)
-        deferred.current.delete(entry.id)
-        continue
-      }
-      if (pending.get(entry.id) !== entry.suggestions[0].id) deferred.current.add(entry.id)
-      pending.set(entry.id, entry.suggestions[0].id)
-    }
-    if (
-      reviewing ||
-      object ||
-      s.active ||
-      page === 'settings' ||
-      document.hidden ||
-      document.querySelector('dialog[open]')
-    )
-      return
-    const next = s.entries.find(
-      (e) => deferred.current.has(e.id) && !s.analyzing.includes(e.id) && pendingItems(e, s).length,
-    )
-    if (next) {
-      deferred.current.delete(next.id)
-      review(next)
-    }
-  }, [s, page, object, reviewing, pending])
   function settings(t: SettingsTab) {
     setTab(t)
     go('settings')
   }
   useEffect(() => window.resona.onOpenAccess(() => settings('access')), [s.prefs.onboarded])
-  function open(id: string, at = -1) {
+  function open(id: string, at = -1, review = false) {
     pos.current = scroll.current?.scrollTop || 0
-    select({ id, at })
+    select({ id, at, review })
     scroll.current?.scrollTo(0, 0)
   }
   function back() {
@@ -625,7 +635,7 @@ function Library({ s }: { s: Snapshot }) {
       )
     })
   }
-  const inLibrary = page === 'all' || page === 'meeting' || page === 'note'
+  const inLibrary = page === 'all' || page === 'meeting' || page === 'note' || page === 'summaries'
   const section = inLibrary ? 'all' : page
   const dock = page !== 'settings'
   const inline = !!current && current.kind !== 'dictation'
@@ -741,7 +751,6 @@ function Library({ s }: { s: Snapshot }) {
             <h1 className="section-title">{titles[section]}</h1>
           )}
           <div className="spacer" />
-          {current && <ReviewButton entry={current} s={s} review={review} />}
           <IconButton label={t('Свернуть в панель', 'Collapse to bar')} onClick={act({ op: 'mini' })}>
             <Shrink />
           </IconButton>
@@ -755,9 +764,11 @@ function Library({ s }: { s: Snapshot }) {
               <Detail
                 key={current.id}
                 dock={assistant}
+                openSource={open}
                 e={current}
                 s={s}
                 at={selected.at}
+                review={selected.review}
                 back={back}
               />
             ) : page === 'dictation' ? (
@@ -783,26 +794,20 @@ function Library({ s }: { s: Snapshot }) {
             ) : page === 'calendar' ? (
               <CalendarView s={s} open={open} day={day} setDay={setDay} />
             ) : page === 'tasks' ? (
-              <TasksView
-                s={s}
-                open={open}
-                showDay={(date) => {
-                  setDay(date)
-                  go('calendar')
-                }}
-              />
+              <TasksView s={s} />
             ) : page === 'objects' ? (
               <ObjectsView s={s} open={open} />
             ) : (
               <>
                 {inLibrary && (
                   <div className="recording-filters">
-                    <Segments<'all' | Entry['kind']>
+                    <Segments<'all' | 'meeting' | 'note' | 'summaries'>
                       label={t('Тип записи', 'Recording type')}
                       options={[
                         { id: 'all', label: t('Все', 'All') },
                         { id: 'meeting', label: kindName.meeting },
                         { id: 'note', label: kindName.note },
+                        { id: 'summaries', label: titles.summaries },
                       ]}
                       value={page}
                       onChange={go}
@@ -830,7 +835,7 @@ function Library({ s }: { s: Snapshot }) {
                   s={s}
                   page={page}
                   open={open}
-                  review={review}
+                  review={(entry) => open(entry.id, -1, true)}
                 />
               </>
             )}
@@ -874,15 +879,6 @@ function Library({ s }: { s: Snapshot }) {
             save={async (topic) => !!(await saveTopic(object, topic))}
           />
         )}
-        {reviewing && (
-          <Suggestions
-            entry={{ ...reviewing, suggestions: pendingItems(reviewing, s) }}
-            close={() => {
-              deferred.current.delete(reviewing.id)
-              review(undefined)
-            }}
-          />
-        )}
       </main>
     </div>
   )
@@ -891,7 +887,7 @@ function applyLanguage(language: Snapshot['prefs']['uiLanguage']) {
   if (uiLanguage() === language && document.documentElement.lang === language) return
   setUiLanguage(language)
   document.documentElement.lang = uiLanguage()
-  // Cache only the locale so the unlock screen can display it before safeStorage opens.
+  // The unlock screen needs the locale before the library is open.
   try {
     if (localStorage.getItem('uiLanguage') !== uiLanguage())
       localStorage.setItem('uiLanguage', uiLanguage())
@@ -961,7 +957,7 @@ function Welcome({
         </span>
         <span>
           <LockKeyhole />
-          {t('Зашифрованная библиотека', 'Encrypted library')}
+          {t('Библиотека на устройстве', 'Local library')}
         </span>
       </div>
       <div className="setup-actions">
@@ -991,15 +987,15 @@ function Opening() {
     })
     return off
   }, [])
-  const needsKey = boot?.phase === 'opening' && !boot.error
+  const readyToOpen = boot?.phase === 'opening' && !boot.error
   useEffect(() => {
-    if (!needsKey) return
+    if (!readyToOpen) return
     // Paint the explanation before macOS can put its Keychain dialog over this window.
     let frame = requestAnimationFrame(() => {
       frame = requestAnimationFrame(() => void call({ op: 'unlock' }))
     })
     return () => cancelAnimationFrame(frame)
-  }, [needsKey])
+  }, [readyToOpen])
   if (!boot) return null
   if (!language) applyLanguage(boot.language)
   if (boot.phase !== 'opening') {
@@ -1016,24 +1012,7 @@ function Opening() {
         }}
       >
         {boot.phase === 'locked' ? (
-          <div className="welcome locked-library">
-            <h1>{t('Библиотека закрыта', 'Library locked')}</h1>
-            <p role="status">
-              {t(
-                'Для записи, диктовки и синхронизации откройте библиотеку. Разрешения и звук можно проверить сейчас.',
-                'Unlock the library to record, dictate and sync. You can still check permissions and audio.',
-              )}
-            </p>
-            <Access s={boot} />
-            <div className="setup-actions">
-              <button className="secondary" onClick={act({ op: 'quit' })}>
-                {t('Выйти', 'Quit')}
-              </button>
-              <button className="primary" onClick={() => open(false)}>
-                {t('Открыть библиотеку', 'Unlock library')}
-              </button>
-            </div>
-          </div>
+          <UnlockLibrary retry={() => open(false)} />
         ) : (
           <Welcome s={boot} finish={open} />
         )}
@@ -1041,8 +1020,9 @@ function Opening() {
     )
   }
   const { error } = boot
+  if (!error && boot.libraryProtection === 'plain') return null
   return (
-    <div className="opening" data-unlocking={needsKey}>
+    <div className="opening" data-unlocking={readyToOpen}>
       <Mark />
       <h2>
         {error
@@ -1078,11 +1058,13 @@ function App() {
   const [s, set] = useState<Snapshot>(),
     [message, notify] = useState('')
   useEffect(() => {
-    const receive = (next: Snapshot) => {
+    const receive = (next: Snapshot | WindowState) => {
       applyAppearance(next.prefs)
       applyLanguage(next.prefs.uiLanguage)
-      if (!compact) pruneDrafts(next.entries)
-      set(next)
+      if ('entries' in next) {
+        if (!compact) pruneDrafts(next.entries)
+        set(next)
+      } else set((old) => (old ? { ...old, ...next } : old))
     }
     const cleanup = window.resona.onState(receive)
     const downloadOff = window.resona.onDownloads(({ downloads, downloadSpeeds }) =>

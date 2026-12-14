@@ -122,8 +122,6 @@ export class Activity {
   private diarModel?: TranscribeModel
   private diar?: DiarizeSession
   private inputTooLong?: typeof import('transcribe-cpp').InputTooLong
-  private previous: Turn[] = []
-  private nextSpeaker = 1
 
   async open(dir: string, silence: boolean, separate: boolean) {
     const { TranscribeModel, InputTooLong } = await import('transcribe-cpp')
@@ -158,29 +156,17 @@ export class Activity {
     samples: Float32Array,
     offset: number,
     voice: Region[],
-    retainFrom: number,
+    _retainFrom: number,
   ): Promise<Region[]> {
     if (!this.diar) return voice
-    if (!voice.length) {
-      this.previous = this.previous.filter((turn) => turn.end > retainFrom)
-      return voice
-    }
+    if (!voice.length) return voice
     const pad = SAMPLE_RATE / 2
     const first = Math.max(0, voice[0].first - offset - pad)
     const end = Math.min(samples.length, voice[voice.length - 1].end - offset + pad)
     const nativeTurns = await this.runTurns(samples.subarray(first, end), offset + first)
-    const overlapEnd = this.previous.reduce((end, turn) => Math.max(end, turn.end), 0)
-    const shared = nativeTurns.filter((turn) => turn.first < overlapEnd)
-    const mapping = identify(this.previous, shared, () => this.nextSpeaker++)
-    const assigned = new Map(shared.map((turn, i) => [turn.speaker, mapping[i].speaker]))
-    const turns = nativeTurns.map((turn) => {
-      if (!assigned.has(turn.speaker)) assigned.set(turn.speaker, this.nextSpeaker++)
-      return { ...turn, speaker: assigned.get(turn.speaker)! }
-    })
-    this.previous = turns
-      .filter((turn) => turn.end > retainFrom)
-      .map((turn) => ({ ...turn, first: Math.max(turn.first, retainFrom) }))
-    return partition(voice, turns)
+    // Sortformer slots identify turns within this window. Overlap matching cannot
+    // establish identities for an entire meeting; keep these local to partitioning.
+    return partition(voice, nativeTurns)
   }
 
   // Streaming feed/flush returns the complete history and has an internal length

@@ -1,9 +1,10 @@
 .task-fields {
+  font: var(--text-body-small);
+  letter-spacing: var(--text-tracking);
   display: grid;
   min-width: 0;
   grid-template-columns: minmax(0, 1fr) 160px;
   gap: 8px;
-  font-size: 13px;
 }
 .task-fields .task-when,
 .task-fields .task-assignee,
@@ -63,9 +64,10 @@
   color: var(--accent-ink);
 }
 :root :is(.rd-timeline-row, .task-meta) .task-status .rs-trigger {
+  font: var(--text-caption-strong);
+  letter-spacing: var(--text-tracking);
   height: 30px;
   min-height: 30px;
-  font-size: 12px;
   gap: 5px;
   padding-inline: 8px;
   background: var(--control-fill);
@@ -114,11 +116,14 @@
   background: var(--active);
 }
 .task-tags-error {
+  font: var(--text-caption);
+  letter-spacing: var(--text-tracking);
   margin: 4px 0 0;
-  font-size: 12px;
   color: var(--red);
 }
 .task-tag {
+  font: var(--text-caption);
+  letter-spacing: var(--text-tracking);
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -131,8 +136,6 @@
   border-radius: 7px;
   background: var(--panel);
   color: var(--muted);
-  font-size: 12px;
-  font-weight: 450;
   text-align: left;
   white-space: normal;
   box-shadow: none;

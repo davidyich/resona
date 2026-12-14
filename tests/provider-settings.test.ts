@@ -87,6 +87,7 @@ test('All provider keys and models survive encrypted vault reopen; snapshots exp
     models: { ...prefs.models, polza: 'polza-analysis' },
   })
   vault.settings({ ...prefs, keys: settings().keys })
+  await vault.setEncryption(true)
   const reopened = await Vault.open(root, keychain)
   assert.deepEqual(reopened.prefs.keys, settings().keys)
   assert.equal(reopened.prefs.assistantModels.openrouter, 'router-chat')

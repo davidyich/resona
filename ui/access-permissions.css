@@ -9,6 +9,14 @@
 .access-permissions .permission.row > span.muted {
   flex: none;
 }
+.setup .welcome.access-permissions,
+.setup .welcome.access-permissions > p,
+.setup .access-permissions small {
+  font: var(--text-body-small);
+}
+.setup .welcome.access-permissions > p {
+  margin: 0;
+}
 .setup .welcome.access-permissions > .group {
   margin: 16px 0 0;
   background: var(--subtle);
@@ -36,14 +44,12 @@
 }
 
 .setup .welcome.access-permissions h2 {
+  font: var(--text-body-strong);
+  letter-spacing: var(--text-tracking);
   margin: 16px 0 0;
-  font-size: 14px;
 }
 .setup .welcome.access-permissions .sound-test {
   margin: 12px 0 0;
-}
-.setup .welcome.access-permissions .dictation-bindings {
-  margin: 10px 0 16px;
 }
 .access-permissions .dictation-binding + .dictation-binding {
   margin-top: 10px;
@@ -60,7 +66,7 @@
   margin: 12px 0;
 }
 .access-permissions .dictation-binding small {
-  font-weight: 430;
+  font-weight: var(--text-weight-regular);
 }
 .dictation-binding {
   display: flex;
@@ -73,14 +79,15 @@
   min-width: 0;
 }
 .dictation-binding small {
+  font: var(--text-caption);
+  letter-spacing: var(--text-tracking);
   display: block;
   margin-top: 2px;
   color: var(--muted);
-  font-size: 12px;
 }
 .dictation-binding .key-entry {
-  min-height: 34px;
-  height: 34px;
+  min-height: var(--access-control-height, 34px);
+  height: var(--access-control-height, 34px);
   min-width: 118px;
   border-radius: 9px;
 }
@@ -94,4 +101,61 @@
   .dictation-binding > span {
     flex-basis: 100%;
   }
+}
+
+/* Onboarding inherits centered text; shortcut labels share the heading's left edge. */
+.setup .access-permissions .dictation-bindings,
+.setup .access-permissions .dictation-binding > span {
+  text-align: left;
+}
+.access-permissions {
+  --access-control-height: 34px;
+}
+.access-permissions .row .secondary,
+.access-permissions .row .rs-trigger,
+.access-permissions .dictation-binding .key-entry {
+  height: var(--access-control-height);
+  min-height: var(--access-control-height);
+}
+.setup .access-permissions .fn-advice {
+  text-align: left;
+  margin-block: 12px 0;
+}
+.setup .welcome.access-permissions > .big {
+  margin: 16px 0 0;
+}
+.setup .access-permissions > .row {
+  align-self: stretch;
+  padding: 12px 0 0;
+}
+.access-permissions > .row > .rs-select {
+  max-width: 62%;
+  min-width: 0;
+}
+@container main (width < 460px) {
+  .setup .access-permissions > .row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+  .setup .access-permissions > .row > .rs-select {
+    max-width: 100%;
+  }
+}
+.setup .welcome.access-permissions > h2 {
+  align-self: stretch;
+  text-align: left;
+}
+.setup .welcome.access-permissions > .dictation-bindings.group {
+  align-self: stretch;
+  margin: 10px 0 0;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+  border-radius: 0;
+}
+.access-permissions .dictation-binding .shortcut-input > .icon {
+  width: var(--access-control-height);
+  height: var(--access-control-height);
+  min-height: var(--access-control-height);
 }

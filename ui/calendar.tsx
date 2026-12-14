@@ -341,19 +341,25 @@ function CalendarGrid({
     return () => window.clearInterval(timer)
   }, [])
 
+  const initialScroll = useRef(true)
   useLayoutEffect(() => {
     const element = viewport.current
     if (!element) return
-    const nearest =
-      activeItems.find((item) => item.kind === 'task' && item.start === +day) ??
-      activeItems[0] ??
-      groups.find((group) => group.length)?.[0]
+    const target = activeItems.find((item) => item.kind === 'task' && item.start === +day)
+    const today = days.some((date) => dayKey(date) === dayKey(new Date()))
+    const openingToday = initialScroll.current && today && !target
+    initialScroll.current = false
+    const nearest = openingToday
+      ? undefined
+      : (target ?? activeItems[0] ?? groups.find((group) => group.length)?.[0])
     const date =
       nearest && !onDay(nearest, day) ? (days.find((shown) => onDay(nearest, shown)) ?? day) : day
-    const today = dayKey(new Date()) === dayKey(day)
-    const minute = nearest ? dayMinute(nearest.start, date) : today ? dayMinute(Date.now(), day) : 480
-    const precedingHour = Math.floor(minute / 60) - 1
-    element.scrollTop = Math.max(0, precedingHour * hourHeight)
+    const minute = nearest
+      ? dayMinute(nearest.start, date)
+      : today
+        ? dayMinute(Date.now(), new Date())
+        : 480
+    element.scrollTop = Math.max(0, (minute / 60) * hourHeight - 48)
   }, [firstKey, view, reset])
 
   useLayoutEffect(() => {
@@ -617,9 +623,10 @@ export function CalendarView({
     ...occurrences.map((event) => ({ ...event, kind: 'event' as const })),
   ].sort((a, b) => a.start - b.start || b.end - a.end)
   const daily = meetings.filter((meeting) => onDay(meeting, day))
-  const summary = s.entries.find(
+  const summaries = s.entries.filter(
     (entry) => !entry.deleted && !entry.objectRecord && entry.kind === 'note' && entry.dayKey === dayId,
   )
+  const summary = summaries.find((item) => !item.digestKey?.startsWith('weekly/'))
   const canSummarize = daily.some(
     ({ entry }) =>
       entry.notes.trim() ||
@@ -700,9 +707,11 @@ export function CalendarView({
   const openSummary = t('Открыть выжимку', 'Open summary')
   const createSummary = t('Создать выжимку', 'Create summary')
   const summaryActions = [
-    ...(summary
-      ? [{ text: openSummary, icon: <FileText size={15} />, run: () => open(summary.id) }]
-      : []),
+    ...summaries.map((item, index) => ({
+      text: summaries.length === 1 ? openSummary : String(index + 1) + '. ' + item.title,
+      icon: <FileText size={15} />,
+      run: () => open(item.id),
+    })),
     ...(canSummarize && !pendingDay
       ? [
           {
@@ -796,11 +805,11 @@ export function CalendarView({
           </button>
         </div>
         <div className="calendar-page-actions">
-          {(summary || canSummarize) && (
+          {(summaries.length > 0 || canSummarize) && (
             <div className="calendar-summary-actions">
               {summaryActions.length > 1 ? (
                 <ActionMenu
-                  label={summary ? t('Выжимка дня', 'Daily summary') : createSummary}
+                  label={summaries.length ? t('Выжимки', 'Summaries') : createSummary}
                   items={summaryActions}
                   icon={<FileText size={17} aria-hidden="true" />}
                 />
@@ -808,7 +817,7 @@ export function CalendarView({
                 <IconButton
                   type="button"
                   label={
-                    summary
+                    summaries.length
                       ? openSummary
                       : pendingDay === dayId
                         ? t('Готовим выжимку…', 'Creating summary…')
@@ -817,7 +826,11 @@ export function CalendarView({
                   disabled={!summaryActions.length}
                   onClick={summaryActions[0]?.run}
                 >
-                  {pendingDay === dayId && !summary ? <Spinner size={16} /> : <FileText size={17} />}
+                  {pendingDay === dayId && !summaries.length ? (
+                    <Spinner size={16} />
+                  ) : (
+                    <FileText size={17} />
+                  )}
                 </IconButton>
               )}
             </div>

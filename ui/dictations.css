@@ -18,8 +18,9 @@
   gap: 12px;
 }
 .dictation-row-meta {
+  font: var(--text-caption);
+  letter-spacing: var(--text-tracking);
   margin-bottom: 6px;
-  font-size: 12px;
   color: var(--muted);
 }
 .dictation-row-actions {
@@ -27,6 +28,8 @@
   margin-top: 7px;
 }
 .dictation-copy {
+  font: var(--text-reading);
+  letter-spacing: var(--text-tracking);
   display: flex;
   align-items: flex-start;
   text-align: left;
@@ -35,9 +38,6 @@
   padding: 12px;
   margin: 0 -12px;
   width: calc(100% + 24px);
-  font-size: 16px;
-  line-height: 1.65;
-  font-weight: 400;
 }
 .dictation-copy:active:enabled {
   transform: none;
@@ -48,10 +48,10 @@
   overflow-wrap: anywhere;
 }
 .dictation-copy.compact {
-  font-size: 14px;
+  font: var(--text-body);
+  letter-spacing: var(--text-tracking);
   padding-top: 6px;
   padding-bottom: 6px;
-  line-height: 1.6;
 }
 .dictation-copy.compact .dictation-words {
   display: -webkit-box;
@@ -88,25 +88,29 @@
   height: 32px;
 }
 .dictation-time {
+  font: var(--text-caption);
+  letter-spacing: var(--text-tracking);
   color: var(--muted);
-  font-size: 12px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 .dictation-open {
+  font: var(--text-caption);
+  letter-spacing: var(--text-tracking);
   color: var(--muted);
-  font-size: 12px;
 }
 .dictation-status {
+  font: var(--text-caption);
+  letter-spacing: var(--text-tracking);
   display: inline-flex;
   gap: 6px;
   align-items: center;
   color: var(--muted);
-  font-size: 12px;
 }
 .dictation-error {
+  font: var(--text-caption);
+  letter-spacing: var(--text-tracking);
   color: var(--red);
-  font-size: 12px;
   overflow-wrap: anywhere;
 }
 .dictation-empty {
@@ -130,13 +134,13 @@
   gap: 7px;
 }
 .dictation-detail-header h1 {
-  font-size: 24px;
-  line-height: 1.25;
-  font-weight: 600;
+  font: var(--text-title);
+  letter-spacing: var(--text-tracking-title);
 }
 .dictation-detail-header time {
+  font: var(--text-body-small);
+  letter-spacing: var(--text-tracking);
   color: var(--muted);
-  font-size: 13px;
 }
 .dictation-detail-actions {
   display: flex;
@@ -145,7 +149,8 @@
   padding-top: 12px;
 }
 .dictation-detail-actions > button {
-  font-size: 12px;
+  font: var(--text-caption-strong);
+  letter-spacing: var(--text-tracking);
   min-height: 36px;
   color: var(--muted);
 }
@@ -164,7 +169,6 @@
   width: 100%;
   resize: vertical;
   min-height: 180px;
-  line-height: 1.6;
 }
 .dictation-list button:focus-visible,
 .dictation-detail button:focus-visible {
@@ -182,7 +186,8 @@
     min-height: 44px;
   }
   .dictation-edit textarea {
-    font-size: 16px;
+    font: var(--text-reading);
+    letter-spacing: var(--text-tracking);
   }
 }
 @media (prefers-reduced-motion: reduce) {

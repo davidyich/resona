@@ -1,8 +1,8 @@
 .toolbar .section-title {
+  font: var(--text-heading);
+  letter-spacing: var(--text-tracking-heading);
   color: var(--ink);
-  font: 610 16px/1.3 var(--font-sans);
   margin: 0;
-  letter-spacing: -0.24px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -47,10 +47,11 @@ main .settings {
   margin-top: 12px;
 }
 .settings .ai-connection .field {
+  font: var(--text-body-small);
+  letter-spacing: var(--text-tracking);
   gap: 5px;
   margin: 0;
   min-width: 0;
-  font-size: 13px;
 }
 .ai-connection .rs-control {
   width: 100%;
@@ -59,8 +60,9 @@ main .settings {
 .ai-connection .field input,
 .ai-connection .rs-control .rs-trigger,
 .settings .ai-connection .probe {
+  font: var(--text-body-strong);
+  letter-spacing: var(--text-tracking);
   height: 34px;
-  font-size: 14px;
   min-width: 0;
 }
 .ai-connection .field .secret {
@@ -74,8 +76,8 @@ main .settings {
   min-height: 122px;
 }
 .settings .lock-shortcut {
-  font-size: 13px;
-  font-weight: 550;
+  font: var(--text-label);
+  letter-spacing: var(--text-tracking);
   white-space: nowrap;
 }
 .fn-advice {
@@ -98,8 +100,9 @@ main .settings {
 }
 @container main (width < 380px) {
   .recording-filters .segments {
+    font: var(--text-caption-strong);
+    letter-spacing: var(--text-tracking);
     width: 100%;
-    font-size: 12px;
   }
   .recording-filters .segments > button {
     padding-inline: 1px;
@@ -120,11 +123,12 @@ main .settings {
   justify-content: space-between;
 }
 .dictation-help {
+  font: var(--text-body-small);
+  letter-spacing: var(--text-tracking);
   gap: 4px 16px;
   padding: 7px 8px;
   margin-left: -8px;
   color: var(--muted);
-  font-size: 13px;
   justify-content: flex-start;
   white-space: normal;
 }
@@ -134,23 +138,30 @@ main .settings {
   border-radius: 6px;
   display: inline-flex;
   color: var(--ink);
-  font-weight: 550;
+  font-weight: var(--text-weight-medium);
 }
-.dictation-help:hover kbd {
-  background: var(--bg);
+.dictation-actions .dictation-help:is(:hover, :focus-visible) {
+  color: var(--ink);
+  background: var(--control-fill);
+}
+.dictation-help:is(:hover, :focus-visible) kbd {
+  background: light-dark(white, var(--control-hover));
 }
 .dictation-fixes {
   margin-top: 10px;
 }
 .dictation-fixes button {
-  font-size: 13px;
+  font: var(--text-label);
+  letter-spacing: var(--text-tracking);
 }
 @container main (width < 560px) {
   .toolbar .section-title {
-    font-size: 14px;
+    font: var(--text-body-strong);
+    letter-spacing: var(--text-tracking);
   }
   .settings .tabs button {
-    font-size: 13px;
+    font: var(--text-label);
+    letter-spacing: var(--text-tracking);
     padding-inline: 8px;
   }
   .ai-pair,
@@ -172,6 +183,8 @@ aside .aside-end {
   --status-height: 30px;
 }
 .status-bar {
+  font: var(--text-caption);
+  letter-spacing: var(--text-tracking);
   flex: 0 0 var(--status-height);
   min-width: 0;
   display: flex;
@@ -179,7 +192,6 @@ aside .aside-end {
   gap: 4px;
   padding: 2px 12px 4px 20px;
   color: var(--muted);
-  font-size: 12px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -216,7 +228,7 @@ aside .aside-end {
   overflow: hidden;
 }
 .status-bar .import-summary strong {
-  font-weight: 550;
+  font-weight: var(--text-weight-medium);
 }
 .status-bar .import-summary span {
   min-width: 0;
@@ -249,7 +261,6 @@ aside .aside-end {
   display: flex;
   gap: 8px;
   align-items: center;
-  line-height: 16px;
 }
 .status-bar button.sync-open {
   max-width: 45%;
@@ -273,8 +284,8 @@ aside .aside-end {
   }
 }
 .sync-label small {
-  font-size: 11px;
-  font-weight: 450;
+  font: var(--text-caption);
+  letter-spacing: var(--text-tracking);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
   white-space: pre;
@@ -311,11 +322,11 @@ aside .aside-end {
   width: 2.5px;
 }
 .empty h2 {
-  font-weight: 600;
-  letter-spacing: -0.2px;
+  font-weight: var(--text-weight-heading);
 }
 .empty p {
-  font-size: 13px;
+  font: var(--text-body-small);
+  letter-spacing: var(--text-tracking);
   max-width: 350px;
 }
 @media (max-width: 1010px) {
@@ -336,9 +347,9 @@ dialog:has(.access-guide) {
   text-align: left;
 }
 dialog:has(.access-guide) .modal header h2 {
+  font: var(--text-heading);
+  letter-spacing: var(--text-tracking-heading);
   margin: 0;
-  font-size: 16px;
-  font-weight: 620;
 }
 .access-guide {
   display: grid;
@@ -353,15 +364,15 @@ dialog:has(.access-guide) .modal header h2 {
   overflow-wrap: anywhere;
 }
 .access-guide h3 {
-  font-size: 15px;
-  font-weight: 600;
+  font: var(--text-heading);
+  letter-spacing: var(--text-tracking-heading);
   margin: 0 0 5px;
 }
 .access-guide p {
+  font: var(--text-body-small);
+  letter-spacing: var(--text-tracking);
   color: var(--muted);
-  font-size: 13px;
   text-align: left;
-  line-height: 1.5;
   text-wrap: pretty;
 }
 .access-guide .guide-check,
@@ -400,8 +411,9 @@ dialog:has(.access-guide) .modal header h2 {
     display: none;
   }
   .access-guide .segments button {
+    font: var(--text-caption-strong);
+    letter-spacing: var(--text-tracking);
     padding: 0;
-    font-size: 12px;
   }
 }
 @media (max-width: 390px) {
@@ -411,15 +423,16 @@ dialog:has(.access-guide) .modal header h2 {
   }
 }
 .guide-result {
+  font: var(--text-body-small);
+  letter-spacing: var(--text-tracking);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   padding: 6px 0;
-  font-size: 13px;
 }
 .guide-result b {
-  font-weight: 550;
+  font-weight: var(--text-weight-medium);
 }
 .guide-result + p {
   margin-top: 7px;
@@ -447,7 +460,6 @@ dialog:has(.access-guide) .modal header h2 {
     margin-bottom: 4px;
   }
   .access-guide p {
-    line-height: 1.4;
   }
   .access-guide .guide-repair {
     margin-top: 2px;

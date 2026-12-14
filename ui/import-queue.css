@@ -1,4 +1,6 @@
 .import-queue {
+  font: var(--text-body-small);
+  letter-spacing: var(--text-tracking);
   display: flex;
   align-items: center;
   flex: none;
@@ -8,7 +10,6 @@
   border-radius: 15px;
   background: var(--control-fill);
   box-shadow: var(--hairline);
-  font-size: 13px;
   transition: translate 180ms var(--ease);
   @starting-style {
     translate: 0 -4px;
@@ -38,7 +39,8 @@
     gap: 2px;
   }
   .import-summary span {
-    font-size: 12px;
+    font: var(--text-caption);
+    letter-spacing: var(--text-tracking);
   }
 }
 @media (prefers-reduced-motion: reduce) {

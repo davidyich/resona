@@ -1,3 +1,4 @@
+import { endpoints } from './provider-settings'
 import { t, locale } from './i18n'
 import { newSuggestions, relevantObjectNames } from './suggestions'
 import { effortChoices } from './domain'
@@ -13,12 +14,6 @@ import {
   topicKey,
   topicEnabled,
 } from './objects'
-const endpoints = {
-  openai: 'https://api.openai.com/v1',
-  polza: 'https://polza.ai/api/v1',
-  openrouter: 'https://openrouter.ai/api/v1',
-  deepseek: 'https://api.deepseek.com',
-}
 export async function checkProvider(p: Settings) {
   await chat(
     p,
@@ -46,7 +41,7 @@ export async function chat(
   content: unknown,
   timeout = 180000,
   signal?: AbortSignal,
-  analysis = false,
+  useReasoning = false,
 ) {
   const key = p.keys[p.provider],
     model = p.models[p.provider]
@@ -61,7 +56,7 @@ export async function chat(
     headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json' },
     body: JSON.stringify({
       model,
-      ...(analysis ? analysisOptions(p) : {}),
+      ...(useReasoning ? analysisOptions(p) : {}),
       messages: [
         {
           role: 'system',
@@ -324,6 +319,15 @@ export async function analyze(
         p.objectMode !== 'off' && current.objectMode !== 'off' && p.showObjects && current.showObjects,
     }
     const customTypes = prefs.showObjects ? allowedCustomTypes : new Map<string, string>()
+    const compare = prefs.showObjects
+      ? t(
+          'Сверяй названия с existingObjects. Предлагай только новые объекты с прямым подтверждением в расшифровке.',
+          'Check names against existingObjects. Propose only new items directly supported by the transcript.',
+        )
+      : t(
+          'Сверяй поручения с existingTasks. Пропускай уже выполненные и повторяющиеся задачи.',
+          'Check against existingTasks. Skip completed and duplicate tasks.',
+        )
     const answer = await chat(
       prefs,
       extractionPrompt(prefs, e.titleSource === 'default' && !title) +
@@ -340,16 +344,24 @@ export async function analyze(
             )
           : '') +
         (prefs.showTasks || prefs.showObjects
-          ? t(
-              '\nПеред предложением сверь актуальность и совпадения с existingObjects. Это выборка из базы. Отсутствие имени ещё не означает, что объект новый. Не предлагай дубли, устаревшие или уже выполненные поручения. Сверяй текущие утверждения с датой записи; не выдумывай обновлений. Предлагай только новые объекты с прямым подтверждением в расшифровке. Локальная программа дополнительно проверит всю базу.',
-              '\nBefore proposing objects, check for duplicates and current relevance against existingObjects. This is a shortlist. Absence does not prove novelty. Do not propose duplicates, outdated information or already completed assignments. Check statements against the recording date; do not invent updates. Propose only new objects directly supported by the transcript. The local application also checks the entire database.',
+          ? '\n' +
+            compare +
+            t(
+              ' Учитывай дату записи. Не предлагай устаревшие или уже выполненные пункты.',
+              ' Consider the recording date. Skip outdated or completed items.',
             )
           : ''),
       {
         recordedAt: new Date(e.createdAt).toISOString(),
-        ...(prefs.showObjects || prefs.showTasks
+        ...(prefs.showObjects
           ? { existingObjects: relevantObjectNames(getEntries(), group, prefs) }
-          : {}),
+          : prefs.showTasks
+            ? {
+                existingTasks: relevantObjectNames(getEntries(), group, prefs).map(
+                  (task) => task.title,
+                ),
+              }
+            : {}),
         ...(prefs.showObjects ? { customTypes: [...customTypes.values()] } : {}),
         utterances: group.map((s, line) => ({ line, text: s.text })),
       },
@@ -391,7 +403,9 @@ export async function analyze(
   }
   return {
     ...(title ? { title } : {}),
-    objects: newSuggestions(mergeAnalyzedObjects([], candidates), getEntries(), getPrefs()),
+    objects: candidates.length
+      ? newSuggestions(mergeAnalyzedObjects([], candidates), getEntries(), getPrefs())
+      : [],
     notes: [...summaries].join('\n\n'),
   }
 }
@@ -450,6 +464,7 @@ export async function daySummary(p: Settings, entries: Entry[], day: string, ai:
     t('Выжимка · ', 'Summary · ') +
     start.toLocaleDateString(locale(), { day: 'numeric', month: 'long', year: 'numeric' })
   const result: string[] = []
+  const summarySources: string[] = []
   for (const e of meetings) {
     const text = e.segments.map((s) => s.text).join(' ')
     const points = e.objects
@@ -480,8 +495,11 @@ export async function daySummary(p: Settings, entries: Entry[], day: string, ai:
       hour: '2-digit',
       minute: '2-digit',
     })
-    if (body) result.push(label + '  ' + e.title + '\n' + body)
+    if (body) {
+      result.push(label + '  ' + e.title + '\n' + body)
+      summarySources.push(e.id)
+    }
   }
   if (!result.length) throw Error('Для выжимки нужны расшифровки или заметки встреч')
-  return { title, notes: result.join('\n\n') }
+  return { title, notes: result.join('\n\n'), summarySources }
 }

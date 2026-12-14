@@ -1,4 +1,6 @@
 .model-download {
+  font: var(--text-body-small);
+  letter-spacing: var(--text-tracking);
   position: relative;
   isolation: isolate;
   display: flex;
@@ -12,7 +14,6 @@
   border-radius: 12px;
   color: var(--ink);
   background: color-mix(in srgb, var(--ink) 9%, var(--bg));
-  font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
 .model-download-fill {
@@ -39,10 +40,11 @@
   white-space: nowrap;
 }
 .model-download-speed {
+  font: var(--text-caption);
+  letter-spacing: var(--text-tracking);
   flex: none;
   margin-inline-start: auto;
   white-space: nowrap;
-  font-size: 12px;
 }
 .model-download .icon {
   flex: none;

@@ -51,15 +51,17 @@
   gap: 4px;
 }
 .aside-recorder .dock.live strong {
+  font: var(--text-caption-strong);
+  letter-spacing: var(--text-tracking);
   max-width: none;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-size: 12px;
 }
 .aside-recorder .dock.live .time {
+  font: var(--text-caption);
+  letter-spacing: var(--text-tracking);
   font-variant-numeric: tabular-nums;
-  font-size: 12px;
 }
 .aside-recorder .dock .meters {
   display: grid;
@@ -87,13 +89,15 @@
   white-space: normal;
 }
 .aside-recorder .silence-alert button {
+  font: var(--text-caption-strong);
+  letter-spacing: var(--text-tracking);
   min-width: 0;
   height: var(--bar-control);
   padding: 0 7px;
-  font-size: 12px;
 }
 .shell .review-button {
-  font-size: 12px;
+  font: var(--text-caption-strong);
+  letter-spacing: var(--text-tracking);
   color: var(--ink);
   gap: 4px;
   padding: 5px 8px;
@@ -127,9 +131,9 @@
     0 12px 40px light-dark(rgb(0 0 0 / 0.07), rgb(0 0 0 / 0.25));
 }
 .setup .welcome h1 {
+  font: var(--text-title);
+  letter-spacing: var(--text-tracking-title);
   margin: 12px 0 8px;
-  font-size: 26px;
-  letter-spacing: -0.7px;
 }
 .setup .welcome > .wave.large {
   display: none;
@@ -138,7 +142,8 @@
   margin-top: 0;
 }
 .setup .welcome > p {
-  font-size: 14px;
+  font: var(--text-body);
+  letter-spacing: var(--text-tracking);
   max-width: 415px;
   margin-bottom: 16px;
 }
@@ -151,7 +156,8 @@
   border-radius: 22px;
 }
 .setup .welcome.intro h1 {
-  font-size: 23px;
+  font: var(--text-title);
+  letter-spacing: var(--text-tracking-title);
   margin: 12px 0 20px;
 }
 .intro .brand {
@@ -183,21 +189,15 @@
   flex: 1;
   white-space: normal;
 }
-.locked-library .access-permissions {
-  width: 100%;
-  text-align: left;
-}
-.locked-library .access-controls {
-  justify-content: center;
-}
 .opening[data-unlocking='true'] {
   animation: none;
 }
 .intro-facts span {
+  font: var(--text-body);
+  letter-spacing: var(--text-tracking);
   display: flex;
   align-items: center;
   gap: 12px;
-  font-size: 14px;
 }
 .intro-facts svg {
   width: 18px;
@@ -278,14 +278,14 @@ body:has(dialog[open]) .toast {
 }
 
 .sound-test > p {
+  font: var(--text-body-small);
+  letter-spacing: var(--text-tracking);
   display: flex;
   align-items: flex-start;
   gap: 9px;
   max-width: none;
   text-align: left;
   color: var(--muted);
-  font-size: 13px;
-  line-height: 1.45;
   margin: 0;
 }
 .sound-test {
@@ -304,9 +304,9 @@ body:has(dialog[open]) .toast {
   flex: none;
 }
 .setup .welcome > small {
+  font: var(--text-caption);
+  letter-spacing: var(--text-tracking);
   text-wrap: balance;
-  font-size: 12px;
-  line-height: 1.5;
 }
 .setup .scroll .content:has(.sync-local) {
   max-width: min(406px, calc(100% - 32px));
@@ -318,7 +318,8 @@ body:has(dialog[open]) .toast {
   align-items: stretch;
 }
 .setup .welcome.sync-local h1 {
-  font-size: 23px;
+  font: var(--text-title);
+  letter-spacing: var(--text-tracking-title);
   margin-bottom: 8px;
 }
 .setup .welcome.sync-local > p {
@@ -345,24 +346,29 @@ body:has(dialog[open]) .toast {
   color: var(--muted);
 }
 .recording-filters {
+  --filter-height: 34px;
   justify-content: space-between;
   align-items: center;
   gap: 8px;
 }
+.recording-filters .segments,
 .recording-filters .import-file {
+  height: var(--filter-height);
+  min-height: var(--filter-height);
+}
+.recording-filters .import-file {
+  font: var(--text-body-small);
+  letter-spacing: var(--text-tracking);
   flex: none;
-  height: 34px;
-  min-height: 34px;
   padding-inline: 12px;
   gap: 7px;
-  font-size: 13px;
   border-radius: 10px;
 }
 .import-file svg {
   width: 16px;
   height: 16px;
 }
-@container main (width < 456px) {
+@container main (width < 540px) {
   .recording-filters .import-file span {
     display: none;
   }
@@ -375,6 +381,8 @@ body:has(dialog[open]) .toast {
   }
 }
 .drop-zone {
+  font: var(--text-heading-large);
+  letter-spacing: var(--text-tracking-title);
   position: fixed;
   inset: 10px;
   border-radius: 20px;
@@ -387,6 +395,40 @@ body:has(dialog[open]) .toast {
   color: var(--ink);
   background: var(--surface-popup);
   backdrop-filter: blur(8px);
-  font-size: 18px;
-  font-weight: 550;
+}
+
+@container main (width < 430px) {
+  .recording-filters .segments > button {
+    font: var(--text-caption-strong);
+    letter-spacing: var(--text-tracking);
+    padding-inline: 2px;
+  }
+}
+@container main (width < 350px) {
+  .recording-filters {
+    flex-wrap: wrap;
+  }
+}
+.summary-kind svg {
+  color: var(--accent-ink);
+}
+.summary-meetings {
+  font: var(--text-body-small);
+  letter-spacing: var(--text-tracking);
+  margin-block: 0 14px;
+}
+.summary-meetings summary {
+  cursor: pointer;
+  color: var(--muted);
+  padding-block: 6px;
+}
+.summary-meetings button {
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.summary-meetings time {
+  flex: none;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }

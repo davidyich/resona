@@ -23,11 +23,11 @@
   grid-column: 1/-1;
 }
 .settings .sync-input {
+  font: var(--text-label);
+  letter-spacing: var(--text-tracking);
   display: grid;
   gap: 5px;
   min-width: 0;
-  font-size: 13px;
-  font-weight: 550;
 }
 .sync-field-label,
 .sync-key-control,
@@ -58,6 +58,8 @@
   outline-offset: 2px;
 }
 .settings .sync-block .sync-input input:not([type='checkbox']) {
+  font: var(--text-body-small);
+  letter-spacing: var(--text-tracking);
   width: 100%;
   min-width: 0;
   padding: 0 10px;
@@ -66,8 +68,6 @@
   background: var(--settings-field-surface);
   border-radius: var(--settings-control-radius);
   box-shadow: var(--settings-lift);
-  font-weight: 450;
-  font-size: 13px;
 }
 .settings .sync-block .sync-input input:enabled:not([type='checkbox']):is(:hover, :focus) {
   background: var(--settings-field-hover);
@@ -83,7 +83,7 @@
 .sync-line {
   gap: 12px;
   justify-content: space-between;
-  font-weight: 550;
+  font-weight: var(--text-weight-medium);
 }
 .sync-line > button {
   flex: none;
@@ -97,10 +97,9 @@
 }
 .sync-block small,
 .sync-submit small {
-  font-size: 12px;
-  line-height: 1.45;
+  font: var(--text-caption);
+  letter-spacing: var(--text-tracking);
   color: var(--muted);
-  font-weight: 430;
   overflow-wrap: anywhere;
 }
 .sync-submit small:not(:empty) {
@@ -121,9 +120,12 @@
   margin-right: auto;
 }
 .sync-submit-buttons button {
-  font-size: 13px;
+  font: var(--text-label);
+  letter-spacing: var(--text-tracking);
 }
 .settings .sync-guide-toggle {
+  font: var(--text-body-small);
+  letter-spacing: var(--text-tracking);
   display: flex;
   align-items: center;
   padding: 0 12px;
@@ -131,7 +133,6 @@
   gap: 10px;
   text-align: left;
   white-space: normal;
-  font-size: 13px;
   color: var(--muted);
   width: 100%;
 }
@@ -147,8 +148,9 @@
   justify-items: start;
 }
 .sync-guide p {
+  font: var(--text-body-small);
+  letter-spacing: var(--text-tracking);
   user-select: text;
-  font-size: 13px;
   overflow-wrap: anywhere;
 }
 @container sync (width < 560px) {
@@ -157,10 +159,19 @@
   }
 }
 @container sync (width < 410px) {
+  .settings .sync-settings > .settings-title {
+    flex-direction: column;
+    align-items: flex-start;
+  }
   .settings .sync-connection {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+@container sync (width < 490px) {
   .sync-submit-buttons > button {
-    flex: 1;
+    flex: 1 0 max-content;
+  }
+  .sync-submit-buttons > .primary:not(.danger) {
+    flex-basis: 100%;
   }
 }

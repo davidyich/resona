@@ -103,6 +103,7 @@ test('Standalone custom objects round-trip through the encrypted sync entry form
     decryptStringAsync: async (b: Buffer) => ({ result: b.toString(), shouldReEncrypt: false }),
   }
   const vault = await Vault.open(dir, keychain)
+  await vault.setEncryption(true)
   const other = await Vault.open(remote, keychain)
   const source = entry('meeting', 'Project review', '')
   const followup = entry('meeting', 'Follow-up', '')
@@ -152,7 +153,11 @@ test('Analysis requests and retains only enabled types, including preference cha
     const request = JSON.parse(String(init?.body))
     const content = JSON.parse(request.messages[1].content)
     assert.deepEqual(content.customTypes, prefs.showObjects ? ['Private type'] : undefined)
-    if (!prefs.showObjects) assert(!request.messages[0].content.includes('person|project'))
+    if (!prefs.showObjects) {
+      assert(!request.messages[0].content.includes('person|project'))
+      assert.equal(content.existingObjects, undefined)
+      assert.deepEqual(content.existingTasks, prefs.showTasks ? [] : undefined)
+    }
     if (!prefs.showObjects && !prefs.showTasks) {
       assert(!request.messages[0].content.includes('"objects"'))
       return Response.json({ choices: [{ message: { content: '{"summary":"Summary"}' } }] })

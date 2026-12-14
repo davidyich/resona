@@ -33,10 +33,10 @@
 }
 
 .audio-sources h2 {
+  font: var(--text-label);
+  letter-spacing: var(--text-tracking);
   flex: none;
   margin: 5px 8px 7px;
-  font-size: 13px;
-  font-weight: 650;
 }
 
 .audio-sources-system {
@@ -79,14 +79,15 @@
 
 .audio-sources-heading,
 .audio-sources-status {
+  font: var(--text-caption);
+  letter-spacing: var(--text-tracking);
   flex: none;
   padding: 7px 8px 3px;
   color: var(--muted);
-  font-size: 12px;
 }
 
 .audio-sources-heading {
-  font-weight: 550;
+  font-weight: var(--text-weight-medium);
 }
 
 .audio-sources-apps {
@@ -236,6 +237,8 @@ aside > .aside-recorder .recorder.dock .processing {
   min-width: 0;
 }
 .recorder input.recording-title {
+  font: var(--text-caption-strong);
+  letter-spacing: var(--text-tracking);
   width: 190px;
   min-width: 0;
   min-height: 23px;
@@ -245,8 +248,6 @@ aside > .aside-recorder .recorder.dock .processing {
   border-radius: 4px;
   color: var(--ink);
   background: transparent;
-  font-size: 12px;
-  font-weight: 550;
   text-overflow: ellipsis;
   box-shadow: none;
 }
@@ -283,4 +284,26 @@ aside > .aside-recorder .recorder.dock .current {
 aside > .aside-recorder .recorder.dock input.recording-title {
   width: 100%;
   max-width: 190px;
+}
+
+.audio-sources-footer {
+  --source-control-height: 34px;
+  flex-wrap: wrap;
+}
+.audio-sources-footer .audio-source-mic {
+  flex: 1 1 100%;
+  min-width: 0;
+  padding-inline: 6px;
+}
+.audio-source-mic > .rs-select {
+  flex: 1;
+  min-width: 0;
+}
+.audio-sources-footer .rs-trigger,
+.audio-sources-footer > .primary {
+  height: var(--source-control-height);
+  min-height: var(--source-control-height);
+}
+.audio-sources-footer > .primary {
+  margin-left: auto;
 }

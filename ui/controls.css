@@ -1,4 +1,6 @@
 .segments {
+  font: var(--text-label);
+  letter-spacing: var(--text-tracking);
   display: grid;
   grid-auto-columns: minmax(0, 1fr);
   grid-template-rows: 1fr;
@@ -6,7 +8,6 @@
   border-radius: 11px;
   background: var(--panel);
   height: 34px;
-  font-size: 13px;
 }
 .segments .segment-thumb {
   grid-area: 1 / 1;
@@ -24,7 +25,7 @@
   border-radius: 8px;
   gap: 5px;
   font-size: inherit;
-  font-weight: 550;
+  font-weight: var(--text-weight-medium);
   color: var(--muted);
 }
 .segments > button:is([aria-selected='true'], [aria-pressed='true'], :hover:enabled, :focus-visible) {
@@ -106,8 +107,9 @@
 }
 
 .group .rs-select {
+  font: var(--text-body-small);
+  letter-spacing: var(--text-tracking);
   max-width: 52%;
-  font-size: 13px;
 }
 .rd-player .rs-select .rs-trigger {
   min-height: 28px;
@@ -118,6 +120,8 @@
 }
 
 .rs-control .rs-popover {
+  font: var(--text-body-small);
+  letter-spacing: var(--text-tracking);
   position: fixed;
   inset: auto;
   margin: 0;
@@ -127,9 +131,6 @@
   width: max-content;
   white-space: normal;
   text-align: start;
-  font-size: 13px;
-  font-weight: 450;
-  line-height: 1.4;
   max-width: calc(100vw - 16px);
   padding: 5px;
   border-radius: 14px;
@@ -298,7 +299,7 @@
 .rs-date-heading strong {
   flex: 1;
   padding-inline-start: 4px;
-  font-weight: 650;
+  font-weight: var(--text-weight-medium);
   text-transform: capitalize;
 }
 .rs-date-heading button {
@@ -315,9 +316,10 @@
 }
 
 .rs-date-grid > span {
+  font: var(--text-caption);
+  letter-spacing: var(--text-tracking);
   color: var(--muted);
   text-align: center;
-  font-size: 11px;
 }
 .rs-date-grid button {
   width: 100%;
@@ -331,7 +333,7 @@
   color: var(--muted);
 }
 .rs-date-grid button[aria-current='date'] {
-  font-weight: 700;
+  font-weight: var(--text-weight-medium);
 }
 .rs-date-grid button[aria-pressed='true'] {
   color: var(--ink);
@@ -342,13 +344,14 @@
   justify-content: space-between;
 }
 .rs-control .rs-date-footer .rs-time-field {
+  font: var(--text-body-small);
+  letter-spacing: var(--text-tracking);
   display: grid;
   grid-template-columns: auto minmax(88px, 1fr);
   align-items: center;
   gap: 8px;
   min-width: 0;
   margin: 0;
-  font-size: 13px;
 }
 .rs-time-input {
   display: flex;
@@ -365,6 +368,8 @@
   color: var(--muted);
 }
 .rs-date-content .rs-date-footer input[type='text'] {
+  font: var(--text-body);
+  letter-spacing: var(--text-tracking);
   width: 5ch;
   min-width: 5ch;
   height: 36px;
@@ -373,7 +378,6 @@
   color: var(--ink);
   border-radius: 0;
   font-variant-numeric: tabular-nums;
-  font-size: 14px;
   cursor: text;
   box-shadow: none;
 }
@@ -399,10 +403,10 @@
   backdrop-filter: blur(1px);
 }
 .rs-actions button {
+  font: var(--text-body-small);
+  letter-spacing: var(--text-tracking);
   width: 100%;
   justify-content: flex-start;
-  font-size: 13px;
-  font-weight: 450;
   gap: 10px;
   min-height: 34px;
 }

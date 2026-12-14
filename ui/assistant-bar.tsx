@@ -11,6 +11,7 @@ import './assistant-bar.css'
 
 type Turn = AssistantReply & { question: string }
 const modeKey = 'libraryMode'
+const hintKey = 'resona.assistantHintDismissed'
 
 function saveMode(chat: boolean) {
   localStorage.setItem(modeKey, chat ? 'assistant' : 'search')
@@ -30,6 +31,7 @@ export function AssistantBar({
 }) {
   const [chat, setChat] = useState(() => localStorage.getItem(modeKey) === 'assistant')
   const [expanded, expand] = useState(false)
+  const [hintDismissed, dismissHint] = useState(() => localStorage.getItem(hintKey) === 'true')
   const [query, search] = useState('')
   const [draft, write] = useState('')
   const [busy, wait] = useState(false)
@@ -48,7 +50,8 @@ export function AssistantBar({
   const active = visible && expanded
   const needle = query.trim()
   const hits = matches?.query === needle ? matches.hits : undefined
-  const popup = active && (mode || !!needle)
+  const emptyChat = !history.length && !busy
+  const popup = active && (mode ? !emptyChat || !hintDismissed : !!needle)
   const handledFocus = useRef(focusRequest)
   useLayoutEffect(() => {
     if (!visible || handledFocus.current === focusRequest) return
@@ -125,6 +128,10 @@ export function AssistantBar({
     }
   }
   function collapse() {
+    if (mode && emptyChat && popup) {
+      dismissHint(true)
+      localStorage.setItem(hintKey, 'true')
+    }
     chatDismissed.current = true
     input.current?.focus({ preventScroll: true })
     expand(false)
@@ -199,7 +206,7 @@ export function AssistantBar({
         }}
       >
         {enabled ? (
-          <div className="library-modes" role="group" aria-label={t('Режим', 'Mode')}>
+          <div className="library-modes" data-chat={mode} role="group" aria-label={t('Режим', 'Mode')}>
             {(['search', 'chat'] as const).map((value) => (
               <IconButton
                 key={value}
@@ -291,12 +298,17 @@ export function AssistantBar({
                   <Trash2 size={15} />
                 </IconButton>
               )}
-              <IconButton label={t('Свернуть чат', 'Collapse chat')} onClick={collapse}>
+              <IconButton
+                label={
+                  emptyChat ? t('Скрыть подсказку', 'Dismiss hint') : t('Свернуть чат', 'Collapse chat')
+                }
+                onClick={collapse}
+              >
                 <X size={15} />
               </IconButton>
             </div>
             <div ref={log} className="library-matches" role="log">
-              {!history.length && !busy && (
+              {emptyChat && !hintDismissed && (
                 <p>
                   {t(
                     'Задайте вопрос о записях. Модели отправятся вопрос, недавние сообщения и до восьми найденных фрагментов.',

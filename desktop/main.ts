@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { existsSync, statSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
 import {
   defaultDictationShortcut,
   defaultHandsFreeShortcut,
@@ -9,7 +9,8 @@ import {
   initialDictationShortcut,
   normalizeDictationShortcut,
 } from './dictation'
-import { topicValid, topicEnabled, topicKey } from './objects'
+import { validTaskStatuses } from './task-status'
+import { topicValid, topicEnabled, topicKey, topicKeys } from './objects'
 import { Updates, releasesUrl } from './updates'
 import { applicationCleanupTarget, modelCleanupTarget } from './uninstall'
 import { shutdown as releaseModels } from '../speech/runtime'
@@ -48,7 +49,7 @@ import {
 import { release } from 'node:os'
 import { dirname, join } from 'node:path'
 import { ImportQueue, audioExtensions, videoExtensions } from './imports'
-import { KeyStoreUnavailable, Vault } from './vault'
+import { KeyStoreUnavailable, PasswordError, Vault } from './vault'
 import { captureQuery, permissions, request, Keys, helper, mac, probeKeys } from './system'
 import {
   entry,
@@ -60,14 +61,16 @@ import {
   type Kind,
   type Model,
   type Snapshot,
+  type WindowState,
   type Settings,
 } from './domain'
 import { audioResponse, Recorder } from './media'
 import { validateVocabulary } from './vocabulary'
 import { DictationDraft, vocabularySample } from './recognize'
-import { Jobs, errorText } from './processing'
+import { Jobs, errorText, noSpeechMessage } from './processing'
 import { Summaries, validateSchedules } from './summaries'
 import { checkProvider, rewrite, daySummary } from './analysis'
+import { checkCleanup } from './dictation-cleanup'
 import { checkVoice } from './voice-check'
 import { checkConnection, synchronize } from '../sync'
 import { DictationOverlay } from './dictation-overlay'
@@ -111,13 +114,19 @@ if (process.argv.includes('--diagnose-dictation')) {
 let startupError = ''
 let bootPhase: BootState['phase'] = 'opening'
 let unlocking = false
+let openingProtection: Snapshot['libraryProtection'] = 'plain'
+let changingProtection: Promise<void> | undefined
+const waitForConversion = () =>
+  Error(t('Дождитесь окончания преобразования библиотеки.', 'Wait for library conversion to finish.'))
 type SetupChoice = {
   language: Settings['uiLanguage']
   skip: boolean
   hotkey?: string
   handsFreeHotkey?: string
+  micId?: string
 }
 let pendingSetup: SetupChoice | undefined
+let setupMicId: string | undefined
 let setupHotkey: string | undefined
 let setupHandsFreeHotkey: string | undefined
 const setupKeys = new Keys(() => {})
@@ -125,16 +134,14 @@ let openingLanguage: Settings['uiLanguage'] = 'en'
 let summaries: Summaries | undefined
 let summarizing = false
 let setupAccess = process.argv.includes('--setup-access')
-function installMarker() {
-  const exe = statSync(process.execPath)
-  return app.isPackaged ? [app.getVersion(), exe.ino, exe.birthtimeMs].join('-') : 'development'
-}
 function rememberInstall(language: Settings['uiLanguage'], pendingAccess = false) {
-  // No library or credential data. Show the welcome screen before requesting Keychain.
+  // The installation marker is available before the library is opened.
   writeFileSync(
     join(app.getPath('userData'), 'installation.json'),
     JSON.stringify({
-      id: installMarker(),
+      // This marker belongs to the user installation and survives app updates.
+      version: 1,
+      ...(pendingAccess && setupMicId !== undefined ? { micId: setupMicId } : {}),
       language,
       pendingAccess,
       ...(pendingAccess && setupHotkey ? { hotkey: setupHotkey } : {}),
@@ -182,7 +189,13 @@ let recordMode: Snapshot['recordMode'] = 'meeting'
 
 function bootState(): BootState {
   if (bootPhase === 'opening' || startupError)
-    return { phase: 'opening', error: startupError, language: openingLanguage, mac }
+    return {
+      phase: 'opening',
+      error: startupError,
+      language: openingLanguage,
+      mac,
+      libraryProtection: openingProtection,
+    }
   const access = permissions()
   return {
     phase: bootPhase,
@@ -194,6 +207,7 @@ function bootState(): BootState {
     prefs: {
       hotkey: setupHotkey ?? initialShortcut,
       handsFreeHotkey: setupHandsFreeHotkey ?? defaultHandsFreeShortcut(),
+      micId: setupMicId ?? '',
     },
     verified,
     signal,
@@ -205,22 +219,29 @@ async function checkAudio(micId: string) {
   if (jobs) update()
   else broadcast('boot', bootState())
   const result = await captureQuery('probe', 'both', micId)
-  verified.mic = micId === (vault?.prefs.micId ?? '') && !!result.mic
+  verified.mic = micId === (vault?.prefs.micId ?? setupMicId ?? '') && !!result.mic
   verified.system = !!result.system
   signal.mic = verified.mic && !!result.micSignal
   signal.system = verified.system && !!result.systemSignal
 }
 
 function snapshot(compact = false): Snapshot {
-  const { prefs, keys: savedKeys } = publicSettings(vault.prefs)
   const entries = compact ? [] : vault.all()
+  return {
+    ...windowState(compact),
+    entries,
+    media: entries.filter((e) => vault.available(e.id)).map((e) => e.id),
+  }
+}
+function windowState(compact = false): WindowState {
+  const { prefs, keys: savedKeys } = publicSettings(vault.prefs)
   return {
     recordMode,
     input,
-    entries,
-    media: entries.filter((e) => vault.available(e.id)).map((e) => e.id),
     prefs: compact ? { ...prefs, events: [], vocabulary: [], summaryPrompt: '' } : prefs,
     keys: savedKeys,
+    libraryProtection: vault.libraryProtection,
+    markdownError: vault.markdownError,
     active: recorder?.state ?? null,
     permissions: { ...permissions(), hook: keys.ready && vault.prefs.listen, issue: keys.issue },
     verified,
@@ -265,20 +286,26 @@ function refreshImport() {
   if (!imports?.busy || imports.status?.phase === 'stopping') return update()
   refreshTimer ??= setTimeout(update, 100)
 }
+let sentRevision: number | undefined
 function update() {
   clearTimeout(refreshTimer)
   refreshTimer = undefined
   const pending = overlay.processingId
-  if (pending && !jobs.transcribing.has(pending))
-    overlay.finish(pending, vault.get(pending).status === 'ready')
+  if (pending && !jobs.transcribing.has(pending)) {
+    const { status, message } = vault.get(pending)
+    overlay.finish(pending, status === 'ready', message === noSpeechMessage)
+  }
   const working = !!recorder || !!jobs?.transcribing.size || imports?.busy
   if (working && awake === undefined) awake = powerSaveBlocker.start('prevent-app-suspension')
   if (!working && awake !== undefined) {
     powerSaveBlocker.stop(awake)
     awake = undefined
   }
-  if (library && !library.isDestroyed() && library.isVisible())
-    library.webContents.send('state', snapshot())
+  if (library && !library.isDestroyed() && library.isVisible()) {
+    // Startup, explicit snapshots and showing a hidden window always send a complete state.
+    library.webContents.send('state', sentRevision === vault.revision ? windowState() : snapshot())
+    sentRevision = vault.revision
+  }
   if (mini && !mini.isDestroyed() && mini.isVisible()) mini.webContents.send('state', snapshot(true))
 }
 // Keep the full renderer mounted so a draft, scroll position or selection survives collapse.
@@ -669,6 +696,7 @@ function trayStatus() {
   } else tray.setContextMenu(menu)
 }
 function begin(kind: Kind, pid: number | number[] = 0, mic = true, source = '', target?: number) {
+  if (changingProtection) throw waitForConversion()
   if (cleaningModels) throw Error(t('Дождитесь удаления моделей.', 'Wait for model cleanup to finish.'))
   if (recorder) throw Error('Сначала завершите текущую запись')
   if (checkingVoice)
@@ -822,7 +850,7 @@ const connection = (p: Settings) => ({
   token: p.keys.token,
 })
 async function sync(auto = false, setup?: Extract<Command, { op: 'connectSync' }>) {
-  if (syncing) return false
+  if (syncing || changingProtection) return false
   if (setup && !setupComplete()) return false
   if (jobs.busy || recorder || imports?.busy) {
     if (auto) return
@@ -904,6 +932,38 @@ async function command(cmd: Command) {
       if (cmd.value !== 'meeting' && cmd.value !== 'note') return
       recordMode = cmd.value
       break
+    case 'libraryEncryption': {
+      if (typeof cmd.enabled !== 'boolean') return false
+      if (
+        recorder ||
+        jobs.busy ||
+        syncing ||
+        imports?.busy ||
+        summarizing ||
+        checkingVoice ||
+        transfers.size
+      )
+        throw Error(
+          t(
+            'Дождитесь завершения записи, обработки и синхронизации.',
+            'Wait for recording, processing and sync to finish.',
+          ),
+        )
+      changingProtection = vault.setEncryption(cmd.enabled)
+      try {
+        await changingProtection
+        return true
+      } finally {
+        changingProtection = undefined
+        update()
+      }
+    }
+    case 'openObjectsFolder': {
+      if (!vault.prefs.markdownObjects) return false
+      const error = await shell.openPath(vault.objectsFolder)
+      if (error) throw Error(error)
+      return true
+    }
     case 'summary': {
       const data = await daySummary(
         vault.prefs,
@@ -915,6 +975,7 @@ async function command(cmd: Command) {
         ...entry('note', data.title, cmd.ai ? 'Выжимка с ИИ' : 'Выжимка за день'),
         dayKey: cmd.day,
         notes: data.notes,
+        summarySources: data.summarySources,
         status: 'ready',
       })
       update()
@@ -923,6 +984,8 @@ async function command(cmd: Command) {
     case 'mini':
       showMini()
       return
+    case 'microphone':
+      return command({ op: 'settings', prefs: { micId: cmd.id } })
     case 'microphones':
       return (await captureQuery('microphones')).devices
     case 'apps':
@@ -988,8 +1051,12 @@ async function command(cmd: Command) {
       configureKeys()
       shortcuts.capture(cmd.active, vault.prefs)
       return
+    case 'copyLibraryPassword':
     case 'copyPhrase': {
-      const phrase = cmd.value ?? vault.prefs.keys.passphrase
+      const phrase =
+        cmd.op === 'copyLibraryPassword'
+          ? vault.recoveryPassword()
+          : (cmd.value ?? vault.prefs.keys.passphrase)
       if (!phrase) throw Error('Сначала создайте или введите ключ')
       await clipboard.writeText(phrase)
       setTimeout(() => {
@@ -1009,6 +1076,7 @@ async function command(cmd: Command) {
       }
       try {
         if (cmd.target === 'github') return { ok: true, message: await checkConnection(connection(p)) }
+        if (cmd.target === 'cleanup') return { ok: true, message: await checkCleanup(p) }
         if (cmd.target === 'provider') return { ok: true, message: await checkProvider(p) }
         if (cmd.target === 'assistant')
           return {
@@ -1016,6 +1084,7 @@ async function command(cmd: Command) {
             message: await checkProvider({
               ...p,
               provider: p.assistantProvider,
+              effort: p.assistantEffort,
               models: { ...p.models, [p.assistantProvider]: p.assistantModel },
             }),
           }
@@ -1088,6 +1157,8 @@ async function command(cmd: Command) {
         !validSectionOrder(p.sectionOrder) ||
         typeof p.showObjects !== 'boolean' ||
         typeof p.showTasks !== 'boolean' ||
+        typeof p.markdownObjects !== 'boolean' ||
+        !validTaskStatuses(p.taskStatuses) ||
         typeof p.showCalendar !== 'boolean' ||
         typeof p.showDictations !== 'boolean' ||
         typeof p.assistantEnabled !== 'boolean' ||
@@ -1108,6 +1179,13 @@ async function command(cmd: Command) {
         !['whisper', 'openai'].includes(p.meeting)
       )
         throw Error('Проверьте выбранные настройки')
+      if (p.dictationCleanup && (!p.cleanupModel.trim() || !p.keys[p.cleanupProvider]?.trim()))
+        throw Error(
+          t(
+            'Укажите модель и API-ключ для обработки диктовки.',
+            'Enter a model and API key for dictation cleanup.',
+          ),
+        )
       validateSchedules(p)
       if (!p.summaryPrompt.trim() || p.summaryPrompt.length > 6000)
         throw Error('Заполните промпт выжимки в разделе «ИИ» или верните исходный текст.')
@@ -1163,8 +1241,13 @@ async function command(cmd: Command) {
       return
     }
     case 'input':
+      if (cmd.micId !== undefined) {
+        const saved = await command({ op: 'settings', prefs: { micId: cmd.micId } })
+        if (!saved) return false
+      }
       input = cmd.input
-      break
+      update()
+      return true
     case 'start': {
       if (cmd.kind === 'meeting' && (cmd.apps?.length || cmd.pid)) {
         const requested = cmd.apps?.length ? cmd.apps : [{ pid: cmd.pid, name: cmd.source }]
@@ -1243,6 +1326,7 @@ async function command(cmd: Command) {
         if (bundle) {
           applicationCleanupTarget(app.getPath('exe'), app.getPath('userData'), mac && app.isPackaged)
           await shell.trashItem(bundle)
+          rmSync(join(app.getPath('userData'), 'installation.json'), { force: true })
           removedApplication = true
           app.quit()
         }
@@ -1337,8 +1421,14 @@ async function command(cmd: Command) {
             'Suggestions changed. Please reopen them.',
           ),
         )
-      const { objects } = reviewObjects(current, cmd.accepted, vault.all(), vault.prefs)
-      vault.update(cmd.id, { objects, suggestions: undefined })
+      const { objects, suggestions } = reviewObjects(
+        current,
+        cmd.accepted,
+        cmd.rejected,
+        vault.all(),
+        vault.prefs,
+      )
+      vault.update(cmd.id, { objects, suggestions })
       update()
       return true
     }
@@ -1353,7 +1443,7 @@ async function command(cmd: Command) {
           !topicEnabled(p, cmd.object)
         )
           throw Error(t('Создание объектов отключено.', 'Object creation is disabled.'))
-        if (vault.all().some((e) => e.objects.some((o) => topicKey(o) === topicKey(cmd.object))))
+        if (vault.all().some((e) => e.objects.some((o) => topicKeys(o).includes(topicKey(cmd.object)))))
           throw Error(
             t('Этот объект уже есть в библиотеке.', 'This item already exists in your library.'),
           )
@@ -1424,15 +1514,14 @@ async function startup() {
   setUiLanguage(openingLanguage)
   dir = join(app.getPath('userData'), 'models')
   const root = join(app.getPath('userData'), 'vault')
+  openingProtection = Vault.protection(root)
   if (Vault.isNew(root) || process.argv.includes('--onboarding')) bootPhase = 'setup'
   try {
     const marker = JSON.parse(readFileSync(join(app.getPath('userData'), 'installation.json'), 'utf8'))
-    if (marker.id !== installMarker()) {
-      bootPhase = 'setup'
-      setupAccess = false
-    } else if (marker.pendingAccess === true) {
+    if (marker.pendingAccess === true) {
       bootPhase = 'setup'
       setupAccess = true
+      setupMicId = typeof marker.micId === 'string' ? marker.micId : undefined
       setupHotkey = initialDictationShortcut(marker.hotkey, process.platform, !!marker.handsFreeHotkey)
       setupHandsFreeHotkey = initialHandsFreeShortcut(marker.handsFreeHotkey, setupHotkey)
     }
@@ -1448,6 +1537,7 @@ async function startup() {
       e.senderFrame !== e.sender.mainFrame
     )
       throw Error('Неизвестное окно')
+    if (changingProtection && cmd.op !== 'snapshot') throw waitForConversion()
     if (cmd.op === 'revealApp' || cmd.op === 'moveToApplications') {
       if (!mac || !app.isPackaged || e.sender !== library.webContents) return false
       if (cmd.op === 'revealApp') {
@@ -1527,13 +1617,21 @@ async function startup() {
       }
       if (cmd.op === 'unlock') {
         // The renderer sends this only after painting the library access explanation.
-        if (bootPhase !== 'opening' || unlocking || startupError || e.sender !== library.webContents)
+        const recovering = typeof cmd.password === 'string' && bootPhase === 'locked'
+        if (
+          (!recovering && (bootPhase !== 'opening' || cmd.password !== undefined)) ||
+          unlocking ||
+          startupError ||
+          e.sender !== library.webContents
+        )
           return
         unlocking = true
         try {
-          await openLibrary(root, pendingSetup)
+          await openLibrary(root, pendingSetup, cmd.password)
           pendingSetup = undefined
+          return true
         } catch (error) {
+          if (error instanceof PasswordError) return false
           if (error instanceof KeyStoreUnavailable) bootPhase = 'locked'
           else startupError = errorText(error)
           library.webContents.send('boot', bootState())
@@ -1542,9 +1640,19 @@ async function startup() {
         }
         return
       }
-      // Permission checks do not read or write the encrypted library.
+      // Permission checks do not read or write the library.
       if (bootPhase === 'opening' || startupError) return
-      if (cmd.op === 'setupAccess' && bootPhase === 'setup') {
+      if (cmd.op === 'microphones') return (await captureQuery('microphones')).devices
+      if (cmd.op === 'keyboardSettings') {
+        if (mac)
+          await shell.openExternal('x-apple.systempreferences:com.apple.Keyboard-Settings.extension')
+        return
+      }
+      if (cmd.op === 'microphone' && bootPhase === 'setup') {
+        setupMicId = cmd.id
+        verified.mic = signal.mic = false
+        rememberInstall(openingLanguage, true)
+      } else if (cmd.op === 'setupAccess' && bootPhase === 'setup') {
         openingLanguage = cmd.language === 'en' ? 'en' : 'ru'
         rememberInstall(openingLanguage, true)
         setupAccess = true
@@ -1571,7 +1679,7 @@ async function startup() {
         await request(cmd.what)
         if (cmd.what === 'keys') keyProbeReady = await probeKeys(initialShortcut)
       } else if (cmd.op === 'check') {
-        await Promise.all([checkAudio(''), checkSetupKeys()])
+        await Promise.all([checkAudio(setupMicId ?? ''), checkSetupKeys()])
       } else if (cmd.op === 'initialize') {
         openingLanguage = cmd.language === 'en' ? 'en' : 'ru'
         if (bootPhase === 'setup')
@@ -1580,6 +1688,7 @@ async function startup() {
             skip: cmd.skip === true,
             hotkey: setupHotkey,
             handsFreeHotkey: setupHandsFreeHotkey,
+            micId: setupMicId,
           }
         else if (pendingSetup) pendingSetup.language = openingLanguage
         bootPhase = 'opening'
@@ -1604,8 +1713,11 @@ async function startup() {
       (['ask', 'search', 'reviewObjects', 'createObject', 'vocabularySample', 'dropFiles'].includes(
         cmd.op,
       ) ||
+        cmd.op === 'libraryEncryption' ||
+        cmd.op === 'openObjectsFolder' ||
         cmd.op === 'connectSync' ||
         cmd.op === 'copyPhrase' ||
+        cmd.op === 'copyLibraryPassword' ||
         cmd.op === 'probe' ||
         cmd.op === 'removeModel' ||
         cmd.op === 'captureDictation' ||
@@ -1626,9 +1738,9 @@ async function startup() {
   app.on('activate', showLibrary)
 }
 
-async function openLibrary(root: string, setup?: SetupChoice) {
+async function openLibrary(root: string, setup?: SetupChoice, password?: string) {
   const first = Vault.isNew(root)
-  vault = await Vault.open(root, safeStorage)
+  vault = await Vault.open(root, safeStorage, password)
   if (setup) {
     const old = vault.prefs
     vault.settings({
@@ -1639,8 +1751,9 @@ async function openLibrary(root: string, setup?: SetupChoice) {
       uiLanguage: setup.language,
       hotkey: setup.hotkey ?? old.hotkey,
       handsFreeHotkey: setup.handsFreeHotkey ?? old.handsFreeHotkey,
+      micId: setup.micId ?? old.micId,
     })
-    if (old.micId) verified.mic = signal.mic = false
+    if (vault.prefs.micId !== (setupMicId ?? '')) verified.mic = signal.mic = false
     rememberInstall(vault.prefs.uiLanguage)
   }
   const prefs = vault.prefs
@@ -1691,6 +1804,7 @@ async function openLibrary(root: string, setup?: SetupChoice) {
       return done
     })
     void Promise.allSettled([
+      changingProtection,
       imports.stop(),
       recorder?.done,
       closeSpeech(),
@@ -1724,7 +1838,14 @@ async function openLibrary(root: string, setup?: SetupChoice) {
     alertUser,
   )
   const checkSummaries = () => {
-    if (!draining && setupComplete() && !syncing && !recorder && !jobs.analyzing.size)
+    if (
+      !draining &&
+      !changingProtection &&
+      setupComplete() &&
+      !syncing &&
+      !recorder &&
+      !jobs.analyzing.size
+    )
       void summaries?.tick()
   }
   checkSummaries()

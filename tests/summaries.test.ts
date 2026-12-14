@@ -117,3 +117,50 @@ test('Daily/weekly jobs are serialized, skip dictations, and stay complete acros
   await make().tick(at(11, 21))
   assert.equal(inputs.length, 3)
 })
+
+test('Scheduled summaries and chat send independent effort values to the same provider', async (t) => {
+  const { ask } = await import('../desktop/assistant')
+  const { LibraryIndex } = await import('../desktop/retrieval')
+  const configured: Settings = {
+    ...prefs,
+    assistantEnabled: true,
+    assistantProvider: 'openai',
+    assistantModel: 'gpt-5.1',
+    assistantEffort: { ...defaults.assistantEffort, openai: 'high' },
+    schedules: { daily: { ...schedule, effort: 'medium' }, weekly: defaults.schedules.weekly },
+  }
+  validateSchedules(configured)
+  const meeting = {
+    ...entry('meeting', 'Friday', ''),
+    status: 'ready' as const,
+    createdAt: at(11, 12),
+    notes: 'Friday',
+  }
+  const notes: Entry[] = []
+  const sent: string[] = []
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    sent.push(JSON.parse(String(init.body)).reasoning_effort)
+    return Response.json({
+      choices: [{ message: { content: sent.length === 1 ? 'Daily' : '{"answer":"OK"}' } }],
+    })
+  })
+  const job = new Summaries(
+    {
+      prefs: configured,
+      all: () => [meeting],
+      put: (note) => {
+        notes.push(note)
+        return note
+      },
+      lastDigest: () => undefined,
+      completeDigest: () => {},
+    },
+    () => {},
+    () => {},
+  )
+  await job.tick(at(11, 19))
+  await ask(new LibraryIndex(), [meeting], configured, 'Friday', [])
+  assert.deepEqual(sent, ['medium', 'high'])
+  assert.deepEqual(notes[0].summarySources, [meeting.id])
+  assert.equal(configured.effort.openai, 'low')
+})

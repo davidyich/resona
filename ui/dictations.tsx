@@ -233,6 +233,12 @@ export function DictationDetail({ s, e, back }: { s: Snapshot; e: Entry; back: (
         </p>
       )}
       {text && <Copyable text={text} />}
+      {e.originalDictation && e.originalDictation !== text && (
+        <details>
+          <summary>{t('Исходная расшифровка', 'Original transcription')}</summary>
+          <Copyable text={e.originalDictation} />
+        </details>
+      )}
       <div className="dictation-detail-actions">
         <button
           disabled={locked}
@@ -341,7 +347,11 @@ export function DictationDetail({ s, e, back }: { s: Snapshot; e: Entry; back: (
             <button className="secondary" disabled={working} onClick={() => setDialog(undefined)}>
               {t('Отмена', 'Cancel')}
             </button>
-            <button className="primary" disabled={working || locked} onClick={() => void remove()}>
+            <button
+              className="primary danger"
+              disabled={working || locked}
+              onClick={() => void remove()}
+            >
               {t('Удалить', 'Delete')}
             </button>
           </div>

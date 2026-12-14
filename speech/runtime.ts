@@ -110,7 +110,7 @@ export async function shutdown() {
   await Promise.all([...live].map((p) => p.close()))
 }
 
-// One isolated session per job retains speaker identities across adjacent chunks.
+// One isolated session per job detects speech and local turn boundaries.
 export class SpeechActivity {
   private process?: SpeechProcess
   private separateSpeakers = false

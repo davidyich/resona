@@ -16,8 +16,8 @@ import {
   PinOff,
 } from 'lucide-react'
 import type { AudioInput, Snapshot, CaptureState, SourceApp, Entry } from '../desktop/domain'
-import { IconButton, Toggle, time, act, call, compact, icons, singular } from './common'
-import { Segments } from './controls'
+import { IconButton, time, act, call, compact, icons, singular } from './common'
+import { Segments, Select } from './controls'
 import { shortcutLabel } from './shortcut'
 import './sources.css'
 export function RecorderBar({ s, access }: { s: Snapshot; access: () => void }) {
@@ -226,7 +226,7 @@ export function RecorderBar({ s, access }: { s: Snapshot; access: () => void }) 
             />
             {!compact && record}
             {choice === 'meeting' ? (
-              <AudioSources input={s.input} />
+              <AudioSources input={s.input} micId={s.prefs.micId} />
             ) : (
               <NoteMicrophone micId={s.prefs.micId} />
             )}
@@ -453,7 +453,7 @@ function SourcePopover({
         aria-labelledby={titleId}
         tabIndex={-1}
         onToggle={(event) => {
-          if (event.newState === 'closed') setOpen(false)
+          if (event.target === event.currentTarget && event.newState === 'closed') setOpen(false)
         }}
       >
         {open && children(close, titleId)}
@@ -462,7 +462,7 @@ function SourcePopover({
   )
 }
 
-function AudioSources({ input }: { input: AudioInput }) {
+function AudioSources({ input, micId }: { input: AudioInput; micId: string }) {
   const current = input.apps ?? (input.pid ? [{ pid: input.pid, name: input.name }] : [])
   const summary = current.length
     ? new Intl.ListFormat(locale()).format(current.map((app) => app.name))
@@ -475,7 +475,7 @@ function AudioSources({ input }: { input: AudioInput }) {
       icon={<AudioWaveform size={17} />}
     >
       {(close, titleId) => (
-        <MeetingSources input={input} current={current} close={close} titleId={titleId} />
+        <MeetingSources input={input} micId={micId} current={current} close={close} titleId={titleId} />
       )}
     </SourcePopover>
   )
@@ -483,18 +483,31 @@ function AudioSources({ input }: { input: AudioInput }) {
 
 function MeetingSources({
   input,
+  micId,
   current,
   close,
   titleId,
 }: {
   input: AudioInput
+  micId: string
   current: SourceApp[]
   close: () => void
   titleId: string
 }) {
   const [available, setAvailable] = useState<SourceApp[] | null>()
   const [selected, setSelected] = useState(current)
-  const [mic, setMic] = useState(input.mic)
+  const [microphone, setMicrophone] = useState(input.mic ? micId : '__none__')
+  const [devices, setDevices] = useState<{ id: string; name: string }[]>([])
+  const [saving, setSaving] = useState(false)
+  useEffect(() => {
+    let active = true
+    void call<typeof devices>({ op: 'microphones' }).then((list) => {
+      if (active && list) setDevices(list)
+    })
+    return () => {
+      active = false
+    }
+  }, [])
   const entire = t('Весь компьютер', 'Entire computer')
   const micLabel = t('Микрофон', 'Microphone')
 
@@ -513,17 +526,20 @@ function MeetingSources({
     ...(available ?? []),
     ...selected.filter((app) => !available?.some((candidate) => sameApp(app, candidate))),
   ]
-  function apply() {
-    void call({
+  async function apply() {
+    setSaving(true)
+    const saved = await call<boolean>({
       op: 'input',
+      micId: microphone === '__none__' ? undefined : microphone,
       input: {
         pid: selected[0]?.pid ?? 0,
         name: selected[0]?.name ?? 'Весь компьютер',
         apps: selected,
-        mic,
+        mic: microphone !== '__none__',
       },
     })
-    close()
+    setSaving(false)
+    if (saved) close()
   }
 
   return (
@@ -587,10 +603,29 @@ function MeetingSources({
       <div className="audio-sources-footer">
         <div className="audio-source-mic">
           <Mic size={16} />
-          <span>{micLabel}</span>
-          <Toggle label={micLabel} checked={mic} onChange={setMic} />
+          <Select
+            aria-label={micLabel}
+            value={microphone}
+            disabled={saving}
+            onChange={(event) => setMicrophone(event.target.value)}
+          >
+            <option value="">{t('Системный по умолчанию', 'System default')}</option>
+            <option value="__none__">{t('Не использовать микрофон', 'Do not use microphone')}</option>
+            {microphone &&
+              microphone !== '__none__' &&
+              !devices.some((device) => device.id === microphone) && (
+                <option value={microphone} disabled>
+                  {t('Устройство недоступно', 'Device unavailable')}
+                </option>
+              )}
+            {devices.map((device) => (
+              <option key={device.id} value={device.id}>
+                {device.name}
+              </option>
+            ))}
+          </Select>
         </div>
-        <button type="button" className="primary" onClick={apply}>
+        <button type="button" className="primary" disabled={saving} onClick={() => void apply()}>
           {t('Готово', 'Done')}
         </button>
       </div>

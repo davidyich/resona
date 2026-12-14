@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { Folder, Link2, Plus, Search, X, ArrowUpRight } from 'lucide-react'
 import type { Topic, TopicType } from '../desktop/domain'
-import { objectLabels } from '../desktop/domain'
+import { objectLabels, topicName } from '../desktop/domain'
 import { maxTopicLinks, maxTopicTitle, normalizeTopicText, topicTypeKey } from '../desktop/objects'
 import { t } from '../desktop/i18n'
 import { Select } from './controls'
@@ -42,11 +42,11 @@ export function ObjectRelations({
   const selected = new Set([...value, ...incoming.map((object) => object.id)])
   const types = [
     { key: 'all', label: t('Все типы', 'All types') },
-    ...(['project', 'person', 'term', 'task'] as const)
+    ...(['project', 'person', 'term', 'fact', 'task'] as const)
       .filter((key) => key !== 'task' || tasksEnabled)
       .map((key) => ({
         key,
-        label: objectLabels[key],
+        label: topicName(key),
       })),
     ...customTypes.map((name) => ({ key: 'custom:' + normalizeTopicText(name), label: name })),
   ]
@@ -56,16 +56,30 @@ export function ObjectRelations({
       (type === 'all' || topicTypeKey(object) === type) &&
       (!needle ||
         normalizeTopicText(
-          object.title + ' ' + (object.customType ?? objectLabels[object.type]),
+          object.title +
+            ' ' +
+            (object.aliases ?? []).join(' ') +
+            ' ' +
+            (object.customType ?? objectLabels[object.type]),
         ).includes(needle)),
   )
   const choices = matches.slice(0, 60)
-  const exact = objects.some(
-    (object) =>
-      normalizeTopicText(object.title) === needle && (type === 'all' || topicTypeKey(object) === type),
-  )
-  const canCreate = !!needle && !exact && value.length < maxTopicLinks
-  const total = choices.length + (canCreate ? 1 : 0)
+  const creationTypes =
+    !needle || value.length >= maxTopicLinks
+      ? []
+      : types.filter(
+          ({ key }) =>
+            key !== 'all' &&
+            (type === 'all' || type === key) &&
+            !objects.some(
+              (object) =>
+                topicTypeKey(object) === key &&
+                [object.title, ...(object.aliases ?? [])].some(
+                  (name) => normalizeTopicText(name) === needle,
+                ),
+            ),
+        )
+  const total = choices.length + creationTypes.length
   const activeIndex = Math.min(active, Math.max(0, total - 1))
   useLayoutEffect(() => {
     const panel = popup.current
@@ -100,13 +114,11 @@ export function ObjectRelations({
   function choose(index: number) {
     const object = choices[index]
     if (object) onChange([...value, object.id])
-    else if (canCreate) {
-      const customType = customTypes.find((name) => 'custom:' + normalizeTopicText(name) === type)
-      onCreate(
-        query.trim(),
-        customType ? 'custom' : type === 'all' ? 'project' : (type as TopicType),
-        customType,
-      )
+    else {
+      const target = creationTypes[index - choices.length]?.key
+      if (!target) return
+      const customType = customTypes.find((name) => 'custom:' + normalizeTopicText(name) === target)
+      onCreate(query.trim(), customType ? 'custom' : (target as TopicType), customType)
     }
     search('')
     activate(0)
@@ -119,51 +131,6 @@ export function ObjectRelations({
         <Link2 size={14} />
         <span>{t('Проекты и связи', 'Projects and relations')}</span>
       </div>
-      {!!selected.size && (
-        <ul className="object-relation-chips">
-          {[...selected].map((key) => {
-            const object = objects.find((object) => object.id === key)
-            const isProject = object?.type === 'project'
-            const editable = value.includes(key)
-            const title = object?.title ?? t('Недоступный объект', 'Unavailable object')
-            const content = (
-              <>
-                {isProject ? <Folder size={14} /> : <Link2 size={14} />}
-                <span>{title}</span>
-              </>
-            )
-            return (
-              <li
-                key={key}
-                data-hint={object && (editable ? label(object) : t('Входящая связь', 'Incoming link'))}
-              >
-                {object && inspect && !created.includes(object) ? (
-                  <button
-                    type="button"
-                    className="object-relation-link"
-                    onClick={() => inspect(object)}
-                  >
-                    {content}
-                    <ArrowUpRight size={13} />
-                  </button>
-                ) : (
-                  <span className="object-relation-link">{content}</span>
-                )}
-                {editable && (
-                  <button
-                    type="button"
-                    disabled={disabled}
-                    aria-label={t('Убрать связь с ', 'Unlink ') + title}
-                    onClick={() => onChange(value.filter((id) => id !== key))}
-                  >
-                    <X size={13} />
-                  </button>
-                )}
-              </li>
-            )
-          })}
-        </ul>
-      )}
       <div
         ref={group}
         className="object-combobox"
@@ -261,38 +228,82 @@ export function ObjectRelations({
               >
                 <span>
                   {object.title}
-                  <small>{label(object)}</small>
+                  <small>{[label(object), ...(object.aliases ?? [])].join(' · ')}</small>
                 </span>
                 <Plus size={14} />
               </button>
             ))}
-            {canCreate && (
-              <button
-                type="button"
-                role="option"
-                id={id + '-' + choices.length}
-                aria-selected={activeIndex === choices.length}
-                tabIndex={-1}
-                onPointerMove={() => activate(choices.length)}
-                onPointerDown={(event) => event.preventDefault()}
-                onClick={() => choose(choices.length)}
-              >
-                <Plus size={15} />
-                <span>
-                  {t('Создать «', 'Create “') + query.trim() + t('»', '”')}
-                  <small>
-                    {type === 'all'
-                      ? objectLabels.project
-                      : types.find((item) => item.key === type)?.label}
-                  </small>
-                </span>
-              </button>
-            )}
+            {creationTypes.map(({ key, label }, offset) => {
+              const index = choices.length + offset
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  role="option"
+                  id={id + '-' + index}
+                  aria-selected={activeIndex === index}
+                  tabIndex={-1}
+                  onPointerMove={() => activate(index)}
+                  onPointerDown={(event) => event.preventDefault()}
+                  onClick={() => choose(index)}
+                >
+                  <Plus size={15} />
+                  <span>
+                    {label} · {t('Создать «', 'Create “') + query.trim() + t('»', '”')}
+                  </span>
+                </button>
+              )
+            })}
             {!total && <p>{t('Нет доступных объектов', 'No available objects')}</p>}
             {matches.length > choices.length && <p>{t('Уточните поиск', 'Refine your search')}</p>}
           </div>
         )}
       </div>
+      {!!selected.size && (
+        <ul className="object-relation-chips">
+          {[...selected].map((key) => {
+            const object = objects.find((object) => object.id === key)
+            const isProject = object?.type === 'project'
+            const editable = value.includes(key)
+            const title = object?.title ?? t('Недоступный объект', 'Unavailable object')
+            const content = (
+              <>
+                {isProject ? <Folder size={14} /> : <Link2 size={14} />}
+                <span>{title}</span>
+              </>
+            )
+            return (
+              <li
+                key={key}
+                data-hint={object && (editable ? label(object) : t('Входящая связь', 'Incoming link'))}
+              >
+                {object && inspect && !created.includes(object) ? (
+                  <button
+                    type="button"
+                    className="object-relation-link"
+                    onClick={() => inspect(object)}
+                  >
+                    {content}
+                    <ArrowUpRight size={13} />
+                  </button>
+                ) : (
+                  <span className="object-relation-link">{content}</span>
+                )}
+                {editable && (
+                  <button
+                    type="button"
+                    disabled={disabled}
+                    aria-label={t('Убрать связь с ', 'Unlink ') + title}
+                    onClick={() => onChange(value.filter((id) => id !== key))}
+                  >
+                    <X size={13} />
+                  </button>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+      )}
       {value.length >= maxTopicLinks && (
         <small>{t('Достигнут предел связей', 'Relation limit reached')}</small>
       )}

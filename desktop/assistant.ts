@@ -90,6 +90,7 @@ export async function ask(
   if (!sources.length && previous && question.length < 100)
     sources.push(...index.search(entries, settings, previous, 4))
   const allowProposal =
+    (settings.showTasks || settings.showObjects) &&
     settings.objectMode !== 'off' &&
     /^(?:пожалуйста[,\s]+|please\s+)?(?:создай|создать|добавь|добавить|запланируй|запланировать|create|add|schedule)\s+(?:(?:новую?|новый|новое|a|an|new)\s+)?(?:задач[ауи]|объект|проект|факт|термин|контакт|человек[а]?|task|object|project|fact|term|person|contact)(?=\s|[,:;.!?]|$)/iu.test(
       question.trim(),
@@ -112,6 +113,7 @@ export async function ask(
     {
       ...settings,
       provider,
+      effort: settings.assistantEffort,
       models: { ...settings.models, [provider]: settings.assistantModel.trim() },
     },
     system,
@@ -126,6 +128,8 @@ export async function ask(
       })),
     },
     60000,
+    undefined,
+    true,
   )
   if (reply.length > 24000)
     throw Error(t('Ответ ассистента слишком длинный', 'The response is too long'))

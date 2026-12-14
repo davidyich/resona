@@ -1,12 +1,14 @@
 import { t } from './i18n'
 import { listModels } from '../speech'
-import { byTime, transcript, type Settings } from './domain'
+import { byTime, dictationText, transcript, type Settings } from './domain'
+import { cleanupDictation } from './dictation-cleanup'
 import { recognize, type DictationDraft } from './recognize'
 import type { Vault } from './vault'
 import { analysisNotes, analyze } from './analysis'
-import { customTypeNames } from './objects'
-import { newSuggestions, reviewObjects } from './suggestions'
+import { customTypeNames, topicKey } from './objects'
+import { newSuggestions } from './suggestions'
 import { vocabularyReplacer } from './vocabulary'
+export const noSpeechMessage = 'Речь не распознана. Проверьте уровень звука и язык.'
 export const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err))
 export class Jobs {
   readonly transcribing = new Set<string>()
@@ -35,7 +37,7 @@ export class Jobs {
       const data = await analyze(
         p,
         e,
-        p.showObjects ? customTypeNames(this.vault.all()) : [],
+        p.showObjects && p.objectMode !== 'off' ? customTypeNames(this.vault.all()) : [],
         () => this.vault.prefs,
         () => this.vault.all(),
         signal,
@@ -46,27 +48,33 @@ export class Jobs {
         throw Error('Во время анализа запись изменилась. Запустите анализ ещё раз.')
       const notes = analysisNotes(now.notes, now.analysisSummary, data.notes)
       const prefs = this.vault.prefs
-      const suggestions =
-        p.objectMode === 'off' || prefs.objectMode === 'off'
-          ? undefined
+      const pending = now.suggestions ?? []
+      const known = new Map(pending.map((item) => [topicKey(item), item.id]))
+      const fresh =
+        p.objectMode === 'off' || !data.objects.length
+          ? []
           : newSuggestions(data.objects, this.vault.all(), prefs)
-      const reviewed =
-        prefs.objectMode === 'automatic' && p.objectMode === 'automatic'
-          ? reviewObjects(
-              { ...now, suggestions },
-              suggestions?.map((topic) => topic.id) ?? [],
-              this.vault.all(),
-              prefs,
-            )
-          : { ...now, suggestions }
+      const automatic = prefs.objectMode === 'automatic' && p.objectMode === 'automatic'
+      // A repeated analysis must not discard, duplicate or auto-approve a previous review.
+      const aliases = new Map(fresh.map((item) => [item.id, known.get(topicKey(item))]))
+      const incoming = fresh
+        .filter((item) => !aliases.get(item.id))
+        .map((item) => ({
+          ...item,
+          related: item.related?.flatMap((id) => {
+            const pendingId = aliases.get(id)
+            return pendingId ? (automatic ? [] : [pendingId]) : [id]
+          }),
+        }))
+      const remaining = automatic ? pending : [...pending, ...incoming]
       this.vault.update(id, {
         notes,
         ...(now.titleSource === 'default' && data.title
           ? { title: data.title, titleSource: 'ai' as const }
           : {}),
         analysisSummary: data.notes && notes.includes(data.notes) ? data.notes : now.analysisSummary,
-        objects: reviewed.objects,
-        suggestions: reviewed.suggestions,
+        objects: automatic ? [...now.objects, ...incoming] : now.objects,
+        suggestions: remaining.length ? remaining : undefined,
       })
     } finally {
       this.analyzing.delete(id)
@@ -152,13 +160,17 @@ export class Jobs {
           signal,
         )
         signal?.throwIfAborted()
-        if (!segments.length) throw Error('Речь не распознана. Проверьте уровень звука и язык.')
+        if (!segments.some((segment) => segment.text.trim())) throw Error(noSpeechMessage)
         const replace = vocabularyReplacer(this.vault.prefs.vocabulary)
+        const ordered = segments.sort(byTime)
+        const originalDictation = e.kind === 'dictation' ? dictationText(ordered) : undefined
+        let prepared = ordered.map((segment) => ({ ...segment, text: replace(segment.text) }))
+        if (e.kind === 'dictation')
+          prepared = await cleanupDictation(prepared, p, () => this.vault.prefs, signal)
+        signal?.throwIfAborted()
         const next = this.vault.update(id, {
-          segments: segments.sort(byTime).map((segment) => ({
-            ...segment,
-            text: replace(segment.text),
-          })),
+          segments: prepared,
+          ...(e.kind === 'dictation' ? { originalDictation } : {}),
           status: 'ready',
           message: undefined,
         })

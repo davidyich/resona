@@ -1,3 +1,5 @@
+import { LibraryEncryption } from './library-encryption'
+import { DictationCleanupSettings } from './dictation-cleanup-settings'
 import { SummarySettings, Reasoning } from './summary-settings'
 import { Spinner } from './spinner'
 import { GitHubSettings } from './sync-setup'
@@ -40,7 +42,7 @@ import { ModelDownloadProgress } from './model-download-progress'
 import { IconButton, Modal, Toggle, act, call, toast, modelNames, modelSize, providers } from './common'
 export const settingsTabs = {
   get access() {
-    return t('Доступ', 'Access')
+    return t('Клавиши и доступ', 'Shortcuts & access')
   },
   get appearance() {
     return t('Оформление', 'Appearance')
@@ -51,14 +53,11 @@ export const settingsTabs = {
   get voice() {
     return t('Голос', 'Voice')
   },
-  get shortcuts() {
-    return t('Клавиши', 'Shortcuts')
-  },
   get ai() {
     return t('ИИ', 'AI')
   },
-  get summaries() {
-    return t('Выжимки', 'Summaries')
+  get storage() {
+    return t('Данные', 'Data')
   },
   get github() {
     return t('Синхронизация', 'Sync')
@@ -114,6 +113,17 @@ export function Access({ s, done }: { s: AccessState; done?: () => void }) {
     [checked, finish] = useState(false)
   const [guide, showGuide] = useState(false)
   const [requesting, setRequesting] = useState(false)
+  const [devices, setDevices] = useState<{ id: string; name: string }[]>([])
+  useEffect(() => {
+    if (s.mac) return
+    let active = true
+    void call<typeof devices>({ op: 'microphones' }).then((list) => {
+      if (active && list) setDevices(list)
+    })
+    return () => {
+      active = false
+    }
+  }, [s.mac])
   const pending = checking || requesting
   async function allow(what: AccessKind) {
     setRequesting(true)
@@ -150,7 +160,7 @@ export function Access({ s, done }: { s: AccessState; done?: () => void }) {
       label: locked ? t('Вставка текста', 'Text insertion') : t('Диктовка', 'Dictation'),
       hint:
         s.prefs.listen === false
-          ? t('Включите диктовку во вкладке «Клавиши»', 'Enable dictation in Shortcuts')
+          ? t('Включите диктовку ниже', 'Enable dictation below')
           : s.permissions.issue === 'input'
             ? t('Нужен мониторинг ввода', 'Allow Input Monitoring')
             : s.permissions.issue === 'failed'
@@ -253,6 +263,28 @@ export function Access({ s, done }: { s: AccessState; done?: () => void }) {
           )
         })}
       </div>
+      {!s.mac && (
+        <Row title={t('Микрофон', 'Microphone')}>
+          <Select
+            aria-label={t('Микрофон', 'Microphone')}
+            value={s.prefs.micId ?? ''}
+            disabled={pending}
+            onChange={(event) => void call({ op: 'microphone', id: event.target.value })}
+          >
+            <option value="">{t('Системный по умолчанию', 'System default')}</option>
+            {s.prefs.micId && !devices.some((device) => device.id === s.prefs.micId) && (
+              <option value={s.prefs.micId} disabled>
+                {t('Устройство недоступно', 'Device unavailable')}
+              </option>
+            )}
+            {devices.map((device) => (
+              <option key={device.id} value={device.id}>
+                {device.name}
+              </option>
+            ))}
+          </Select>
+        </Row>
+      )}
       <div className="sound-test">
         <p role="status">
           {checked && !checking
@@ -292,6 +324,20 @@ export function Access({ s, done }: { s: AccessState; done?: () => void }) {
           change={(mode, value) => void call({ op: 'dictationShortcut', mode, value })}
         />
       )}
+      {!locked && s.mac && (
+        <div className="fn-advice hint">
+          <span>
+            {t(
+              'В настройках клавиатуры для Fn или клавиши глобуса выберите «Действие не требуется».',
+              'In Keyboard settings, set the Fn or Globe key action to “Do Nothing”.',
+            )}
+          </span>
+          <button className="secondary" disabled={pending} onClick={act({ op: 'keyboardSettings' })}>
+            <Keyboard size={15} />
+            {t('Клавиатура', 'Keyboard')}
+          </button>
+        </div>
+      )}
       {guide && <AccessGuide s={s} check={check} checking={checking} close={() => showGuide(false)} />}
       {first ? (
         <button className="primary big" onClick={done}>
@@ -323,6 +369,10 @@ export function Settings({
   useEffect(() => {
     set((draft) => ({ ...draft, hotkey: s.prefs.hotkey, handsFreeHotkey: s.prefs.handsFreeHotkey }))
   }, [s.prefs.hotkey, s.prefs.handsFreeHotkey])
+  useEffect(() => {
+    if (s.libraryProtection !== 'plain' && !s.prefs.markdownObjects)
+      set((draft) => (draft.markdownObjects ? { ...draft, markdownObjects: false } : draft))
+  }, [s.libraryProtection, s.prefs.markdownObjects])
   const [outcome, show] = useState<ProbeResult & { target: Probe }>()
   const generation = useRef(0)
   const tabs = useRef<HTMLDivElement>(null)
@@ -407,7 +457,8 @@ export function Settings({
   }
   function probeButton(target: Probe) {
     const running = testing === target
-    const service = target === 'provider' || target === 'assistant' || target === 'github'
+    const service =
+      target === 'provider' || target === 'assistant' || target === 'github' || target === 'cleanup'
     const Icon = running ? Spinner : service ? Link2 : AudioLines
     const label =
       target === 'github'
@@ -416,18 +467,22 @@ export function Settings({
           ? t('Проверить модель анализа', 'Test analysis model')
           : target === 'assistant'
             ? t('Проверить модель чата', 'Test chat model')
-            : t('Проверить ', 'Test ') + modelNames[target]
+            : target === 'cleanup'
+              ? t('Проверить скорость правки диктовки', 'Test dictation cleanup speed')
+              : t('Проверить ', 'Test ') + modelNames[target]
     return (
       <button
         aria-label={label}
         data-hint={
-          target === 'provider' || target === 'assistant'
-            ? t('Короткий запрос без ваших записей', 'Sends a short request without your recordings')
-            : service
-              ? undefined
-              : target === 'openai'
-                ? t('Отправить тестовую фразу в OpenAI', 'Send a sample phrase to OpenAI')
-                : t('Проверить на тестовой записи', 'Test with a sample recording')
+          target === 'cleanup'
+            ? t('Замерить время ответа на тестовой фразе', 'Measure response time on a sample phrase')
+            : target === 'provider' || target === 'assistant'
+              ? t('Короткий запрос без ваших записей', 'Sends a short request without your recordings')
+              : service
+                ? undefined
+                : target === 'openai'
+                  ? t('Отправить тестовую фразу в OpenAI', 'Send a sample phrase to OpenAI')
+                  : t('Проверить на тестовой записи', 'Test with a sample recording')
         }
         className="secondary probe"
         disabled={!!testing || (target === 'github' && s.syncing)}
@@ -659,11 +714,11 @@ export function Settings({
                 )}
           </p>
           <div className="actions">
-            <button disabled={cleaning} onClick={() => askCleanup(undefined)}>
+            <button className="secondary" disabled={cleaning} onClick={() => askCleanup(undefined)}>
               {t('Отменить', 'Cancel')}
             </button>
             <button
-              className="primary"
+              className="primary danger"
               disabled={cleaning}
               onClick={async () => {
                 setCleaning(true)
@@ -700,9 +755,11 @@ export function Settings({
             )}
           </p>
           <div className="actions">
-            <button onClick={() => askRemoval(undefined)}>{t('Отменить', 'Cancel')}</button>
+            <button className="secondary" onClick={() => askRemoval(undefined)}>
+              {t('Отменить', 'Cancel')}
+            </button>
             <button
-              className="primary"
+              className="primary danger"
               onClick={async () => {
                 const id = removing
                 askRemoval(undefined)
@@ -725,11 +782,6 @@ export function Settings({
         ))}
       </div>
       <section key={tab} className="settings-scroll settings-layout" data-settings-tab={tab}>
-        {tab === 'access' && (
-          <>
-            <Access s={s} />
-          </>
-        )}
         {tab === 'appearance' && (
           <Appearance prefs={s.prefs} change={(patch) => void call({ op: 'settings', prefs: patch })} />
         )}
@@ -766,8 +818,9 @@ export function Settings({
             </div>
           </>
         )}
-        {tab === 'shortcuts' && (
+        {tab === 'access' && (
           <>
+            <Access s={s} />
             <h2>{t('Диктовка', 'Dictation')}</h2>
             <div className="group">
               <Row title={t('Диктовка в любом приложении', 'Dictation in any app')}>
@@ -777,26 +830,7 @@ export function Settings({
                   label={t('Диктовка', 'Dictation')}
                 />
               </Row>
-              <Row title={t('Клавиши диктовки', 'Dictation shortcuts')}>
-                <button className="secondary" onClick={() => select('access')}>
-                  {t('Настроить', 'Configure')}
-                </button>
-              </Row>
             </div>
-            {s.mac && (
-              <div className="fn-advice hint">
-                <span>
-                  {t(
-                    'Для клавиши Fn или глобуса выберите «Действие не требуется».',
-                    'In Keyboard, set “Press fn key to” or the Globe key to “Do Nothing”.',
-                  )}
-                </span>
-                <button className="secondary" onClick={act({ op: 'keyboardSettings' })}>
-                  <Keyboard size={15} />
-                  {t('Клавиатура', 'Keyboard')}
-                </button>
-              </div>
-            )}
             <h2>{t('Встречи', 'Meetings')}</h2>
             <div className="group">
               {(
@@ -945,10 +979,10 @@ export function Settings({
             <div className="group">
               {voiceModel(
                 'sortformer',
-                t('Разделять собеседников', 'Separate speakers'),
+                t('Разделять реплики', 'Detect speaker changes'),
                 t(
-                  'Sortformer различает до четырёх голосов в системе и файлах.',
-                  'Sortformer identifies up to four voices in system audio or files.',
+                  'Sortformer отмечает смену голоса в системном звуке и файлах без нумерации участников.',
+                  'Sortformer detects voice changes in system audio and files without numbering speakers.',
                 ),
               )}
             </div>
@@ -959,7 +993,7 @@ export function Settings({
                 sub={t('Записи и тексты сохранятся.', 'Recordings and transcripts will stay.')}
               >
                 <button
-                  className="secondary"
+                  className="secondary danger"
                   disabled={
                     !s.models.some((m) => m.id !== 'openai' && m.installed) ||
                     cleaning ||
@@ -977,7 +1011,7 @@ export function Settings({
               {s.canUninstall && (
                 <Row title={t('Удаление приложения', 'Uninstall application')}>
                   <button
-                    className="secondary"
+                    className="secondary danger"
                     disabled={
                       cleaning ||
                       !!testing ||
@@ -998,6 +1032,14 @@ export function Settings({
         {tab === 'ai' && (
           <>
             <h2>{t('Модель анализа', 'Analysis model')}</h2>
+            {s.libraryProtection === 'plain' && (
+              <p className="hint">
+                {t(
+                  'API-ключи сохраняются без шифрования. Включить шифрование библиотеки можно в разделе «Данные».',
+                  'API keys are saved unencrypted. You can enable library encryption under Data.',
+                )}
+              </p>
+            )}
             <div className="group ai-connection">
               <div className="ai-pair">
                 <div className="field">
@@ -1026,9 +1068,15 @@ export function Settings({
                     }
                   />
                 </label>
+                <Reasoning
+                  context={t('Анализ', 'Analysis')}
+                  provider={draft.provider}
+                  model={draft.models[draft.provider]}
+                  value={draft.effort[draft.provider]}
+                  onChange={(value) => patch({ effort: { ...draft.effort, [draft.provider]: value } })}
+                />
               </div>
               {modelHint(draft.provider)}
-              <Reasoning prefs={draft} patch={patch} />
               <div className="ai-auth">
                 {secret(draft.provider, t('Ключ ', 'API key for ') + providers[draft.provider])}
                 {probeButton('provider')}
@@ -1093,6 +1141,20 @@ export function Settings({
                         }
                       />
                     </label>
+                    <Reasoning
+                      context={t('Ассистент', 'Assistant')}
+                      provider={draft.assistantProvider}
+                      model={draft.assistantModel}
+                      value={draft.assistantEffort[draft.assistantProvider]}
+                      onChange={(value) =>
+                        patch({
+                          assistantEffort: {
+                            ...draft.assistantEffort,
+                            [draft.assistantProvider]: value,
+                          },
+                        })
+                      }
+                    />
                   </div>
                   {modelHint(draft.assistantProvider)}
                   {draft.assistantProvider !== draft.provider ? (
@@ -1118,6 +1180,13 @@ export function Settings({
                 </>
               )}
             </div>
+            <DictationCleanupSettings
+              probe={probeButton('cleanup')}
+              report={report('cleanup')}
+              draft={draft}
+              patch={patch}
+              secret={secret}
+            />
             <h2>{t('Анализ записей', 'Recording analysis')}</h2>
             <div className="group">
               <Row
@@ -1167,8 +1236,8 @@ export function Settings({
               <div className="check-inline">
                 <small>
                   {t(
-                    'Для встреч, заметок и итогов дня в календаре.',
-                    'For meetings, notes and daily summaries in Calendar.',
+                    'Для встреч, заметок и ручных выжимок с ИИ в календаре. Они используют модель и уровень рассуждений для анализа.',
+                    'Meetings, notes and on-demand AI summaries in Calendar use the analysis model and its reasoning level.',
                   )}
                 </small>
                 <button
@@ -1181,6 +1250,7 @@ export function Settings({
                 </button>
               </div>
             </div>
+            <SummarySettings prefs={draft} patch={patch} />
             <h2>{t('Локальные агенты', 'Local agents')}</h2>
             <div className="group">
               <Row
@@ -1199,7 +1269,48 @@ export function Settings({
             </div>
           </>
         )}
-        {tab === 'summaries' && <SummarySettings prefs={draft} patch={patch} />}
+        {tab === 'storage' && (
+          <>
+            <LibraryEncryption s={s} />
+            <h2>{t('Объекты и задачи', 'Objects and tasks')}</h2>
+            <div className="group">
+              <Row
+                title={t('Копии в Markdown', 'Markdown copies')}
+                sub={
+                  s.libraryProtection !== 'plain' && !s.prefs.markdownObjects
+                    ? t(
+                        'Открытые копии недоступны при шифровании библиотеки.',
+                        'Plaintext copies are unavailable while the library is encrypted.',
+                      )
+                    : t(
+                        'Resona обновляет открытые .md по типам в папке Objects. Правки в файлах перезаписываются. При отключении копии удаляются, оригиналы остаются в библиотеке.',
+                        'Resona maintains unencrypted .md files by type in Objects. File edits are overwritten. Turning this off removes the copies and keeps the originals in your library.',
+                      )
+                }
+              >
+                <Toggle
+                  label={t('Копии в Markdown', 'Markdown copies')}
+                  disabled={s.libraryProtection !== 'plain' && !s.prefs.markdownObjects}
+                  checked={draft.markdownObjects}
+                  onChange={(markdownObjects) => patch({ markdownObjects })}
+                />
+              </Row>
+              {s.prefs.markdownObjects && (
+                <button className="secondary" onClick={act({ op: 'openObjectsFolder' })}>
+                  {t('Открыть папку', 'Open folder')}
+                </button>
+              )}
+              {s.markdownError && (
+                <p role="alert" className="failed">
+                  {t(
+                    'Не удалось обновить копии. Проверьте доступ к папке Objects.',
+                    'Could not update copies. Check access to the Objects folder.',
+                  )}
+                </p>
+              )}
+            </div>
+          </>
+        )}
         {tab === 'github' && <GitHubSettings key={s.prefs.repo + String(s.keys.token)} s={s} />}
       </section>
       {changed && tab !== 'github' && (

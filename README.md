@@ -2,16 +2,16 @@
 
 [Русский](README.ru.md) · [Installation](INSTALL.md) · [User guide](GUIDE.md)
 
-Record meetings without a bot, save voice notes and dictate into other apps. Resona keeps your recordings in an encrypted library on your computer and can transcribe speech locally.
+Record meetings without a bot, save voice notes and dictate into other apps. Resona stores recordings on your computer and can transcribe speech locally.
 
 ## Download
 
-[![Download for macOS, Apple silicon](assets/download-macos.svg)](https://github.com/davidyich/resona/releases/download/v0.1.16/Resona-0.1.16-mac-arm64.dmg)
-[![Download for Windows x64](assets/download-windows.svg)](https://github.com/davidyich/resona/releases/download/v0.1.16/Resona-Setup-0.1.16-win-x64.exe)
+[![Download for macOS, Apple silicon](assets/download-macos.svg)](https://github.com/davidyich/resona/releases/download/v0.1.17/Resona-0.1.17-mac-arm64.dmg)
+[![Download for Windows x64](assets/download-windows.svg)](https://github.com/davidyich/resona/releases/download/v0.1.17/Resona-Setup-0.1.17-win-x64.exe)
 
-**Version 0.1.16** — macOS 13 or later on Apple silicon, or Windows 11 x64. Windows local recognition also requires the [Microsoft Visual C++ Redistributable x64](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170).
+**Version 0.1.17** — macOS 13 or later on Apple silicon, or Windows 11 x64. Windows local recognition also requires the [Microsoft Visual C++ Redistributable x64](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170).
 
-[macOS ZIP](https://github.com/davidyich/resona/releases/download/v0.1.16/Resona-0.1.16-mac-arm64.zip) · [Windows portable ZIP](https://github.com/davidyich/resona/releases/download/v0.1.16/Resona-0.1.16-win-x64.zip) · [SHA-256 checksums](https://github.com/davidyich/resona/releases/download/v0.1.16/SHA256SUMS.txt) · [Release notes](https://github.com/davidyich/resona/releases/tag/v0.1.16) · [All releases](https://github.com/davidyich/resona/releases)
+[macOS ZIP](https://github.com/davidyich/resona/releases/download/v0.1.17/Resona-0.1.17-mac-arm64.zip) · [Windows portable ZIP](https://github.com/davidyich/resona/releases/download/v0.1.17/Resona-0.1.17-win-x64.zip) · [SHA-256 checksums](https://github.com/davidyich/resona/releases/download/v0.1.17/SHA256SUMS.txt) · [Release notes](https://github.com/davidyich/resona/releases/tag/v0.1.17) · [All releases](https://github.com/davidyich/resona/releases)
 
 The Mac build is ad hoc signed and has not been notarized. Windows packages are unsigned. See [installation](INSTALL.md) for first-launch steps.
 
@@ -19,8 +19,8 @@ The Mac build is ad hoc signed and has not been notarized. Windows packages are 
 
 - Record your microphone and system audio for meetings, or make a voice note. Import audio and video files for transcription.
 - Transcribe on your computer with local speech models, edit transcripts and search your library. Models are downloaded only after confirmation.
-- Dictate into other apps with configurable hold and hands-free shortcuts. Keep a custom dictionary for names and terms.
-- Organize recordings with notes, tasks, a calendar and connected objects. Optionally use AI to analyze recordings, create summaries and chat with relevant excerpts.
+- Dictate into other apps with configurable hold and hands-free shortcuts. Keep a custom dictionary for names and terms, and optionally use AI to clean up dictation.
+- Review suggested tasks and objects in a meeting, move cards across a customizable board and open daily or weekly summaries from the calendar or your recordings.
 
 ## Get started
 
@@ -28,11 +28,13 @@ The Mac build is ad hoc signed and has not been notarized. Windows packages are 
 2. Choose a speech model and confirm its download, or skip this step and configure it later in **Settings → Voice**.
 3. Choose **Meeting** or **Note** and click **Record**. You can also drop a file onto the window to import it.
 
-On Windows, hold **Ctrl+Win** to dictate or press **Alt+D** to start and stop hands-free. On Mac, hold **Fn**, or press **Fn+Space** to start hands-free and **Fn** to finish. Both shortcuts can be changed in **Settings → Access**. See the [user guide](GUIDE.md) for more.
+On Windows, hold **Ctrl+Win** to dictate or press **Alt+D** to start and stop hands-free. On Mac, hold **Fn**, or press **Fn+Space** to start hands-free and **Fn** to finish. Both shortcuts can be changed in **Settings → Shortcuts & access**. See the [user guide](GUIDE.md) for more.
 
 ## Privacy and sync
 
-Recordings, private settings and API keys are encrypted locally. In 0.1.16 the operating system protects the encryption key. Local speech recognition processes audio on your computer. If you choose OpenAI transcription, audio chunks are sent to OpenAI. Optional AI analysis, chat and summaries send relevant text to your selected provider.
+In 0.1.17, new libraries start without encryption. Anyone who can read the library folder can access your recordings, settings and saved credentials. Use **Settings → Data → Encrypt** to protect existing and new data. Save the generated password in a password manager. Protected libraries from 0.1.16 keep their protection.
+
+Local speech recognition processes audio on your computer. If you choose OpenAI transcription, audio chunks are sent to OpenAI. Optional AI dictation cleanup, analysis, chat and summaries send relevant text to your selected provider.
 
 [GitHub sync](sync/README.md) is off by default. You can connect a separate private repository in **Settings → Sync**. Audio transfer and automatic sync are separate options. Git or GitHub CLI is not needed for sync or updates.
 

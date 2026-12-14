@@ -1,4 +1,5 @@
 @import './fonts.css';
+@import './typography.css';
 
 * {
   box-sizing: border-box;
@@ -6,12 +7,13 @@
   outline: 0;
 }
 body {
+  font: var(--text-label);
+  letter-spacing: var(--text-tracking);
   margin: 0;
   display: grid;
   place-items: center;
   height: 100dvh;
   color: #fff;
-  font: 500 13px var(--font-sans);
   -webkit-font-smoothing: antialiased;
 }
 #pill {
@@ -56,7 +58,6 @@ body {
 }
 #timer {
   font-variant-numeric: tabular-nums;
-  letter-spacing: 0.01em;
 }
 #dot {
   background: #ff636e;

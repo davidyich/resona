@@ -173,7 +173,7 @@
 .rd-workbench .rd-tabs button[aria-pressed='true'] {
   background: var(--tab-selected);
   color: var(--ink);
-  font-weight: 600;
+  font-weight: var(--text-weight-medium);
 }
 .shell aside nav button[aria-pressed='true'],
 .shell .aside-end button[aria-pressed='true'] {
@@ -330,9 +330,10 @@
 }
 .shell.windows .chrome .wordmark,
 .windows.setup .wordmark {
+  font: var(--text-heading);
+  letter-spacing: var(--text-tracking-heading);
   padding: 0;
   color: var(--ink);
-  font-size: 15px;
   gap: 7px;
   margin-right: auto;
 }
@@ -356,7 +357,6 @@
   width: 32px;
 }
 .windows .toolbar .section-title {
-  line-height: 22px;
   margin-block: 0;
 }
 :root:has(.windows) {
@@ -375,4 +375,22 @@ button.primary:enabled {
 }
 button.primary:hover:enabled {
   background: color-mix(in srgb, var(--accent-ink) 88%, var(--ink));
+}
+
+/* A destructive action keeps its semantic color with any accent or material. */
+:root button.primary.danger:enabled {
+  background: var(--red);
+  color: var(--bg);
+}
+:root button.primary.danger:enabled:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--red) 86%, var(--ink));
+}
+:root button.secondary.danger:enabled,
+:root .settings .settings-scroll .group button.secondary.danger:enabled {
+  color: var(--red);
+  background: color-mix(in srgb, var(--red) 11%, transparent);
+  box-shadow: none;
+  &:is(:hover, :focus-visible) {
+    background: color-mix(in srgb, var(--red) 19%, transparent);
+  }
 }

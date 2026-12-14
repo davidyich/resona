@@ -1,4 +1,5 @@
 import { summaryPromptFor, t, type UiLanguage } from './i18n'
+export type LibraryProtection = 'plain' | 'recovered' | 'system'
 export type Kind = 'meeting' | 'note' | 'dictation'
 export type Channel = 'system' | 'mic'
 export type Model = import('../speech/types').ModelId
@@ -24,6 +25,16 @@ export const objectLabels = {
   },
 } as const
 export type TopicType = keyof typeof objectLabels
+export function topicName(type: TopicType) {
+  return {
+    person: t('Человек', 'Person'),
+    project: t('Проект', 'Project'),
+    term: t('Термин', 'Term'),
+    fact: t('Факт', 'Fact'),
+    task: t('Задача', 'Task'),
+    custom: t('Свой тип', 'Custom type'),
+  }[type]
+}
 export type TopicEvidence = { at: number; channel: Channel; quote: string }
 export interface Topic {
   channel?: Channel
@@ -33,6 +44,7 @@ export interface Topic {
   at: number
   done?: boolean
   inProgress?: boolean
+  status?: string
   scheduledAt?: number
   durationMinutes?: number
   priority?: 'low' | 'normal' | 'raised' | 'high'
@@ -40,11 +52,13 @@ export interface Topic {
   tags?: string[]
   customType?: string
   description?: string
+  aliases?: string[]
   related?: string[]
   origin?: 'manual' | 'analysis'
   evidence?: TopicEvidence[]
 }
 export interface Segment {
+  turnStart?: boolean
   speaker?: number
   channel: Channel
   start: number
@@ -72,10 +86,12 @@ export interface Entry {
   suggestions?: Topic[]
   objectRecord?: true
   analysisSummary?: string
+  originalDictation?: string
   duration: number
   status: 'recording' | 'importing' | 'processing' | 'ready' | 'pending' | 'failed'
   dayKey?: string
   digestKey?: string
+  summarySources?: string[]
   endedAt?: number
   message?: string
   deleted?: boolean
@@ -84,7 +100,7 @@ export interface Entry {
 }
 export type Secrets = Record<Provider | 'token' | 'passphrase', string>
 export const defaultPrompt = summaryPromptFor('en')
-export type Probe = Model | 'provider' | 'assistant' | 'github'
+export type Probe = Model | 'provider' | 'assistant' | 'cleanup' | 'github'
 export type ProbeResult = { ok: boolean; message: string }
 export interface CalendarEvent {
   id: string
@@ -136,6 +152,7 @@ export type Schedule = {
   weekday: number
   provider: Provider
   model: string
+  effort?: Effort
   prompt: string
 }
 const schedule = (): Schedule => ({
@@ -151,6 +168,8 @@ export type Effort = 'auto' | 'none' | 'low' | 'medium' | 'high'
 export function effortChoices(provider: Provider, model: string): Effort[] {
   if (provider === 'deepseek' && /^deepseek-v4/i.test(model)) return ['auto', 'none', 'low', 'high']
   if (provider === 'openrouter') return ['auto', 'none', 'low', 'medium', 'high']
+  if (provider === 'openai' && /^gpt-6(?:[.-]|$)/i.test(model) && !/-(chat|pro)/i.test(model))
+    return ['auto', 'none', 'low', 'medium', 'high']
   if (provider === 'openai' && /^(gpt-[56]|o[134])/i.test(model) && !/-(chat|pro|luna)/i.test(model))
     return ['auto', 'low', 'medium', 'high']
   return ['auto']
@@ -159,8 +178,10 @@ export const defaults = {
   sectionOrder: [...sections],
   uiLanguage: 'en' as UiLanguage,
   showObjects: false,
+  markdownObjects: false,
   showVocabulary: true,
   showTasks: true,
+  taskStatuses: [] as { id: string; name: string }[],
   showCalendar: true,
   showDictations: true,
   calendarView: 'day' as 'day' | 'week',
@@ -174,6 +195,9 @@ export const defaults = {
   meeting: 'whisper' as 'whisper' | 'openai',
   autoTranscribe: true,
   dictation: 'parakeet' as 'parakeet' | 'gigaam' | 'gigaam4',
+  dictationCleanup: false,
+  cleanupProvider: 'openai' as Provider,
+  cleanupModel: 'gpt-6-luna',
   cloudModel: 'whisper-1' as 'whisper-1' | 'gpt-transcribe',
   silence: true,
   quietMinutes: 5,
@@ -192,6 +216,10 @@ export const defaults = {
   autoIndex: false,
   objectMode: 'review' as 'off' | 'review' | 'automatic',
   assistantEnabled: false,
+  assistantEffort: { openai: 'auto', openrouter: 'auto', deepseek: 'auto', polza: 'auto' } as Record<
+    Provider,
+    Effort
+  >,
   assistantProvider: 'openai' as Provider,
   assistantModel: 'gpt-4.1-mini',
   assistantModels: {
@@ -262,6 +290,8 @@ export interface Snapshot {
   mac: boolean
   outsideApplications: boolean
   canUninstall?: boolean
+  libraryProtection: LibraryProtection
+  markdownError?: boolean
   models: { id: Model; installed: boolean; bytes: number }[]
   downloads: Partial<Record<Model, number>>
   downloadSpeeds?: Partial<Record<Model, number>>
@@ -276,16 +306,25 @@ export interface Snapshot {
   summarizing?: boolean
   analyzing: string[]
 }
+// A visible library receives recordings again only when a record or media changes.
+export type WindowState = Omit<Snapshot, 'entries' | 'media'>
 export type AccessState = Pick<
   Snapshot,
   'mac' | 'outsideApplications' | 'permissions' | 'verified' | 'signal'
 > & {
-  prefs: Pick<Preferences, 'hotkey' | 'handsFreeHotkey'> & Partial<Pick<Preferences, 'listen'>>
+  prefs: Pick<Preferences, 'hotkey' | 'handsFreeHotkey'> &
+    Partial<Pick<Preferences, 'listen' | 'micId'>>
 }
 export type BootState =
   | ({ phase: 'setup'; language: UiLanguage; resumeAccess?: boolean } & AccessState)
   | ({ phase: 'locked'; language: UiLanguage } & AccessState)
-  | { phase: 'opening'; error: string; language: UiLanguage; mac: boolean }
+  | {
+      phase: 'opening'
+      error: string
+      language: UiLanguage
+      mac: boolean
+      libraryProtection: LibraryProtection
+    }
 
 export type SupportPage = 'help' | 'updates'
 export type UpdateState = {
@@ -308,6 +347,7 @@ export type Command =
       action: 'status' | 'check' | 'download' | 'cancel' | 'open' | 'releases' | 'forget'
     }
   | { op: 'setupAccess'; language: UiLanguage }
+  | { op: 'microphone'; id: string }
   | { op: 'dictationShortcut'; value: string; mode?: 'hold' | 'handsFree' }
   | { op: 'vocabularySample'; language: 'ru' | 'en' }
   | { op: 'stopImports' | 'dismissImports' | 'transcribeImports' }
@@ -322,6 +362,7 @@ export type Command =
         | 'stop'
         | 'keep'
         | 'pause'
+        | 'openObjectsFolder'
         | 'microphones'
         | 'apps'
         | 'sync'
@@ -348,7 +389,9 @@ export type Command =
     }
   | { op: 'cleanupModels'; uninstall?: boolean }
   | { op: 'uiLanguage'; value: UiLanguage }
-  | { op: 'unlock' }
+  | { op: 'unlock'; password?: string }
+  | { op: 'libraryEncryption'; enabled: boolean }
+  | { op: 'copyLibraryPassword' }
   | { op: 'initialize'; language?: UiLanguage; skip?: boolean }
   | { op: 'repairAccess'; what: 'keys' | 'system' | 'mic' }
   | { op: 'access'; what: 'mic' | 'system' | 'keys' }
@@ -358,7 +401,7 @@ export type Command =
   | { op: 'library'; access?: boolean }
   | { op: 'recordMode'; value: 'meeting' | 'note' }
   | { op: 'window'; action: 'hide' | 'minimize' | 'maximize' }
-  | { op: 'input'; input: AudioInput }
+  | { op: 'input'; input: AudioInput; micId?: string }
   | {
       op: 'start'
       kind: Exclude<Kind, 'dictation'>
@@ -370,7 +413,7 @@ export type Command =
   | { op: 'settings'; prefs: Partial<Preferences>; keys?: Partial<Secrets> }
   | { op: 'probe'; target: Probe; prefs: Preferences; keys: Partial<Secrets> }
   | { op: 'copyPhrase'; value?: string }
-  | { op: 'reviewObjects'; id: string; revision: number; accepted: string[] }
+  | { op: 'reviewObjects'; id: string; revision: number; accepted: string[]; rejected: string[] }
   | { op: 'search'; query: string }
   | { op: 'ask'; question: string; history: { role: 'user' | 'assistant'; content: string }[] }
   | { op: 'createObject'; object: Topic; fromAssistant?: boolean }
@@ -393,7 +436,7 @@ export interface Bridge {
   onProgress(cb: (progress: Record<string, number>) => void): () => void
   onDownloads(cb: (state: Pick<Snapshot, 'downloads' | 'downloadSpeeds'>) => void): () => void
   onBoot(cb: (state: BootState) => void): () => void
-  onState(cb: (s: Snapshot) => void): () => void
+  onState(cb: (s: Snapshot | WindowState) => void): () => void
   onLevel(cb: (s: CaptureState) => void): () => void
 }
 export function entry(kind: Kind, title: string, source: string): Entry {

@@ -11,11 +11,21 @@ import { Toggle, providers } from './common'
 import { Select } from './controls'
 
 type Props = { prefs: Preferences; patch: (p: Partial<Preferences>) => void }
-export function Reasoning({ prefs, patch }: Props) {
-  const { provider, models, effort } = prefs
-  const options = effortChoices(provider, models[provider])
-  if (options.length === 1) return null
-  const label = t('Глубина анализа', 'Reasoning effort')
+export function Reasoning({
+  provider,
+  model,
+  value,
+  onChange,
+  context,
+}: {
+  provider: Provider
+  model: string
+  value: Effort
+  onChange: (value: Effort) => void
+  context: string
+}) {
+  const options = effortChoices(provider, model.trim())
+  const label = t('Рассуждения', 'Reasoning')
   const labels = {
     auto: t('Как у модели', 'Model default'),
     none: t('Без рассуждений', 'Off'),
@@ -24,12 +34,13 @@ export function Reasoning({ prefs, patch }: Props) {
     high: t('Высокая', 'High'),
   }
   return (
-    <div className="row">
-      <strong>{label}</strong>
+    <div className="field">
+      {label}
       <Select
-        aria-label={label}
-        value={options.includes(effort[provider]) ? effort[provider] : 'auto'}
-        onChange={(event) => patch({ effort: { ...effort, [provider]: event.target.value as Effort } })}
+        aria-label={context + ' · ' + label}
+        disabled={options.length === 1}
+        value={options.includes(value) ? value : 'auto'}
+        onChange={(event) => onChange(event.target.value as Effort)}
       >
         {options.map((key) => (
           <option key={key} value={key}>
@@ -47,8 +58,8 @@ export function SummarySettings({ prefs, patch }: Props) {
       <h2>{t('Выжимки встреч', 'Meeting summaries')}</h2>
       <p className="hint">
         {t(
-          'ИИ получит текст встреч за день или 7 дней. Готовая заметка появится в разделе «Все записи».',
-          'AI receives meeting text for the day or the past 7 days. Find summaries in All recordings.',
+          'ИИ получит текст встреч за день или семь дней. Итоги доступны в «Все записи → Выжимки» и в календаре за последний день периода.',
+          'AI receives meeting text for the day or the past seven days. Find summaries under All recordings → Summaries and on the last day of the period in Calendar.',
         )}
       </p>
       {periods.map((period) => {
@@ -65,6 +76,7 @@ export function SummarySettings({ prefs, patch }: Props) {
           if (changes.enabled && !next.model) {
             next.provider = prefs.provider
             next.model = prefs.models[next.provider]
+            next.effort = prefs.effort[next.provider]
           }
           patch({ schedules: { ...prefs.schedules, [period]: next } })
         }
@@ -118,7 +130,11 @@ export function SummarySettings({ prefs, patch }: Props) {
                         aria-label={label + ' · ' + t('Провайдер', 'Provider')}
                         onChange={(e) => {
                           const provider = e.target.value as Provider
-                          change({ provider, model: prefs.models[provider] })
+                          change({
+                            provider,
+                            model: prefs.models[provider],
+                            effort: prefs.effort[provider],
+                          })
                         }}
                       >
                         {Object.entries(providers).map(([id, name]) => (
@@ -138,6 +154,13 @@ export function SummarySettings({ prefs, patch }: Props) {
                         onChange={(e) => change({ model: e.target.value })}
                       />
                     </label>
+                    <Reasoning
+                      context={label}
+                      provider={s.provider}
+                      model={s.model}
+                      value={s.effort ?? prefs.effort[s.provider]}
+                      onChange={(effort) => change({ effort })}
+                    />
                   </div>
                 </div>
                 <label className="field">

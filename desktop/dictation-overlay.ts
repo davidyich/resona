@@ -7,6 +7,7 @@ export type Indicator = {
   session: number
   language: 'ru' | 'en'
   phase: 'starting' | 'recording' | 'paused' | 'processing' | 'done' | 'failed'
+  noSpeech?: boolean
   handsFree: boolean
   elapsed: number
   mic: number
@@ -136,9 +137,10 @@ export class DictationOverlay {
   get processingId() {
     return this.state?.phase === 'processing' ? this.id : undefined
   }
-  finish(id: string, ok: boolean) {
+  finish(id: string, ok: boolean, noSpeech = false) {
     if (this.id !== id || !this.state) return
     this.state.phase = ok ? 'done' : 'failed'
+    this.state.noSpeech = noSpeech
     this.send()
     this.dismiss = setTimeout(
       () => {

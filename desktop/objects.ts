@@ -5,6 +5,20 @@ export const maxTopicTitle = 240
 export const maxTopicDescription = 3000
 export const maxCustomType = 60
 export const maxTopicLinks = 64
+export const maxTopicAliases = 32
+export function topicAliases(values: string[], title = '') {
+  const aliases = new Map<string, string>()
+  const canonical = normalizeTopicText(title)
+  for (const raw of values) {
+    const value = raw.trim().replace(/\s+/gu, ' ')
+    const key = normalizeTopicText(value)
+    if (key && key !== canonical && !aliases.has(key)) aliases.set(key, value)
+  }
+  return [...aliases.values()]
+}
+export function topicKeys(topic: Topic) {
+  return [topicKey(topic), ...(topic.aliases ?? []).map((title) => topicKey({ ...topic, title }))]
+}
 export const maxTaskTags = 24
 export const maxTaskTagLength = 48
 export function taskTags(values: string[]) {
@@ -103,6 +117,18 @@ export function topicValid(value: unknown): value is Topic {
     typeof o.title === 'string' &&
     Number.isFinite(o.at) &&
     (o.channel == null || o.channel === 'mic' || o.channel === 'system') &&
+    (o.status == null || (typeof o.status === 'string' && !!o.status && o.status.length <= 128)) &&
+    (o.aliases == null ||
+      (Array.isArray(o.aliases) &&
+        o.aliases.length <= maxTopicAliases &&
+        o.aliases.every(
+          (alias) =>
+            typeof alias === 'string' &&
+            !!alias.trim() &&
+            alias.length <= maxTopicTitle &&
+            !alias.includes(','),
+        ) &&
+        topicAliases(o.aliases, o.title).length === o.aliases.length)) &&
     (o.done == null || typeof o.done === 'boolean') &&
     (o.inProgress == null || typeof o.inProgress === 'boolean') &&
     (o.scheduledAt == null ||
