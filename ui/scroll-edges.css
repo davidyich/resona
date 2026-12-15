@@ -32,7 +32,7 @@
     aside nav,
     .calendar-grid-scroll,
     .calendar-editor-fields,
-    .recording-editor,
+    .recording-editor[data-scrollable],
     .recording-files-panel ul,
     .calendar-picker,
     .library-matches,
@@ -43,7 +43,7 @@
     .audio-sources,
     .mini .toast,
     dialog[open] > .modal,
-    textarea
+    textarea:not(.recording-editor textarea)
   ) {
     --sticky: 0px;
     --fade-depth: 14px;
@@ -64,10 +64,12 @@
       0px 14px,
       calc(100% - var(--fade-depth)) 100%;
   }
-  /* The search bar floats above the page, outside its scrollable content.
-     Preserve the scrollbar in the right gutter while fading the page. */
   main > .scroll:not(:has(.calendar-view, .settings)) {
     --fade-depth: max(14px, var(--library-fade));
+  }
+  /* Keep the scrollbar visible while the content fades. */
+  main > .scroll:not(:has(.calendar-view, .settings)),
+  .recording-editor[data-scrollable] {
     mask-image: var(--edge-mask), linear-gradient(black, black);
     mask-size:
       100% 100%,

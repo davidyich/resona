@@ -79,11 +79,16 @@ aside > .aside-recorder .recorder.dock.recording-workspace {
 }
 .recording-body {
   position: relative;
+  border-radius: 10px;
+}
+/* Keep the paperclip, scrollbar gutter and draft on a single unmasked surface. */
+.recording-body:where(:has(.recording-content:not([hidden]))) {
+  background: var(--subtle);
 }
 .recording-editor {
-  overflow: auto;
+  overflow: hidden auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
+  border-radius: 10px 10px 0 0;
 }
 .recorder.floating.recording-workspace .recording-kind {
   position: absolute;
@@ -148,8 +153,6 @@ aside > .aside-recorder .recorder.dock.recording-workspace {
   display: flex;
   flex: 1 0 auto;
   min-height: 48px;
-  border-radius: 10px 10px 0 0;
-  background: var(--subtle);
 }
 .recorder.recording-workspace .recording-notes {
   flex: 1;
@@ -162,12 +165,10 @@ aside > .aside-recorder .recorder.dock.recording-workspace {
 .recording-workspace .recording-notes::placeholder {
   color: var(--muted);
 }
-.recorder.recording-workspace .recording-draft-title:read-write:focus,
-.recording-content:has(.recording-notes:read-write:focus),
-.recording-editor:has(.recording-notes:read-write:focus) + .recording-attachment-actions {
+.recording-body:has(:where(textarea:read-write):focus) {
   background: var(--control-fill);
 }
-.recording-workspace.is-dragging :is(.recording-content, .recording-attachment-actions) {
+.recording-workspace.is-dragging .recording-body {
   background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 .recording-workspace button.icon:enabled:focus-visible:not(.stop, .recording-cancel),
@@ -181,8 +182,6 @@ aside > .aside-recorder .recorder.dock.recording-workspace {
   align-items: center;
   gap: 4px;
   color: var(--muted);
-  background: var(--subtle);
-  border-radius: 0 0 10px 10px;
 }
 .recording-attachment-actions .recording-attach {
   margin-left: auto;

@@ -341,16 +341,22 @@ function RecordingWorkspace({
   const capacity = Math.max(1, Math.floor((stripWidth - 71) / 29))
   const previewCount =
     files.length > capacity ? Math.max(1, Math.floor((stripWidth - 109) / 29)) : capacity
+  const editor = useRef<HTMLDivElement>(null)
   const fileActions = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const node = fileActions.current
-    if (!node) return
+    const viewport = editor.current
+    if (!node || !viewport) return
     const observer = new ResizeObserver(() => {
+      // Chromium can retain the last scroll mask when a long draft is shortened.
+      viewport.toggleAttribute('data-scrollable', viewport.scrollHeight > viewport.clientHeight)
       if (node.clientWidth) setStripWidth(node.clientWidth)
     })
     observer.observe(node)
+    observer.observe(viewport)
+    for (const child of viewport.children) observer.observe(child)
     return () => observer.disconnect()
-  }, [])
+  }, [confirm])
   useLayoutEffect(() => {
     const panel = filePanel.current
     if (!panel) return
@@ -528,7 +534,7 @@ function RecordingWorkspace({
         )}
       </div>
       <div className="recording-body">
-        <div className="recording-editor" inert={allFiles}>
+        <div ref={editor} className="recording-editor" inert={allFiles}>
           {confirm ? (
             title && (
               <div className="recording-draft-title" title={title}>
