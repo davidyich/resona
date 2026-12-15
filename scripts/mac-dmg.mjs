@@ -37,35 +37,42 @@ try {
     // Use dmgbuild's native settings so the opening scroll origin and Finder
     // chrome are explicit. The appdmg JSON format silently ignores those keys.
     `import json
-globals().update(json.loads(${JSON.stringify(JSON.stringify({
-      background,
-      format: 'UDZO',
-      icon_size: 88,
-      text_size: 13,
-      ...(existsSync(icon) ? { icon } : {}),
-      window_rect: [[100, 100], [580, 360]],
-      show_status_bar: false,
-      show_tab_view: false,
-      show_toolbar: false,
-      show_pathbar: false,
-      show_sidebar: false,
-      scroll_position: [0, 0],
-      arrange_by: null,
-      files: [app],
-      hide_extensions: ['Resona.app'],
-      symlinks: { Applications: '/Applications' },
-      icon_locations: {
-        'Resona.app': [145, 174],
-        Applications: [435, 174],
-        // Hidden entries share one position below the canvas. Keeping them
-        // out of the horizontal axis avoids shifting the background sideways
-        // when Finder has “Show hidden files” enabled.
-        ...Object.fromEntries(
-          ['.background.tiff', '.DS_Store', '.VolumeIcon.icns', '.fseventsd', '.Trashes']
-            .map((name) => [name, [290, 760]]),
-        ),
-      },
-    }))}))
+globals().update(json.loads(${JSON.stringify(
+      JSON.stringify({
+        background,
+        format: 'UDZO',
+        icon_size: 88,
+        text_size: 13,
+        ...(existsSync(icon) ? { icon } : {}),
+        window_rect: [
+          [100, 100],
+          [580, 360],
+        ],
+        show_status_bar: false,
+        show_tab_view: false,
+        show_toolbar: false,
+        show_pathbar: false,
+        show_sidebar: false,
+        scroll_position: [0, 0],
+        arrange_by: null,
+        files: [app],
+        // Hiding the extension writes FinderInfo to the signed bundle and breaks strict verification.
+        hide_extensions: [],
+        symlinks: { Applications: '/Applications' },
+        icon_locations: {
+          'Resona.app': [145, 174],
+          Applications: [435, 174],
+          // Hidden entries share one position below the canvas. Keeping them
+          // out of the horizontal axis avoids shifting the background sideways
+          // when Finder has “Show hidden files” enabled.
+          ...Object.fromEntries(
+            ['.background.tiff', '.DS_Store', '.VolumeIcon.icns', '.fseventsd', '.Trashes'].map(
+              (name) => [name, [290, 760]],
+            ),
+          ),
+        },
+      }),
+    )}))
 `,
   )
   // Use electron-builder's pinned dmgbuild directly for complete Finder options.
@@ -86,7 +93,14 @@ globals().update(json.loads(${JSON.stringify(JSON.stringify({
   })
   await withToolsetLock(() => run(join(vendor, 'dmgbuild'), '-s', config, 'Resona', target))
   run('hdiutil', 'verify', target)
-  run('codesign', '--verify', '--deep', '--strict', from)
+  const mount = join(stage, 'mounted')
+  mkdirSync(mount)
+  run('hdiutil', 'attach', '-nobrowse', '-readonly', '-mountpoint', mount, target)
+  try {
+    signing.verifyMacBundle(join(mount, 'Resona.app'))
+  } finally {
+    run('hdiutil', 'detach', mount)
+  }
 } finally {
   rmSync(stage, { recursive: true, force: true })
 }

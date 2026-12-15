@@ -121,6 +121,7 @@
   :root[data-glass='true']
     :is(
       button.secondary:enabled:not(.danger),
+      button.play:enabled,
       .floating .source-trigger,
       .audio-sources .audio-source-option[aria-pressed='true'],
       .rd-object-toolbar .rd-views button[aria-pressed='true'],
@@ -135,6 +136,7 @@
   :root[data-glass='true']
     :is(
       button.secondary:enabled:not(.danger),
+      button.play:enabled,
       .floating .source-trigger,
       .audio-source-option[aria-pressed],
       .rd-object-toolbar .rd-views button,
