@@ -337,12 +337,11 @@ function RecordingWorkspace({
   const filePanel = useRef<HTMLDivElement>(null)
   const filePanelId = useId()
   const [stripWidth, setStripWidth] = useState(compact ? 324 : 196)
-  // Cards advance by 29 px. The counter extends 17 px past the last card,
-  // including the 4 px already reserved at the end of the stack.
+  // Cards advance by 29 px. The corner button extends 5 px past the stack padding.
   const available = stripWidth - 71
   const capacity = Math.max(1, Math.floor(available / 29))
   const previewCount =
-    files.length > capacity ? Math.max(1, Math.floor((available - 13) / 29)) : capacity
+    files.length > capacity ? Math.max(1, Math.floor((available - 5) / 29)) : capacity
   const editor = useRef<HTMLDivElement>(null)
   const fileActions = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {

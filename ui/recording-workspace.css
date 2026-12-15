@@ -9,6 +9,8 @@
 .recorder.recording-workspace {
   --bar-control: 34px;
   --editor-inset: 8px;
+  --file-badge: 16px;
+  --file-overhang: 9px;
   flex-direction: column;
   align-items: stretch;
   gap: 4px;
@@ -216,6 +218,9 @@ aside > .aside-recorder .recorder.dock.recording-workspace {
 .recording-attachments li + li {
   margin-left: -9px;
 }
+.recording-attachments li:last-child {
+  anchor-name: --last-preview;
+}
 .recording-attachments li:is(:hover, :focus-within) {
   z-index: 2;
 }
@@ -262,61 +267,48 @@ aside > .aside-recorder .recorder.dock.recording-workspace {
 .recording-file-name {
   display: none;
 }
-.recording-workspace .recording-file-remove {
+.recording-workspace :is(.recording-file-remove, .recording-files-more) {
+  --hover: transparent;
   position: absolute;
-  top: -9px;
-  right: -9px;
   width: 25px;
   height: 25px;
   min-height: 0;
-  padding: 3px;
+  padding: 0;
   background: transparent;
   border-radius: 50%;
   z-index: 1;
 }
+.recording-workspace .recording-file-remove {
+  top: calc(-1 * var(--file-overhang));
+  right: calc(-1 * var(--file-overhang));
+}
+.recording-workspace .recording-files-more {
+  position-anchor: --last-preview;
+  bottom: calc(anchor(bottom) - var(--file-overhang));
+  right: calc(anchor(right) - var(--file-overhang));
+}
+.recording-file-remove svg,
+.recording-files-more > span {
+  box-sizing: border-box;
+  width: var(--file-badge);
+  height: var(--file-badge);
+  border-radius: 50%;
+  color: var(--bg);
+  box-shadow: 0 0 0 1px var(--bg);
+}
 .recording-file-remove svg {
   background: var(--muted);
-  color: var(--bg);
-  border-radius: 50%;
-  box-sizing: content-box;
   padding: 2px;
 }
 .recording-file-remove:is(:hover, :focus-visible) svg {
   background: var(--ink);
 }
-.recording-attachments:has(+ .recording-files-more) li:last-child {
-  .recording-file-format {
-    translate: -7px;
-  }
-  .recording-file-remove {
-    left: -5px;
-    right: auto;
-  }
-}
-.recording-workspace .recording-files-more {
-  --hover: transparent;
-  /* Cancel the stack padding and flex gap, then straddle the last card's edge. */
-  margin-left: calc(-8px - var(--bar-control) / 2);
-  z-index: 1;
-  flex: 0 0 var(--bar-control);
-  height: var(--bar-control);
-  min-height: var(--bar-control);
-  padding: 0;
-  border-radius: 50%;
-  background: transparent;
-}
 .recording-files-more > span {
   display: grid;
   place-items: center;
-  min-width: 24px;
-  height: 24px;
-  padding-inline: 5px;
-  border-radius: 99px;
-  font: var(--text-caption-strong);
-  font-variant-numeric: tabular-nums;
+  font: 600 9px/1 var(--font-sans);
+  letter-spacing: -0.3px;
   background: var(--ink);
-  color: var(--bg);
-  box-shadow: 0 0 0 1.5px var(--bg);
 }
 .recording-files-more:is(:hover, :focus-visible) > span {
   background: var(--accent-ink);
