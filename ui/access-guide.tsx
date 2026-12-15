@@ -191,8 +191,8 @@ export function AccessGuide({
           ) : step === 'keys' && s.prefs.listen === false ? (
             <p>
               {t(
-                'Включите диктовку в «Настройки → Клавиши и доступ».',
-                'Enable dictation in Settings → Shortcuts & access.',
+                'Включите диктовку в «Настройки → Система».',
+                'Enable dictation in Settings → System.',
               )}
             </p>
           ) : checkListener ? (

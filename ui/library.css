@@ -131,6 +131,10 @@
     var(--hairline),
     0 12px 40px light-dark(rgb(0 0 0 / 0.07), rgb(0 0 0 / 0.25));
 }
+.setup .scroll .content:has(.model-setup, .access-permissions) {
+  --setup-inset: clamp(20px, 5vw, 36px);
+  max-width: min(604px, calc(100% - 36px));
+}
 .setup .welcome {
   max-width: none;
 }

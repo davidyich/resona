@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { transcriptGroups } from '../ui/transcript'
+import { editParagraph, transcriptGroups } from '../ui/transcript'
 import type { Segment } from '../desktop/domain'
 
 const turn = (start: number, text: string, patch: Partial<Segment> = {}): Segment => ({
@@ -80,4 +80,31 @@ test('diarization keeps turn boundaries local without allocating meeting-wide id
   )
   assert.equal(first[0].end, first[1].first)
   assert.equal(second[0].end, second[1].first)
+})
+
+test('Inline paragraph edits keep phrase times and the words outside the edited span', () => {
+  const source = [turn(0, 'Мы решили'), turn(1500, 'исправить это'), turn(3000, 'в пятницу.')]
+  const changed = editParagraph(source, 'Мы решили сделать всё в пятницу.')
+  assert.equal(changed[0], source[0])
+  assert.equal(changed[2], source[2])
+  assert.equal(changed[1].text, 'сделать всё')
+  for (const text of [
+    'Мы отложили до пятницы.',
+    'Мы решили в пятницу.',
+    'Сначала мы решили исправить это в пятницу. Потом передумали.',
+  ]) {
+    const result = editParagraph(source, text)
+    assert.deepEqual(
+      result.map(({ text, ...timing }) => timing),
+      source.map(({ text, ...timing }) => timing),
+    )
+    assert.equal(
+      result
+        .map((e) => e.text)
+        .filter(Boolean)
+        .join(' '),
+      text,
+    )
+  }
+  assert.equal(source[1].text, 'исправить это')
 })

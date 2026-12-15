@@ -195,8 +195,8 @@ try {
   assert.equal(before.prefs.autoSync, false)
   assert.equal(before.prefs.repo, '')
   assert.equal(
-    await page.getByRole('switch', { name: 'Whisper Large v3' }).getAttribute('aria-checked'),
-    'false',
+    await page.getByRole('combobox', { name: 'Модель расшифровки' }).innerText(),
+    'Выбрать позже',
   )
   assert.equal(existsSync(join(profile, 'models')), false)
   await page.getByRole('button', { name: 'Пропустить', exact: true }).click()
@@ -223,6 +223,7 @@ try {
   assert.equal(await page.locator('.library-input').count(), 0)
   await page.getByRole('button', { name: 'Импорт', exact: true }).click()
   await page.getByText('Ожидает расшифровки', { exact: true }).waitFor()
+  await page.locator('.list-item').getByText('Импортировано', { exact: true }).waitFor()
   await page.locator('.library-input').waitFor()
   const item = await page.evaluate(
     async () => (await window.resona.invoke({ op: 'snapshot' })).entries[0],
@@ -403,7 +404,7 @@ try {
     false,
   )
   await assertNoKeyStore(app)
-  await page.getByRole('button', { name: 'Как подключить другое устройство или агента' }).click()
+  await page.getByRole('button', { name: 'Как подключить' }).click()
   await page.getByRole('dialog', { name: 'Другое устройство или агент' }).waitFor()
   await page.keyboard.press('Escape')
   await settingsTab('Оформление').click()
@@ -734,7 +735,7 @@ try {
       console.log(id, result.message)
     }
 
-    await invoke({ op: 'settings', prefs: { autoTranscribe: true } })
+    await invoke({ op: 'settings', prefs: { meeting: 'whisper', autoTranscribe: true } })
     const sample = JSON.parse(readFileSync('assets/voice-test.json', 'utf8'))
     const audio = (language) => gunzipSync(Buffer.from(sample[language], 'base64'))
     if (hosted) {

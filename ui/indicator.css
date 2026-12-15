@@ -75,6 +75,9 @@ body {
   font-variant-numeric: tabular-nums;
 }
 #wave {
+  /* The edge mask clips transformed bars to the box. Reserve their full
+     peak-to-peak height, even though each unscaled bar is only 2px tall. */
+  height: 24px;
   mask-image: linear-gradient(to right, transparent, black 14%, black 86%, transparent);
   flex: 1;
   display: flex;
@@ -85,6 +88,7 @@ body {
 #wave i {
   background: #fff;
   display: block;
+  flex: none;
   width: 2px;
   height: 2px;
   border-radius: 1px / 0.35px;
@@ -147,12 +151,24 @@ button:disabled {
   opacity: 1;
   transform: none;
 }
-#pill[data-phase='processing']::before {
-  content: '';
-  position: absolute;
-  inset: -85px -6px;
-  background: conic-gradient(#84dcff, #cca7fd, #ffa1ba, #ffde97, #89e3bc, #84dcff);
-  animation: turn 3s linear infinite;
+#processing-indicator {
+  display: none;
+  flex: none;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 1.5px solid #fff4;
+  border-top-color: currentColor;
+  border-right-color: currentColor;
+}
+#pill[data-phase='processing'] #processing-indicator {
+  display: block;
+  animation: spin 800ms linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(1turn);
+  }
 }
 #pill[data-phase='done'] {
   width: 138px;
@@ -171,11 +187,6 @@ button:disabled {
   to {
     opacity: 0;
     transform: translateY(4px) scale(0.96);
-  }
-}
-@keyframes turn {
-  to {
-    transform: rotate(360deg);
   }
 }
 @media (prefers-reduced-motion: reduce) {

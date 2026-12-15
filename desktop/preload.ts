@@ -51,5 +51,5 @@ contextBridge.exposeInMainWorld('resona', bridge)
 
 if (location.hash === '#mini')
   observeMaterialSurfaces(
-    '.recorder.floating, .audio-sources:popover-open, .rs-popover:popover-open, .hint-bubble:popover-open, .toast, dialog:modal',
+    '.recorder.floating, .audio-sources:has(.audio-sources-content), .rs-popover:popover-open, .hint-bubble:popover-open, .toast, dialog:modal',
   )

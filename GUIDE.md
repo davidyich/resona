@@ -1,4 +1,4 @@
-# Using Resona 0.1.19
+# Using Resona 0.1.20
 
 [Русский](GUIDE.ru.md) · [Installation](INSTALL.md) · [Установка](INSTALL.ru.md)
 
@@ -6,15 +6,15 @@
 
 Resona starts in Russian on a Russian-language system and in English elsewhere. By default, the theme follows the system, the accent is blue and transparency is off. Change the theme, accent, transparency or language under **Settings → Appearance**. Speech language is a separate setting. **Translucency** also applies to the compact recorder, dictation indicator and pop-ups. Background blur depends on system support and transparency settings. On Mac, the Dock icon follows the selected theme.
 
-First-run setup covers access, separate hold and hands-free dictation shortcuts, and speech models. Configure both shortcuts before finishing setup or later in **Settings → Shortcuts & access**. Sync is optional and is configured later in **Settings → Data → GitHub sync**.
+First-run setup covers access, separate hold and hands-free dictation shortcuts, and speech models. Configure both shortcuts before finishing setup or later in **Settings → System**. Sync is optional and is configured later in **Settings → Data → GitHub sync**.
 
 In Windows setup, keep **System default** or choose a specific microphone before testing audio. Updates and installing over the app preserve setup. The Windows uninstaller and **Remove Resona and models** on Mac reset setup for the next install. Moving just the app to the Trash can leave setup data in place.
 
-On Windows, **Settings → Shortcuts & access → Check audio** checks the microphone and system audio without saving a recording. If both work, leave Windows settings as they are. If the microphone is unavailable, enable microphone access for desktop apps through the offered system-settings link. This is a shared Windows setting; Resona may not have a separate entry. System audio uses WASAPI and needs no screen-recording permission. If it is silent, play music; if the source cannot open, check the Windows output device in Sound settings. Windows may prevent dictation from inserting text into an app running with higher privileges.
+On Windows, **Settings → System → Check audio** checks the microphone and system audio without saving a recording. If both work, leave Windows settings as they are. If the microphone is unavailable, enable microphone access for desktop apps through the offered system-settings link. This is a shared Windows setting; Resona may not have a separate entry. System audio uses WASAPI and needs no screen-recording permission. If it is silent, play music; if the source cannot open, check the Windows output device in Sound settings. Windows may prevent dictation from inserting text into an app running with higher privileges.
 
-On a Mac, allow the microphone, device control for dictation insertion, and Screen & System Audio Recording for meeting audio. Resona saves audio, not screen images. **Settings → Shortcuts & access** opens the relevant system settings and provides checks. After changing access, restart Resona if macOS asks you to. If you use Fn for dictation, set the Fn or Globe key action to **Do Nothing** in macOS Keyboard settings. Switch off **Dictation in any app** to hide both dictation shortcuts.
+On a Mac, allow the microphone, device control for dictation insertion, and Screen & System Audio Recording for meeting audio. Resona saves audio, not screen images. **Settings → System** opens the relevant system settings and provides checks. After changing access, restart Resona if macOS asks you to. If you use Fn for dictation, set the Fn or Globe key action to **Do Nothing** in macOS Keyboard settings. Switch off **Dictation in any app** to hide both dictation shortcuts.
 
-In macOS 27.0–27.2, the dictation permission is called **Device Control and Data Access**. Earlier versions call it **Accessibility**. In **Settings → Shortcuts & access**, the **Dictation in any app** switch takes effect immediately. **Working** means the shortcut listener is active.
+In macOS 27.0–27.2, the dictation permission is called **Device Control and Data Access**. Earlier versions call it **Accessibility**. In **Settings → System**, the **Dictation in any app** switch takes effect immediately. **Working** means the shortcut listener is active.
 
 Use the copy in **Applications** and eject the installer disk. Using the same signing identity across updates helps macOS recognize the app and retain its permissions. When you switch from an ad hoc build or another signature, macOS may keep the switch on for the older app signature. If the switch is on but Resona still lacks access, click **Already enabled in macOS?** beside the affected permission, then **Reset and request**. Resona checks again and resets only its own permission for that section if access is still denied. Allow the copy in Applications, then return to Resona for an automatic check. Restart if macOS asks.
 
@@ -32,27 +32,35 @@ The **Note** tab shows your notes separately from the summary. When analyzing th
 
 Click a saved recording title to rename it. Press Enter to save or Escape to cancel. Transcribe, AI analysis and Delete are next to the date. AI can replace the default title and keeps any title you entered yourself.
 
-**Pause** stops both tracks until **Resume**. **Stop and save** saves the recording and starts transcription if automatic transcription is enabled. Hover over the recording controls to see their keyboard shortcuts. Assign meeting start, pause and stop shortcuts in **Settings → Shortcuts & access**.
+**Pause** stops both tracks until **Resume**. **Stop and save** saves the recording and starts transcription if automatic transcription is enabled. Hover over the recording controls to see their keyboard shortcuts. Assign meeting start, pause and stop shortcuts in **Settings → System**.
 
 To cancel a recording, click the × at the top and confirm with **Discard**. Resona removes the audio, notes and attached copies without transcription or analysis. Your original files stay in place. **Keep** returns to the recording. Stopping or discarding restores the panel to its previous size.
 
-Use the arrows at the top right to switch to the compact panel. Drag the panel by its grip, or by the top row while recording. Use the pin to keep it on top and the arrows to return to the library. Recording continues while the library is hidden. Clicking the menu-bar or tray icon hides or restores the current window. Its context menu provides recording controls and **Quit Resona**, which exits the app. On a Mac, ⌘Q hides Resona in the menu bar and removes it from the Dock by default. Change this in **Settings → Shortcuts & access → When I press ⌘Q**.
+Use the arrows at the top right to switch to the compact panel. Drag the panel by its grip, or by the top row while recording. Use the pin to keep it on top and the arrows to return to the library. Recording continues while the library is hidden. Clicking the menu-bar or tray icon hides or restores the current window. Its context menu provides recording controls and **Quit Resona**, which exits the app. In **Settings → System → App behavior**, choose **Hide in tray** (Windows), **Hide in Menu Bar** (Mac), or **Quit the app** when closing the window. On Mac this choice also applies to ⌘Q. **Open Resona at login** is off by default. Your system may ask for permission when you turn it on.
 
 ## Import and transcribe
 
+In **Settings → Voice**, download multiple models and choose separate defaults for meetings and dictation. Try GigaAM v4 for long Russian meetings and Whisper Turbo for English. Whisper Large v3 supports multilingual recordings. Whisper Small uses less storage. GigaAM v3 is for Russian only.
+
+Open a model picker to see accuracy and speed for the selected speech language. Auto-detect uses the interface language for these scores. Lower word error rates on the 100 FLEURS clips are better. Speed ranges from 1 to 5 based on Apple M5 measurements. Your recordings and device can give different results. [How we measured accuracy and speed](docs/speech-benchmarks.md).
+
 Drop files into the window or press **Import** in **All recordings**. Files imported while the **Notes** filter is selected become voice notes. Otherwise they become meetings. Recording filters appear according to the types present; **All** appears when there is more than one type. Search appears after the first recording. Supported files include WAV, MP3, WebM, M4A, AAC, FLAC, AIFF, Telegram OGG or Opus voice messages, and videos with audio. Resona extracts the first audio track from a video.
 
-Select several files at once or add more during an import. Resona processes them in order. The queue shows the current file, its position and transcription progress. If automatic transcription is off, press **Transcribe** in the queue after import.
+Select several files at once or add more during an import. Resona processes them in order. The queue shows the current file, its position and transcription progress. If automatic transcription is off, press **Transcribe** in the queue after import. The **Imported** label in the list distinguishes these files from recordings made in Resona. Click the error icon to see the issue for each file. If the audio was saved, **Retry** transcribes it without importing a second copy.
 
 **Stop** cancels the current operation and removes pending files from the queue. Original files and recordings already imported are kept. Restart cancelled transcription from the recording details. If file reading was cancelled before import finished, add that file again.
 
-Open a recording and press **Transcribe** to process it individually. Resona notifies you when the transcript is ready. In the recording details, choose a track, adjust playback speed, or click an utterance to play from that point. You can edit the transcript and notes, copy their text, and run AI analysis from the same view. Adjacent utterances from the same source are grouped for reading. Click a time to jump to the group, or edit the original segments individually.
+Open a recording and press **Transcribe**. With multiple models installed, use the arrow next to the button to choose a model for one recording or queue. This leaves your default unchanged. Transcribing again requires confirmation and only replaces the current text after a successful run.
+
+Click a timestamp to play from that point. You can select a track and adjust playback speed. Edit the text directly in the paragraph. Esc cancels the current field edit. Use **Save**, ⌘Enter on Mac or Ctrl+Enter on Windows to save changes. Timestamps are preserved. You can also edit notes, copy text and run AI analysis here.
+
+Open a recording and choose **Note → Edit with AI → Add a block**. Ask for the main points or a sequence of actions. Review the result, press **Append to note**, then **Save**. The original draft stays intact. **Edit text** lets you revise the whole note. Both modes send the instructions, current draft, recording notes and transcript of this recording to your configured AI provider.
 
 ## Dictate into another app
 
-On Windows, put the cursor in a text field, hold **Ctrl+Win**, speak and release either required modifier to finish. For hands-free dictation, press **Alt+D**, release the keys, speak and press **Alt+D** again to stop. Hold and hands-free shortcuts are independent and configurable in **Settings → Shortcuts & access**. Older Windows defaults, Alt+D and F8, migrate to this pair; other saved shortcuts stay. Choices made in the new two-shortcut setup survive later starts.
+On Windows, put the cursor in a text field, hold **Ctrl+Win**, speak and release either required modifier to finish. For hands-free dictation, press **Alt+D**, release the keys, speak and press **Alt+D** again to stop. Hold and hands-free shortcuts are independent and configurable in **Settings → System**. Older Windows defaults, Alt+D and F8, migrate to this pair; other saved shortcuts stay. Choices made in the new two-shortcut setup survive later starts.
 
-On a Mac, hold **Fn**, speak, then release it to finish. For hands-free dictation, press **Fn+Space** and release both keys. Press **Fn** or **Fn+Space** again to stop. Configure hold and hands-free separately in **Settings → Shortcuts & access**. The same shortcut cannot be assigned to both modes or to a meeting action.
+On a Mac, hold **Fn**, speak, then release it to finish. For hands-free dictation, press **Fn+Space** and release both keys. Press **Fn** or **Fn+Space** again to stop. Configure hold and hands-free separately in **Settings → System**. The same shortcut cannot be assigned to both modes or to a meeting action.
 
 The panel at the bottom of the screen shows microphone activity and recognition progress. After stopping, Resona inserts the result into the focused text field when possible. If focus changed or insertion failed, the text is kept in **Dictations**. Click the text to copy it, or use the playback control to listen when audio is available. **Dictate here** lets you check the microphone and model without a global shortcut. If the model detects no speech, the panel shows **No speech detected**.
 
@@ -67,6 +75,8 @@ Open **Dictionary** in the sidebar. Show, hide or reorder it in **Settings → S
 Review the variants and press **Add**. Changes are saved immediately. The pencil opens an existing entry for editing while preserving a draft for a new word. Vocabulary rules apply to new transcription and retranscription on that device.
 
 ## Search and chat
+
+Click the floating bar to expand it. Long queries wrap automatically. **Shift+Enter** adds a line. **Enter** opens the first search result or sends your question to the assistant. **Esc** collapses the bar.
 
 Press **⌘K** on a Mac or **Ctrl+K** on Windows. Search finds words in titles, notes, transcripts and objects without an API key. **Settings → Sections** lets you hide sections and reorder the sidebar by dragging the grips. Hidden Dictations are excluded from search and chat; the dictation shortcut still works. Search also finds objects by alias.
 
@@ -128,11 +138,15 @@ Resona processes overlapping audio segments and looks for pauses at their bounda
 
 ## Remove downloaded models or the app
 
-Open **Settings → Voice → Model storage → Remove all** to move every downloaded model to the trash. Recordings, transcripts and settings remain. Finish recording, processing, downloads and sync first. You can download models again.
+Open **Settings → Data → Delete data → Remove all** to move every downloaded model to the trash. Recordings, transcripts and settings remain. Finish recording, processing, downloads and sync first. You can download models again.
 
-The Windows EXE uninstaller removes the current user's models while retaining the library and settings; updates preserve models. For a portable ZIP copy, remove models inside Resona before deleting the app folder. On Mac, **Settings → Voice → Remove Resona and models** moves the installed `/Applications/Resona.app` and its models to the trash after confirmation, then closes the app. The library remains. Dragging only Resona.app to the trash in Finder while the app is closed leaves the models on disk. Empty the trash to reclaim space.
+The Windows EXE uninstaller removes the current user's models while retaining the library and settings; updates preserve models. For a portable ZIP copy, remove models inside Resona before deleting the app folder. On Mac, **Settings → Data → Delete data → Remove Resona and models** moves the installed `/Applications/Resona.app` and its models to the trash after confirmation, then closes the app. The library remains. Dragging only Resona.app to the trash in Finder while the app is closed leaves the models on disk. Empty the trash to reclaim space.
+
+To reset the app, open **Settings → Data → Delete data → Erase all data** and enter the exact phrase **Erase my data**. This erases the library, settings, keys, models and update cache, then returns Resona to first-run setup. The remote GitHub archive, original imported files and unrelated files remain.
 
 ## Keep data local or connect GitHub
+
+In **Settings → Data → Library folder**, use **Open** to open the folder or **Change…** to move it. New standard installations use `Documents/Resona`; existing installations keep their path until you explicitly move them. Choose an empty folder; if it is not empty, Resona creates a `Resona` subfolder. Confirm with **Move**. Resona checks and moves its source files, leaving unrelated files in place. In an unencrypted library, recordings use ordinary JSON and FLAC files, with notes and text also in a separate `<uuid>/transcript.txt`. When encryption is enabled, ordinary access to the files outside Resona is unavailable. Documents may be synced by iCloud or OneDrive. Uninstalling the app keeps the library; its path and encryption key are stored separately from `installation.json`.
 
 A clean installation on Mac or Windows starts with an unencrypted local library. Resona uses ordinary JSON and FLAC files, without `master.key` or a request to the system keychain. Anyone who can read the library folder can read recordings, settings, saved API keys, GitHub token and archive password, sync state and audio.
 
@@ -154,7 +168,7 @@ Sync is not part of first-run setup. To connect it later, open **Settings → Da
 4. **Auto-sync** defaults to every two minutes for a new connection. Select 5 or 10 minutes, daily or off if you prefer. Choose **Include audio** separately. **Test connection** checks access without uploading recordings. Select **Connect and sync** to save the connection and transfer the archive.
 5. On another computer, select **Existing archive** and enter the same repository, a token with access to it, and the archive password. Match the audio setting if you want to restore sound as well as text. The local library can already contain recordings: the first sync combines both libraries and keeps divergent versions separately. An empty local library receives the archive; an initialized empty archive receives local recordings. Models and provider keys are configured separately on each computer.
 
-The question marks inside Repository and Token open the corresponding GitHub pages. Use **Connect another device or agent** for instructions. The status bar shows an open or closed lock for the library and, when connected, the GitHub archive. Hover to check each copy’s encryption status. After sync, the bar also shows the time and, if space permits, the record counts. Automatic sync checks at launch and at the selected interval, waiting for recording and processing to finish.
+The question marks inside Repository and Token open the corresponding GitHub pages. Press **How to connect** for instructions on connecting another device or agent. The status bar shows an open or closed lock for the library and, when connected, the GitHub archive. Hover to check each copy’s encryption status. After sync, the bar also shows the time and, if space permits, the record counts. Automatic sync checks at launch and at the selected interval, waiting for recording and processing to finish.
 
 Choose archive encryption before connecting. It cannot change while connected. Turning it off makes archive contents readable to anyone with repository access. **Disconnect** asks for confirmation, removes the local token and archive password, and leaves recordings on the computer and GitHub. Simultaneous edits can produce two versions of a recording; previous remote versions remain in Git history. See the [archive format and sync details](sync/README.md).
 
@@ -167,6 +181,8 @@ Local speech models process audio on the device. OpenAI transcription sends audi
 Click **?** in the bottom right and select **Check for updates**. You can also use the menu bar or tray icon. Releases are published at [Resona releases](https://github.com/davidyich/resona/releases). Downloads and update checks do not require a GitHub token or GitHub CLI.
 
 The update window shows changes in the interface language. Select **Download**. Resona verifies the size and SHA-256 twice, on download and before opening. Save your changes and wait for recording, processing and sync to finish.
+
+Resona caches update installers in the user profile. If you close an installer, the next update check validates the cached package and opens it without downloading again. After the updated version starts, Resona removes its own cache; older downloads saved by the user are left untouched.
 
 On a Mac, **Update and restart** requires two notarized versions from the same Developer ID publisher and write access to the app and its folder. Resona verifies the new signature and version before handing off to the native updater. For builds without a notarized Developer ID signature, including ad hoc and self-signed builds, select **Open disk image**, drag Resona to Applications, confirm replacement, eject the image and reopen Resona from Applications.
 

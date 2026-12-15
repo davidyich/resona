@@ -17,11 +17,12 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'node:fs'
-import { join } from 'node:path'
+import { join, relative } from 'node:path'
 import { writeFile, unlink } from 'node:fs/promises'
 import { setImmediate } from 'node:timers/promises'
 import type { LibraryProtection } from './domain'
 import { t } from './i18n'
+import { managedTranscriptFile, transcriptFilename } from './readable-transcript'
 
 export interface Keychain {
   isAsyncEncryptionAvailable(): Promise<boolean>
@@ -56,6 +57,10 @@ const recordingFile = (name: string) =>
   (/^attachment-.+\.(bin|thumb)$/.test(name) && uuid.test(name.slice(11, name.lastIndexOf('.'))))
 const metadata = (name: string) =>
   uuid.test(name) || /^(settings|digest-(daily|weekly)|sync-[a-f0-9]{64})$/.test(name)
+const transcript = (name: string) => {
+  const parts = name.split('/')
+  return parts.length === 2 && uuid.test(parts[0]) && parts[1] === transcriptFilename
+}
 const markdown = (name: string) =>
   name.startsWith('Objects/') &&
   name.endsWith('.md') &&
@@ -74,7 +79,7 @@ const pathFor = (root: string, name: string, encrypted: boolean) =>
     root,
     encrypted
       ? (managedMarkdown(name) ? privateObject(name) : name) + '.box'
-      : name + (/\.(flac|md|bin|thumb)$/.test(name) ? '' : '.json'),
+      : name + (/\.(flac|md|bin|thumb|txt)$/.test(name) ? '' : '.json'),
   )
 
 function atomic(path: string, data: Buffer) {
@@ -199,15 +204,35 @@ function files(root: string, encrypted: boolean, includeAudio = true, key?: Buff
       if (!item.isDirectory()) throw inconsistent()
       // Keep opening the library proportional to record count, not the number of FLAC chunks.
       if (!includeAudio) continue
-      for (const audio of readdirSync(join(root, file), { withFileTypes: true })) {
-        const name = audio.name.replace(/\.box$/, '')
-        if (recordingFile(name)) add(file + '/' + name, join(root, file, audio.name), audio.isFile())
-      }
+      names.push(...recordingFiles(root, file, encrypted))
     } else if (file.endsWith('.box') || file.endsWith('.json')) {
       const name = file.replace(/\.(box|json)$/, '')
       if (!encrypted && file.endsWith('.box') && metadata(name)) throw new KeyStoreUnavailable()
       if (metadata(name)) add(name, join(root, file), item.isFile())
       else if (file.endsWith('.box')) throw inconsistent()
+    }
+  }
+  return names
+}
+
+function recordingFiles(root: string, id: string, encrypted: boolean) {
+  const directory = join(root, id)
+  try {
+    if (!lstatSync(directory).isDirectory()) throw inconsistent()
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
+    throw error
+  }
+  const names: string[] = []
+  for (const item of readdirSync(directory, { withFileTypes: true })) {
+    const name = item.name.replace(/\.box$/, '')
+    const key = id + '/' + name
+    const path = join(directory, item.name)
+    if (!encrypted && item.name === transcriptFilename) {
+      if (item.isFile() && managedTranscriptFile(path, id)) names.push(key)
+    } else if (recordingFile(name)) {
+      if (!item.isFile() || pathFor(root, key, encrypted) !== path) throw inconsistent()
+      names.push(key)
     }
   }
   return names
@@ -222,6 +247,14 @@ function recover(root: string, encrypted: boolean) {
   if (!Array.isArray(names)) throw inconsistent()
   for (const name of names) {
     if (typeof name !== 'string') throw inconsistent()
+    if (transcript(name)) {
+      const [id] = name.split('/')
+      if (!lstatSync(join(root, id)).isDirectory()) throw inconsistent()
+      // Derived copies are removed after the key commit, never duplicated as .box.
+      const plain = pathFor(root, name, false)
+      if ((!encrypted || existsSync(plain)) && !managedTranscriptFile(plain, id)) throw inconsistent()
+      continue
+    }
     if (managedMarkdown(name)) {
       const parts = name.split('/')
       for (let i = 1; i < parts.length; i++)
@@ -239,6 +272,13 @@ function recover(root: string, encrypted: boolean) {
     if (!lstatSync(pathFor(root, name, encrypted)).isFile()) throw inconsistent()
   }
   for (const name of names) {
+    if (transcript(name)) {
+      if (encrypted) {
+        const plain = pathFor(root, name, false)
+        if (existsSync(plain)) unlinkSync(plain)
+      }
+      continue
+    }
     const other = pathFor(root, name, !encrypted)
     if (existsSync(other)) {
       if (!lstatSync(other).isFile()) throw inconsistent()
@@ -262,6 +302,11 @@ function recover(root: string, encrypted: boolean) {
 export class LibraryStorage {
   #key?: Buffer
   #busy = false
+  #pendingWrites = 0
+  #root: string
+  get root() {
+    return this.#root
+  }
   get encrypted() {
     return !!this.#key
   }
@@ -269,11 +314,12 @@ export class LibraryStorage {
     return this.mode
   }
   private constructor(
-    readonly root: string,
+    root: string,
     private mode: LibraryProtection,
     private safe: Keychain,
     key?: Buffer,
   ) {
+    this.#root = root
     this.#key = key
   }
   static protection(root: string): LibraryProtection {
@@ -313,6 +359,58 @@ export class LibraryStorage {
   records() {
     return files(this.root, this.encrypted, false).filter((name) => uuid.test(name))
   }
+  managedFiles() {
+    this.assertWritable()
+    if (!lstatSync(this.root).isDirectory()) throw inconsistent()
+    const names = files(this.root, this.encrypted, true, this.#key).map((name) =>
+      relative(this.root, this.path(name)).split('\\').join('/'),
+    )
+    const key = join(this.root, 'master.key')
+    try {
+      if (!lstatSync(key).isFile()) throw inconsistent()
+      names.push('master.key')
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    }
+    return names.sort()
+  }
+  removeRecording(id: string) {
+    this.assertWritable()
+    if (!uuid.test(id)) throw inconsistent()
+    for (const name of recordingFiles(this.root, id, this.encrypted)) unlinkSync(this.path(name))
+    try {
+      rmdirSync(join(this.root, id))
+    } catch (error) {
+      if (!['ENOENT', 'ENOTEMPTY', 'EEXIST'].includes((error as NodeJS.ErrnoException).code ?? ''))
+        throw error
+    }
+  }
+  async relocate(move: (files: string[]) => Promise<string>) {
+    this.assertWritable()
+    if (this.#pendingWrites) throw inconsistent()
+    const names = this.managedFiles()
+    this.#busy = true
+    try {
+      const root = await move(names)
+      if (typeof root !== 'string' || !lstatSync(root).isDirectory()) throw inconsistent()
+      this.#root = root
+    } finally {
+      this.#busy = false
+    }
+  }
+  async erase(remove: (files: string[]) => Promise<void>) {
+    this.assertWritable()
+    if (this.#pendingWrites) throw inconsistent()
+    const names = this.managedFiles()
+    this.#busy = true
+    try {
+      await remove(names)
+    } catch (error) {
+      this.#busy = false
+      throw error
+    }
+    // Keep a successfully erased profile read-only until the application exits.
+  }
   path(name: string) {
     return pathFor(this.root, name, this.encrypted)
   }
@@ -331,6 +429,7 @@ export class LibraryStorage {
   // write has completed. Do not block the capture pipe on a large disk flush.
   async writeAttachment(name: string, raw: Buffer) {
     this.assertWritable()
+    this.#pendingWrites++
     const path = this.path(name)
     try {
       await writeFile(path, this.#key ? seal(this.#key, name, raw) : raw, {
@@ -341,10 +440,13 @@ export class LibraryStorage {
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') await unlink(path).catch(() => {})
       throw error
+    } finally {
+      this.#pendingWrites--
     }
   }
   async setEncryption(enabled: boolean, password?: string) {
     this.assertWritable()
+    if (this.#pendingWrites) throw inconsistent()
     if (this.mode === (enabled ? 'system' : 'plain')) return
     this.#busy = true
     try {
@@ -382,6 +484,7 @@ export class LibraryStorage {
     try {
       let lastYield = performance.now()
       for (const name of names) {
+        if (transcript(name)) continue
         const raw = this.read(name)
         const dest = pathFor(this.root, name, !!target)
         const data = target ? seal(target.key, name, raw) : raw

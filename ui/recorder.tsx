@@ -11,6 +11,7 @@ import {
 } from 'react'
 import {
   Mic,
+  MicOff,
   Video,
   Square,
   Pause,
@@ -1141,6 +1142,10 @@ function MeetingSources({
       <div className="audio-sources-footer">
         <Select
           aria-label={micLabel}
+          leadingIcon={
+            microphone === '__none__' ? <MicOff size={15} aria-hidden /> : <Mic size={15} aria-hidden />
+          }
+          title={devices.find((device) => device.id === microphone)?.name}
           value={microphone}
           disabled={saving}
           onChange={(event) => setMicrophone(event.target.value)}
@@ -1223,15 +1228,18 @@ function MicrophoneOptions({
             type="button"
             className="audio-source-option"
             aria-pressed={micId === id}
+            data-hint={id ? name : undefined}
             disabled={saving}
             onClick={() => void select(id)}
           >
+            <Mic size={15} aria-hidden />
             <span>{name}</span>
             {micId === id && <Check size={15} />}
           </button>
         ))}
         {missing && (
           <button type="button" className="audio-source-option" aria-pressed="true" disabled>
+            <MicOff size={15} aria-hidden />
             <span>{t('Устройство недоступно', 'Device unavailable')}</span>
             <Check size={15} />
           </button>

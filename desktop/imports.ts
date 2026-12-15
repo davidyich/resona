@@ -1,7 +1,7 @@
 import { stat } from 'node:fs/promises'
 import { basename, extname, isAbsolute } from 'node:path'
 import { setImmediate } from 'node:timers/promises'
-import { entry, type ImportStatus } from './domain'
+import { entry, type ImportStatus, type Preferences } from './domain'
 import { t } from './i18n'
 import { ingest } from './media'
 import type { Jobs } from './processing'
@@ -16,6 +16,8 @@ const empty = (): ImportStatus => ({
   ready: 0,
   pending: 0,
   failed: 0,
+  retryable: 0,
+  issues: [],
   file: '',
 })
 
@@ -39,19 +41,19 @@ export class ImportQueue {
   add(paths: string[], kind: FileJob['kind']) {
     return this.append(paths.map((path) => ({ path, kind })))
   }
-  transcribePending() {
+  transcribePending(model = this.vault.prefs.meeting) {
     if (this.busy) return
     const available = new Set(
       this.vault
         .all()
-        .filter((e) => e.status === 'pending')
+        .filter((e) => e.status === 'pending' || e.status === 'failed')
         .map((e) => e.id),
     )
     const work = this.pending
       .filter((id) => available.has(id) && this.vault.available(id))
       .map((id) => ({ id }))
     if (!work.length) return this.dismiss()
-    return this.append(work)
+    return this.append(work, model)
   }
   dismiss() {
     if (this.busy) return
@@ -67,13 +69,26 @@ export class ImportQueue {
     }
     return this.finished
   }
-  private append(work: Work[]) {
+  private append(work: Work[], model?: Preferences['meeting']) {
     if (!work.length) return
     if (this.controller?.signal.aborted)
       throw Error(t('Дождитесь остановки импорта.', 'Wait for imports to stop.'))
-    if (!this.busy) {
+    // Consecutive drops with auto-transcription off form one manual queue,
+    // even if the previous small file finished before the next drop.
+    const extend =
+      !model &&
+      !this.vault.prefs.autoTranscribe &&
+      this.status?.phase === 'complete' &&
+      !this.status.model &&
+      this.pending.length &&
+      work.every((item) => 'path' in item)
+    if (!this.busy && !extend) {
       this.pending = []
       this.status = empty()
+      // Pin the chosen engine for this batch. A preference change while importing
+      // must never route the remaining local files to an online service.
+      this.status.model =
+        model ?? (this.vault.prefs.autoTranscribe ? this.vault.prefs.meeting : undefined)
     }
     const state = this.status!
     for (const job of work) this.work.push(job)
@@ -86,8 +101,8 @@ export class ImportQueue {
   }
   private async run(state: ImportStatus, signal: AbortSignal) {
     try {
-      for (let cursor = 0; cursor < this.work.length && !signal.aborted; cursor++) {
-        const job = this.work[cursor]
+      while (this.work.length && !signal.aborted) {
+        const job = this.work[0]
         state.file = ''
         state.entryId = undefined
         try {
@@ -120,13 +135,18 @@ export class ImportQueue {
             state.entryId = id
             state.file = this.vault.get(id).title
           }
-          if (!('path' in job) || this.vault.prefs.autoTranscribe) {
+          if (state.model) {
             state.phase = 'waiting'
             this.update()
-            await this.jobs.transcribeImport(id, signal, (phase) => {
-              state.phase = phase
-              this.update()
-            })
+            await this.jobs.transcribeImport(
+              id,
+              signal,
+              (phase) => {
+                state.phase = phase
+                this.update()
+              },
+              state.model,
+            )
           }
           const result = this.vault.get(id)
           if (result.status === 'ready') state.ready++
@@ -137,27 +157,40 @@ export class ImportQueue {
         } catch (error) {
           if (signal.aborted) break
           state.failed++
-          state.lastError = [state.file, error instanceof Error ? error.message : String(error)]
-            .filter(Boolean)
-            .join(' · ')
+          state.issues.push({
+            file: state.file,
+            message: error instanceof Error ? error.message : String(error),
+          })
+          // Failed decoding has no saved recording. Failed ASR can reuse its audio.
+          if (
+            state.entryId &&
+            state.phase !== 'reading' &&
+            this.vault
+              .all()
+              .some((e) => e.id === state.entryId && (e.status === 'pending' || e.status === 'failed'))
+          ) {
+            this.pending.push(state.entryId)
+            state.retryable++
+          }
         }
         state.completed++
+        this.work.shift()
         // Yield even for a long sequence of unsupported paths so Stop remains responsive.
         if (state.completed % 25 === 0) await setImmediate()
       }
     } finally {
       if (signal.aborted) {
         // Already-imported files can be resumed without decoding them again.
-        for (const job of this.work.slice(state.completed)) {
+        for (const job of this.work) {
           if ('id' in job) this.pending.push(job.id)
         }
-        state.pending = this.pending.length
+        state.pending = this.pending.length - state.retryable
       }
       this.controller = undefined
       this.work = []
       state.entryId = undefined
       state.phase = signal.aborted ? 'stopped' : 'complete'
-      if (!signal.aborted && state.total === 1 && !state.failed) {
+      if (!signal.aborted && state.total === 1 && state.ready === 1) {
         this.status = undefined
         this.pending = []
       }

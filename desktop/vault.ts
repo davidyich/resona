@@ -1,5 +1,13 @@
 import { createHash, randomBytes } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, unlinkSync, rmSync, lstatSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  unlinkSync,
+  rmSync,
+  lstatSync,
+  readFileSync,
+} from 'node:fs'
 import { LibraryStorage, uuid, filename, type Keychain } from './library-storage'
 export { KeyStoreUnavailable, PasswordError } from './library-storage'
 import { t } from './i18n'
@@ -18,6 +26,7 @@ import { normalizeProviderPreferences } from './provider-settings'
 import { topicValid } from './objects'
 import { statusPatch, validTaskStatuses } from './task-status'
 import { updateObjectFiles } from './object-markdown'
+import { managedTranscriptFile, readableTranscript, transcriptFilename } from './readable-transcript'
 import type { SyncStore, SyncState } from '../sync'
 
 const maxCachedDigests = 2048
@@ -88,6 +97,10 @@ export class Vault {
   #digests = new Map<string, { mtime: number; size: number; digest: string }>()
   prefs: Settings
   markdownError = false
+  #transcriptErrors = new Set<string>()
+  get transcriptError() {
+    return !this.storage.encrypted && this.#transcriptErrors.size > 0
+  }
   #loading = true
   #revision = 0
   get revision() {
@@ -98,7 +111,7 @@ export class Vault {
   }
   static protection = LibraryStorage.protection
   static async open(root: string, safe: Keychain, password?: string) {
-    return new Vault(root, await LibraryStorage.open(root, safe, password))
+    return new Vault(await LibraryStorage.open(root, safe, password))
   }
   get libraryProtection() {
     return this.storage.protection
@@ -131,12 +144,21 @@ export class Vault {
         : undefined
     await this.storage.setEncryption(enabled, password)
     this.#digests.clear()
+    if (!enabled) this.refreshTranscripts()
     if (!enabled && this.prefs.markdownObjects) this.refreshMarkdown()
   }
-  private constructor(
-    readonly root: string,
-    private storage: LibraryStorage,
-  ) {
+  get root() {
+    return this.storage.root
+  }
+  async relocate(move: (files: string[]) => Promise<string>) {
+    await this.storage.relocate(move)
+    this.#availability.clear()
+    this.#digests.clear()
+  }
+  async erase(remove: (files: string[]) => Promise<void>) {
+    await this.storage.erase(remove)
+  }
+  private constructor(private storage: LibraryStorage) {
     const ids = storage.records()
     const { dense, style, ...saved } = this.json('settings') ?? {}
     const ordered = Array.isArray(saved.sectionOrder) ? saved.sectionOrder : []
@@ -167,11 +189,47 @@ export class Vault {
         })
     }
     this.#loading = false
+    this.refreshTranscripts()
     if (this.prefs.markdownObjects && (ids.length || existsSync(this.objectsFolder)))
       this.refreshMarkdown()
   }
   get objectsFolder() {
     return join(this.root, 'Objects')
+  }
+  managedFiles(): string[] {
+    return this.storage.managedFiles()
+  }
+  private refreshTranscripts(entry?: Entry) {
+    if (this.storage.encrypted) return
+    for (const item of entry ? [entry] : this.all()) {
+      this.#transcriptErrors.delete(item.id)
+      if (item.deleted || item.objectRecord || item.status === 'recording' || item.status === 'importing') continue
+      try {
+        this.storage.assertWritable()
+        const directory = join(this.root, item.id)
+        if (!existsSync(directory)) mkdirSync(directory, { mode: 0o700 })
+        if (!lstatSync(directory).isDirectory()) throw Error('Invalid transcript directory')
+        const key = item.id + '/' + transcriptFilename
+        const path = this.storage.path(key)
+        let present = false
+        try {
+          lstatSync(path)
+          present = true
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+        }
+        const text = readableTranscript(item)
+        if (present) {
+          if (!managedTranscriptFile(path, item.id))
+            throw Error('Transcript file is not managed by Resona')
+          if (readFileSync(path, 'utf8') === text) continue
+        }
+        this.storage.write(key, Buffer.from(text, 'utf8'))
+      } catch {
+        // A collision must not prevent other records from getting readable copies.
+        this.#transcriptErrors.add(item.id)
+      }
+    }
   }
   private refreshMarkdown() {
     if (this.libraryProtection !== 'plain') return
@@ -240,7 +298,7 @@ export class Vault {
     this.#index.set(e.id, e)
     this.#revision++
     this.#availability.delete(e.id)
-    if (e.deleted) rmSync(join(this.root, e.id), { recursive: true, force: true })
+    if (e.deleted) this.storage.removeRecording(e.id)
     else if (old && old.objects !== e.objects) {
       for (const { file } of old.objects ?? []) {
         if (file && !e.objects.some((o) => o.file?.id === file.id)) this.removeAttachment(e.id, file.id)
@@ -254,6 +312,7 @@ export class Vault {
       (old?.objects !== e.objects || old?.status === 'recording')
     )
       this.refreshMarkdown()
+    if (!this.#loading) this.refreshTranscripts(e)
     return e
   }
   update(id: string, patch: Partial<Entry>) {
@@ -289,7 +348,7 @@ export class Vault {
     checkId(id)
     this.storage.assertWritable()
     if (this.get(id).status !== status) throw Error('Recording already committed')
-    rmSync(join(this.root, id), { recursive: true, force: true })
+    this.storage.removeRecording(id)
     unlinkSync(this.storage.path(id))
     this.#index.delete(id)
     this.#revision++
@@ -303,6 +362,7 @@ export class Vault {
     return id + '/attachment-' + fileId + (preview ? '.thumb' : '.bin')
   }
   async addAttachment(id: string, fileId: string, bytes: Buffer, preview?: Buffer) {
+    this.storage.assertWritable()
     const key = this.attachmentKey(id, fileId, false)
     if (this.get(id).status !== 'recording') throw Error('Recording has ended')
     mkdirSync(join(this.root, id), { recursive: true, mode: 0o700 })
@@ -354,9 +414,13 @@ export class Vault {
     checkId(id)
     if (!filename.test(name)) throw Error('Неверное имя аудиофайла')
     if (data) {
+      this.storage.assertWritable()
       this.#digests.delete(id + '/' + name)
       this.#availability.delete(id)
-      mkdirSync(join(this.root, id), { recursive: true, mode: 0o700 })
+      const directory = join(this.root, id)
+      if (existsSync(directory) && !lstatSync(directory).isDirectory())
+        throw Error('Invalid audio directory')
+      mkdirSync(directory, { recursive: true, mode: 0o700 })
       this.storage.write(id + '/' + name, data)
       this.#revision++
       return data

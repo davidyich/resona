@@ -87,6 +87,7 @@
   height: var(--calendar-control-height);
   padding: 3px;
   border-radius: 9px;
+  background: var(--control-fill);
 }
 
 .calendar-view .calendar-today:hover:enabled {
@@ -99,6 +100,7 @@
   flex: none;
   padding-inline: 10px;
   border-radius: 9px;
+  background: var(--control-fill);
 }
 
 .calendar-view .calendar-picker {
@@ -613,18 +615,9 @@
   padding-block: 0;
   background: transparent;
 }
-/* Alpha fades the calendar field itself and cannot intercept pointer input.
-   Keep the scrollbar gutter opaque so its thumb remains visible. */
+/* Fade the scrollbar and its gutter together with the calendar field. */
 .calendar-view .calendar-grid-scroll {
-  mask-image:
-    linear-gradient(to bottom, #000 calc(100% - 28px), transparent), linear-gradient(#000, #000);
-  mask-size:
-    calc(100% - 10px) 100%,
-    10px 100%;
-  mask-position:
-    left top,
-    right top;
-  mask-repeat: no-repeat;
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
 }
 
 @container (max-width: 390px) {

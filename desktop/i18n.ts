@@ -12,6 +12,8 @@ export function setUiLanguage(value: UiLanguage) {
 export const locale = () => (current === 'en' ? 'en-US' : 'ru-RU')
 export const t = (ru: string, en: string) => (current === 'en' ? en : ru)
 
+export const eraseConfirmation = () => t('Стереть мои данные', 'Erase my data')
+
 function legacySummaryPromptFor(language: UiLanguage) {
   return language === 'en'
     ? 'Create a concise summary in English. Start with the main outcome. List decisions, open questions and next steps separately. Include task owners and deadlines when mentioned. Preserve names and technical terms. Do not invent facts.'

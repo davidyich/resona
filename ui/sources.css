@@ -12,7 +12,7 @@
 .audio-sources {
   position: fixed;
   inset: auto;
-  width: min(304px, calc(100vw - 18px));
+  width: min(248px, calc(100vw - 18px));
   margin: 0;
   padding: 6px;
   overflow: auto;
@@ -25,6 +25,10 @@
     0 1px 5px #191d2910;
   pointer-events: auto;
   -webkit-app-region: no-drag;
+}
+
+.audio-sources:has(.audio-sources-footer) {
+  width: min(272px, calc(100vw - 18px));
 }
 
 .audio-sources:popover-open {
@@ -40,7 +44,7 @@
 
 /* Native popovers remain in the top layer until both directions finish. */
 @media (prefers-reduced-motion: no-preference) {
-  :root .audio-sources {
+  :root:not(.mini) .audio-sources {
     opacity: 0;
     transform: translateY(4px) scale(0.985);
     transform-origin: bottom center;
@@ -50,11 +54,7 @@
       display 140ms allow-discrete,
       overlay 140ms allow-discrete;
   }
-  :root.open-below .audio-sources {
-    transform: translateY(-4px) scale(0.985);
-    transform-origin: top center;
-  }
-  :root .audio-sources:popover-open {
+  :root:not(.mini) .audio-sources:popover-open {
     opacity: 1;
     transform: translateY(0) scale(1);
     @starting-style {
@@ -62,10 +62,16 @@
       transform: translateY(4px) scale(0.985);
     }
   }
-  :root.open-below .audio-sources:popover-open {
+  /* The native blur stays at the final bounds. Only move the content inside it. */
+  :root.mini .audio-sources:popover-open .audio-sources-content {
+    translate: 0 0;
+    transition: translate 140ms var(--ease);
     @starting-style {
-      transform: translateY(-4px) scale(0.985);
+      translate: 0 var(--source-entry-offset, 4px);
     }
+  }
+  :root.mini.open-below .audio-sources {
+    --source-entry-offset: -4px;
   }
 }
 
@@ -139,14 +145,23 @@
   place-items: center;
   width: 15px;
   height: 15px;
-  border: 1px solid var(--line);
+  border: 1px solid color-mix(in srgb, var(--muted) 86%, var(--bg));
   border-radius: 4px;
 }
 
-.audio-source-option[aria-checked='true'] .audio-source-checkbox {
+.audio-sources .audio-source-option[role='checkbox']:is(:hover:enabled, :focus-visible) {
+  background: var(--control-hover);
+}
+.audio-source-option[aria-checked='false']:is(:hover, :focus-visible) .audio-source-checkbox {
   border-color: var(--ink);
-  background: var(--ink);
+}
+.audio-source-option[aria-checked='true'] .audio-source-checkbox {
+  border-color: var(--accent-ink);
+  background: var(--accent-ink);
   color: var(--bg);
+}
+.audio-source-checkbox > svg {
+  stroke-width: 2.5;
 }
 
 .audio-sources-footer {
@@ -162,6 +177,16 @@
 .audio-sources-footer > .rs-select {
   flex: 1;
   min-width: 0;
+}
+.audio-sources-footer .rs-trigger > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.audio-sources-footer .rs-control .rs-options {
+  width: 256px;
 }
 .audio-sources-footer .rs-trigger,
 .audio-sources-footer > .primary {

@@ -1,0 +1,31 @@
+.library-path,
+.erase-phrase {
+  display: block;
+  user-select: text;
+  -webkit-user-select: text;
+  overflow-wrap: anywhere;
+}
+.folder-actions {
+  --folder-action-height: 34px;
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.settings .library-folder .row .folder-actions button {
+  height: var(--folder-action-height);
+  min-height: var(--folder-action-height);
+}
+.erase-library .erase-phrase {
+  user-select: all;
+  -webkit-user-select: all;
+  margin: 4px 0 10px;
+}
+.erase-library input {
+  width: 100%;
+}
+@container main (width < 510px) {
+  .settings :is(.library-folder, .data-removal) .row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}

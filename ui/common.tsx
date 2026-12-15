@@ -52,9 +52,11 @@ export function sourceName(e: Entry) {
 export const modelNames = {
   silero: 'Silero VAD',
   whisper: 'Whisper Large v3',
+  whisperTurbo: 'Whisper Turbo',
+  whisperSmall: 'Whisper Small',
   parakeet: 'Parakeet Ultra',
-  gigaam: 'GigaAM v3 E2E-RNNT',
-  gigaam4: 'GigaAM v4 E2E-RNN-T',
+  gigaam: 'GigaAM v3',
+  gigaam4: 'GigaAM v4',
   sortformer: 'Sortformer',
   openai: 'OpenAI API',
 }

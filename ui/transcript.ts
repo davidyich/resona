@@ -29,3 +29,40 @@ export function transcriptGroups(segments: Segment[]): TranscriptGroup[] {
   }
   return groups
 }
+
+// An edit can span a number of timed phrases. Keep each untouched word with
+// its source phrase, distributing only the replacement across the affected span.
+// Never shrink the segment array: object evidence and seeking use its timestamps.
+export function editParagraph(original: Segment[], value: string) {
+  const words = value.trim().match(/\S+/gu) ?? []
+  const before = original.flatMap((segment, row) =>
+    (segment.text.match(/\S+/gu) ?? []).map((word) => ({ word, row })),
+  )
+  let left = 0
+  while (left < before.length && before[left].word === words[left]) left++
+  if (left === before.length && left === words.length) return original
+  let right = 0
+  while (
+    right < Math.min(before.length, words.length) - left &&
+    before[before.length - right - 1].word === words[words.length - right - 1]
+  )
+    right++
+
+  const texts = original.map(() => [] as string[])
+  const removed = before.length - left - right
+  const inserted = words.length - left - right
+  for (const [i, word] of words.entries()) {
+    const source =
+      i < left
+        ? i
+        : i >= words.length - right
+          ? i - inserted + removed
+          : left + Math.floor(((i - left) * removed) / inserted)
+    const row = before[source]?.row ?? before.at(-1)?.row ?? 0
+    texts[row].push(word)
+  }
+  return original.map((segment, row) => {
+    const text = texts[row].join(' ')
+    return text === segment.text ? segment : { ...segment, text }
+  })
+}

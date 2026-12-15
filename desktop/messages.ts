@@ -42,12 +42,12 @@ const messages = new Map<string, string>([
   ['Сначала завершите текущую запись', 'Finish the current recording first'],
   ['Выберите источник звука', 'Select an audio source'],
   [
-    'Разрешите микрофон в разделе «Клавиши и доступ»',
-    'Allow microphone access under Shortcuts & access',
+    'Разрешите микрофон в разделе «Настройки → Система»',
+    'Allow microphone access under Settings → System',
   ],
   [
-    'Разрешите системный звук в разделе «Клавиши и доступ»',
-    'Allow system audio under Shortcuts & access',
+    'Разрешите системный звук в разделе «Настройки → Система»',
+    'Allow system audio under Settings → System',
   ],
   ['Скачайте модель диктовки в настройках голоса', 'Download a dictation model in Voice settings'],
   [

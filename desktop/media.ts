@@ -1,4 +1,5 @@
 import { SilenceReminder } from './silence'
+import { t } from './i18n'
 import { spawn } from 'node:child_process'
 import { addAbortListener } from 'node:events'
 import { createInterface } from 'node:readline'
@@ -16,7 +17,28 @@ const binary = join(bin, process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg')
 const pcm = ['-f', 's16le', '-ar', '16000', '-ac', '1']
 const block = 16000 * 30
 const maxPendingTracks = 8
-export async function* importAudio(path: string, signal?: AbortSignal) {
+function decodeFailure(log: string, code: number | null) {
+  if (/matches no streams|does not contain any stream/i.test(log))
+    return t('В файле нет звуковой дорожки.', 'This file has no audio track.')
+  if (/permission denied|operation not permitted|no such file/i.test(log))
+    return t(
+      'Нет доступа к файлу. Проверьте права на чтение.',
+      'Cannot open the file. Check read permissions.',
+    )
+  if (/decoder .*not found|unknown decoder|unsupported codec|not implemented/i.test(log))
+    return t(
+      'Аудиокодек не поддерживается. Экспортируйте запись в WAV или FLAC.',
+      'Unsupported audio codec. Export the recording as WAV or FLAC.',
+    )
+  if (/ebml header|invalid data found|moov atom not found/i.test(log))
+    return t(
+      'Повреждён заголовок файла. Выберите полную запись с начала.',
+      'The file header is invalid. Choose the full recording from the beginning.',
+    )
+  return t('Не удалось прочитать аудио', 'Could not decode audio') + ' (FFmpeg ' + (code ?? '–') + ')'
+}
+
+export async function* importAudio(path: string, signal?: AbortSignal, recovered?: () => void) {
   signal?.throwIfAborted()
   const child = spawn(
     binary,
@@ -24,7 +46,10 @@ export async function* importAudio(path: string, signal?: AbortSignal) {
       '-nostdin',
       '-v',
       'error',
-      '-xerror',
+      // Browser recordings can end without a duration or index. Decode to EOF,
+      // allowing FFmpeg to resync after a bad packet instead of failing the file.
+      '-fflags',
+      '+discardcorrupt+genpts',
       '-protocol_whitelist',
       'file,pipe',
       '-i',
@@ -32,26 +57,49 @@ export async function* importAudio(path: string, signal?: AbortSignal) {
       '-map',
       '0:a:0',
       '-vn',
+      '-af',
+      'asetpts=N/SR/TB',
       ...pcm,
       'pipe:1',
     ],
     { windowsHide: true },
   )
+  let spawnError: NodeJS.ErrnoException | undefined
+  let diagnostics = ''
+  let damaged = false
+  child.stderr.setEncoding('utf8')
+  child.stderr.on('data', (data: string) => {
+    // Keep diagnostics bounded and never send local paths or media metadata to the UI.
+    diagnostics = (diagnostics + data).slice(-4096)
+    if (
+      /error (parsing|decoding|submitting)|invalid .*packet|corrupt|file ended prematurely|truncating packet/i.test(
+        diagnostics,
+      )
+    )
+      damaged = true
+  })
   const done = new Promise<number | null>((resolve) => {
     child.once('close', resolve)
-    child.on('error', () => {})
+    child.on('error', (error) => {
+      spawnError = error
+    })
   })
-  child.stderr.resume()
   const stop = () => {
     if (child.exitCode === null && child.signalCode === null && !child.killed) child.kill('SIGKILL')
   }
   const abort = signal && addAbortListener(signal, stop)
+  let timedOut = false
+  const idle = setTimeout(() => {
+    timedOut = true
+    stop()
+  }, 120_000).unref()
   child.once('close', () => abort?.[Symbol.dispose]())
   let size = 0
   try {
     let tail: Buffer | undefined
     for await (const buf of child.stdout) {
       signal?.throwIfAborted()
+      idle.refresh()
       size += buf.length
       // Pipe boundaries can split a 16-bit sample, particularly on Windows.
       const chunk = tail ? Buffer.concat([tail, buf]) : (buf as Buffer)
@@ -63,8 +111,25 @@ export async function* importAudio(path: string, signal?: AbortSignal) {
     if (tail) throw Error('Файл завершился на неполном аудиосэмпле')
     const code = await done
     signal?.throwIfAborted()
-    if (code !== 0 || !size) throw Error('Не удалось прочитать звуковую дорожку файла')
+    if (spawnError)
+      throw Error(
+        t('Не удалось запустить FFmpeg', 'Could not start FFmpeg') +
+          ' (' +
+          (spawnError.code ?? code) +
+          ')',
+      )
+    if (timedOut)
+      throw Error(
+        t(
+          'Декодер не отвечает. Повторите импорт.',
+          'The decoder stopped responding. Retry the import.',
+        ),
+      )
+    if (!size || (code !== 0 && (!damaged || code === null)))
+      throw Error(decodeFailure(diagnostics, code))
+    if (damaged) recovered?.()
   } finally {
+    clearTimeout(idle)
     stop()
     await done
     signal?.throwIfAborted()
@@ -311,7 +376,10 @@ export async function ingest(vault: Vault, id: string, path: string, signal?: Ab
   const flush = async () => {
     for (const t of saved.splice(0)) await saveTrack(vault, id, t.track, t.data, signal)
   }
-  for await (const chunk of importAudio(path, signal)) {
+  let damaged = false
+  for await (const chunk of importAudio(path, signal, () => {
+    damaged = true
+  })) {
     signal?.throwIfAborted()
     timeline.add('system', timeline.duration, chunk)
     await flush()
@@ -319,6 +387,7 @@ export async function ingest(vault: Vault, id: string, path: string, signal?: Ab
   signal?.throwIfAborted()
   timeline.finish()
   await flush()
+  if (damaged) vault.update(id, { incompleteAudio: true })
 }
 export async function renderAudio(
   vault: Vault,

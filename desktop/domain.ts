@@ -4,6 +4,7 @@ export type LibraryProtection = 'plain' | 'recovered' | 'system'
 export type Kind = 'meeting' | 'note' | 'dictation'
 export type Channel = 'system' | 'mic'
 export type Model = import('../speech/types').ModelId
+export const noSpeechMessage = 'Речь не распознана. Проверьте уровень звука и язык.'
 export type Provider = 'openai' | 'polza' | 'openrouter' | 'deepseek'
 export const objectLabels = {
   get person() {
@@ -119,6 +120,7 @@ export interface Entry {
   digestKey?: string
   summarySources?: string[]
   endedAt?: number
+  incompleteAudio?: boolean
   message?: string
   deleted?: boolean
   syncConflictOf?: string
@@ -218,7 +220,7 @@ export const defaults = {
     Provider,
     Effort
   >,
-  meeting: 'whisper' as 'whisper' | 'openai',
+  meeting: 'whisper' as import('../speech/types').MeetingModel,
   autoTranscribe: true,
   dictation: 'parakeet' as 'parakeet' | 'gigaam' | 'gigaam4',
   dictationCleanup: false,
@@ -294,11 +296,15 @@ export interface ImportStatus {
   ready: number
   pending: number
   failed: number
+  retryable: number
   file: string
   entryId?: string
-  lastError?: string
+  issues: { file: string; message: string }[]
+  model?: Preferences['meeting']
 }
 export interface Snapshot {
+  revision: number
+  appVersion: string
   imports?: ImportStatus
   recordMode: 'meeting' | 'note'
   input: AudioInput
@@ -320,8 +326,11 @@ export interface Snapshot {
   mac: boolean
   outsideApplications: boolean
   canUninstall?: boolean
+  libraryPath: string
+  startup: import('./startup').StartupState
   libraryProtection: LibraryProtection
   markdownError?: boolean
+  transcriptError?: boolean
   models: { id: Model; installed: boolean; bytes: number }[]
   downloads: Partial<Record<Model, number>>
   downloadSpeeds?: Partial<Record<Model, number>>
@@ -337,7 +346,7 @@ export interface Snapshot {
   analyzing: string[]
 }
 // A visible library receives recordings again only when a record or media changes.
-export type WindowState = Omit<Snapshot, 'entries' | 'media'>
+export type WindowState = Omit<Snapshot, 'entries' | 'media' | 'revision'>
 export type AccessState = Pick<
   Snapshot,
   'mac' | 'outsideApplications' | 'permissions' | 'verified' | 'signal'
@@ -385,6 +394,11 @@ export type Command =
   | { op: 'pickAttachments' | 'discardRecording'; id: string }
   | { op: 'removeAttachment' | 'attachmentPreview' | 'exportAttachment'; id: string; fileId: string }
   | { op: 'openLink'; id: string; topicId: string }
+  | { op: 'openReleaseLink'; url: string }
+  | { op: 'setStartup'; enabled: boolean }
+  | { op: 'startupSettings' | 'openLibraryFolder' | 'chooseLibraryFolder' | 'windowsApps' }
+  | { op: 'moveLibrary'; destination: string }
+  | { op: 'eraseData'; confirmation: string }
   | { op: 'guide'; doc: 'GUIDE' | 'INSTALL' }
   | {
       op: 'updates'
@@ -393,7 +407,8 @@ export type Command =
   | { op: 'setupAccess'; language: UiLanguage }
   | { op: 'microphone'; id: string }
   | { op: 'dictationShortcut'; value: string; mode?: 'hold' | 'handsFree' }
-  | { op: 'stopImports' | 'dismissImports' | 'transcribeImports' }
+  | { op: 'stopImports' | 'dismissImports' }
+  | { op: 'transcribeImports'; model?: Preferences['meeting'] }
   | { op: 'import'; kind?: 'meeting' | 'note' }
   | { op: 'dropFiles'; paths: string[]; kind: 'note' | 'meeting' }
   | {
@@ -409,7 +424,6 @@ export type Command =
         | 'apps'
         | 'sync'
         | 'dismiss'
-        | 'mini'
         | 'permissions'
         | 'captureDictation'
         | 'cancelDictationCapture'
@@ -431,6 +445,7 @@ export type Command =
       existing: boolean
     }
   | { op: 'cleanupModels'; uninstall?: boolean }
+  | { op: 'mini'; anchor?: { x: number; y: number; width: number; height: number } }
   | { op: 'uiLanguage'; value: UiLanguage }
   | { op: 'unlock'; password?: string }
   | { op: 'libraryEncryption'; enabled: boolean; password?: string }
@@ -475,8 +490,9 @@ export type Command =
       revision: number
     }
   | { op: 'delete'; id: string; revision?: number }
-  | { op: 'transcribe' | 'index'; id: string }
-  | { op: 'rewrite'; id: string; notes: string; instruction: string }
+  | { op: 'transcribe'; id: string; model?: Preferences['meeting'] }
+  | { op: 'index'; id: string }
+  | { op: 'rewrite'; id: string; notes: string; instruction: string; mode?: 'append' | 'replace' }
 export interface Bridge {
   attachFiles(id: string, files: File[]): Promise<void>
   importDropped(files: File[], kind: 'note' | 'meeting'): Promise<void>
@@ -487,7 +503,9 @@ export interface Bridge {
   onProgress(cb: (progress: Record<string, number>) => void): () => void
   onDownloads(cb: (state: Pick<Snapshot, 'downloads' | 'downloadSpeeds'>) => void): () => void
   onBoot(cb: (state: BootState) => void): () => void
-  onState(cb: (s: Snapshot | WindowState) => void): () => void
+  onState(
+    cb: (s: Snapshot | WindowState | import('./library-updates').EntryChanges) => void,
+  ): () => void
   onLevel(cb: (s: CaptureState) => void): () => void
 }
 export function entry(kind: Kind, title: string, source: string): Entry {

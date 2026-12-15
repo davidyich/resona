@@ -429,6 +429,7 @@
   :is(
     .group button,
     .sync-submit-buttons button,
+    .sync-guide-toggle,
     .sound-test button,
     .key-entry,
     .group .rs-trigger,
@@ -496,9 +497,6 @@
 }
 .settings .settings-scroll .section-hint {
   margin: 0;
-}
-.settings .settings-scroll .sync-settings .sync-guide-toggle {
-  min-height: var(--settings-control);
 }
 .settings .settings-scroll .sync-settings .sync-input input {
   box-shadow: var(--settings-lift);

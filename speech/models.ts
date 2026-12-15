@@ -28,6 +28,20 @@ const models = {
     bytes: 0x6376f940,
     sha256: '2fa1a5f179f8a511a53e2108db270aa4af3ce08cd976af4180e2854666bb4ba3',
   },
+  whisperTurbo: {
+    repo: 'whisper-large-v3-turbo-gguf',
+    revision: '18ada752005f5fddef499256f9a458d0b37a203a',
+    filename: 'whisper-large-v3-turbo-Q5_K_M.gguf',
+    bytes: 619_628_096,
+    sha256: '06fc9923c09fb3ae878ea12c34d1be3ed18fad039ab14b4b045c7b6c40af56b2',
+  },
+  whisperSmall: {
+    repo: 'whisper-small-gguf',
+    revision: '4afdc7942ecf1997f359deae48a63506b062eac4',
+    filename: 'whisper-small-Q8_0.gguf',
+    bytes: 269_751_136,
+    sha256: '9b9c8811bbcc82a7766f0fb0925614bdacb0923b2cc630daeac17108b655b860',
+  },
   parakeet: {
     repo: 'parakeet-ultra-gguf',
     revision: '39eeb55181f0d354fd934f06e92fd8d5037fed8e',

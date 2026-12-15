@@ -1,0 +1,17 @@
+.transcription-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.transcription-actions > button:is(.secondary, .primary) {
+  border-start-end-radius: 3px;
+  border-end-end-radius: 3px;
+}
+.transcription-actions > .rs-control > button.icon {
+  background: var(--control-fill);
+  border-start-start-radius: 3px;
+  border-end-start-radius: 3px;
+}
+.transcription-actions > .rs-control > button.icon:hover {
+  background: var(--control-hover);
+}

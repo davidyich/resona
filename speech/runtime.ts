@@ -27,18 +27,18 @@ export class ProcessLost extends Error {
 // libtranscribe registers a process-wide Koffi log callback. It must not outlive
 // its JS isolate. Never load it into the Electron main process or a worker thread.
 export class SpeechProcess {
-  private child = fork(join(__dirname, 'speech-worker.cjs'), [], {
-    execArgv: [],
-    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
-    serialization: 'advanced',
-    stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
-  })
   private pending?: { resolve: (value: unknown) => void; reject: (error: Error) => void }
   private closed = false
   private exited: Promise<void>
-  constructor() {
+  constructor(
+    private readonly child = fork(join(__dirname, 'speech-worker.cjs'), [], {
+      execArgv: [],
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+      serialization: 'advanced',
+      stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+    }),
+  ) {
     live.add(this)
-    const child = this.child
     child.on('message', (message: { value: unknown } | { error: string }) => {
       const task = this.pending
       this.pending = undefined
@@ -47,14 +47,23 @@ export class SpeechProcess {
       else task.resolve(message.value)
     })
     this.exited = new Promise<void>((resolve) => {
-      child.once('close', () => {
+      // A disconnected fork can exit without a subsequent close event. Waiting
+      // only for close retains the entire worker in live and blocks shutdown.
+      // Failed spawns, on the other hand, may only emit close.
+      const finish = () => {
+        child.off('exit', finish)
+        child.off('close', finish)
         this.fail()
         live.delete(this)
         resolve()
-      })
+      }
+      child.once('exit', finish)
+      child.once('close', finish)
     })
-    child.on('error', () => this.fail())
-    child.once('disconnect', () => this.fail())
+    // Losing IPC does not imply the native process has exited. Use the same
+    // bounded teardown as cancellation, even if a model call is stuck.
+    child.on('error', () => void this.close())
+    child.once('disconnect', () => void this.close())
   }
   private fail() {
     this.closed = true
@@ -69,6 +78,8 @@ export class SpeechProcess {
     if (!this.alive) throw new ProcessLost()
     if (this.pending) throw Error('Concurrent speech request')
     const abort = signal && addAbortListener(signal, () => void this.close())
+    // One RPC is at most one audio window, never an entire meeting.
+    const watchdog = setTimeout(() => void this.close(), 5 * 60_000).unref()
     try {
       const value = await this.send<T>(request)
       signal?.throwIfAborted()
@@ -80,6 +91,7 @@ export class SpeechProcess {
       }
       throw error
     } finally {
+      clearTimeout(watchdog)
       abort?.[Symbol.dispose]()
     }
   }
@@ -98,10 +110,15 @@ export class SpeechProcess {
   close() {
     if (!this.closed) {
       this.fail()
-      if (this.child.connected) this.child.send('dispose', () => {})
       const timer = setTimeout(() => this.child.kill('SIGKILL'), 2500)
       timer.unref()
       void this.exited.then(() => clearTimeout(timer))
+      try {
+        if (this.child.connected) this.child.send('dispose', () => {})
+      } catch {
+        // IPC can close between the connected check and send.
+        this.child.kill('SIGKILL')
+      }
     }
     return this.exited
   }
@@ -141,5 +158,6 @@ export class SpeechActivity {
   }
   close() {
     void this.process?.close()
+    this.process = undefined
   }
 }

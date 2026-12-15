@@ -1086,7 +1086,7 @@
   resize: none;
   background: transparent;
   field-sizing: content;
-  max-height: 64vh;
+  overflow: hidden;
   box-shadow: none;
   outline: none;
 }
@@ -1124,10 +1124,6 @@
     flex-wrap: wrap;
     width: calc(100% - 24px);
   }
-
-  .rd-dock > .library-bar-inline {
-    flex-basis: 100%;
-  }
 }
 @container main (width < 500px) {
   .rd-player {
@@ -1137,4 +1133,27 @@
   .rd-player-options {
     justify-content: flex-end;
   }
+}
+
+.rd-reply .rd-paragraph {
+  field-sizing: content;
+  display: block;
+  width: 100%;
+  min-height: 1lh;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 3px;
+  resize: none;
+  overflow: hidden;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  caret-color: var(--accent-ink);
+  overflow-wrap: anywhere;
+}
+.rd-reply .rd-paragraph:focus:not(:read-only) {
+  background: color-mix(in srgb, var(--accent) 5%, transparent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 5%, transparent);
 }

@@ -1457,7 +1457,7 @@ body,
 }
 .group,
 .rd-player {
-  --field-surface: var(--bg);
+  --field-surface: light-dark(var(--bg), var(--control-hover));
 }
 .group input:not([type='checkbox'], [type='range']) {
   background: var(--bg);

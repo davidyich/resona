@@ -227,6 +227,7 @@ async function recognizeAudio(
           if (input.equals(zero.subarray(0, input.length))) continue
           const result = await transcribe({
             model,
+            meeting: e.kind !== 'dictation',
             pcm: input,
             dir,
             language: p.language,

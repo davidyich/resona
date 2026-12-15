@@ -134,7 +134,7 @@
     :is(
       button.secondary:enabled:not(.danger),
       .floating .source-trigger,
-      .audio-source-option,
+      .audio-source-option[aria-pressed],
       .rd-object-toolbar .rd-views button,
       .calendar-navigation button,
       .calendar-today
@@ -241,6 +241,9 @@
 .calendar-editor-scope {
   background: var(--control-fill);
 }
+:root[data-glass='false'] :is(.segments, .calendar-editor-scope) {
+  background: var(--control-hover);
+}
 .segments .segment-thumb,
 .library-input .segments .segment-thumb,
 .calendar-editor-scope button[aria-pressed='true'] {
@@ -268,14 +271,6 @@
   backdrop-filter: var(--floating-filter);
   box-shadow: var(--floating-edge);
 }
-:root .library-input,
-:root .library-input:focus-within {
-  box-shadow: var(--hairline), var(--surface-edge);
-}
-:root .shell:not(.glass) .library-input:has(:focus-visible) {
-  background-color: color-mix(in srgb, var(--hover) 94%, var(--bg));
-}
-
 .toggle {
   background: color-mix(in srgb, var(--muted) 69%, var(--bg));
 }
@@ -376,7 +371,40 @@
   margin-right: auto;
 }
 .shell.windows .chrome .wordmark {
-  padding-inline-start: 10px;
+  padding-inline-start: 0;
+  font: var(--text-body-strong);
+  gap: 5px;
+  display: flex;
+}
+.aside-nav .chrome {
+  gap: 4px;
+}
+.aside-nav .chrome button.sidebar-version {
+  flex: none;
+  margin-inline: auto;
+  min-height: 0;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--control-fill);
+  color: var(--muted);
+  font: var(--text-caption-strong);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.aside-nav .chrome button.sidebar-version:hover:enabled {
+  color: var(--ink);
+  background: var(--control-hover);
+}
+.sidebar-version:focus-visible {
+  box-shadow: 0 0 0 2px var(--accent-ink);
+}
+.shell .chrome:has(.sidebar-version) :is(.frame-buttons, .wordmark) {
+  margin-right: 0;
+}
+@media (max-width: 780px) {
+  .aside-nav .chrome button.sidebar-version {
+    display: none;
+  }
 }
 .windows .wordmark .brand {
   width: 22px;
@@ -432,4 +460,12 @@ button.primary:hover:enabled {
     background: color-mix(in srgb, var(--red) 19%, transparent);
     box-shadow: none;
   }
+}
+
+.meta .import-origin {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font: var(--text-caption);
+  color: var(--muted);
+  background: var(--control-fill);
 }

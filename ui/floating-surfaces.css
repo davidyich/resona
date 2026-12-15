@@ -98,17 +98,29 @@
 
 /* Native geometry follows the final surface, without a moving rectangular
    backing while a top-layer popup enters. */
-:root.mini
-  :is(
-    .recorder.floating,
-    .toast,
-    .audio-sources:popover-open,
-    .rs-popover:popover-open,
-    .hint-bubble:popover-open,
-    dialog:modal
-  ) {
+:root.mini :is(.recorder.floating, .toast, .hint-bubble:popover-open, dialog:modal) {
   translate: none;
   transform: none;
   animation: none;
   transition: none;
+}
+
+/* Shaped compact windows need stable geometry while their popovers fade. */
+@media (prefers-reduced-motion: no-preference) {
+  :root.mini :is(.audio-sources, .rs-popover) {
+    translate: none;
+    opacity: 0;
+    transition:
+      opacity 140ms var(--ease),
+      display 140ms allow-discrete,
+      overlay 140ms allow-discrete;
+  }
+  :root.mini :is(.audio-sources, .rs-popover):popover-open {
+    translate: none;
+    opacity: 1;
+    @starting-style {
+      translate: none;
+      opacity: 0;
+    }
+  }
 }

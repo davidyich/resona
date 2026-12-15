@@ -30,35 +30,45 @@ try {
   const background = join(resources, 'background.tiff')
   run('tiffutil', '-cathidpicheck', ...images, '-out', background)
   const icon = join(app, 'Contents', 'Resources', 'icon.icns')
-  const config = join(stage, 'dmg.json')
+  const config = join(stage, 'dmg-settings.py')
   mkdirSync(dirname(target), { recursive: true })
   writeFileSync(
     config,
-    JSON.stringify(
-      {
-        title: 'Resona',
-        background,
-        format: 'UDZO',
-        'icon-size': 112,
-        'text-size': 14,
-        ...(existsSync(icon) ? { icon } : {}),
-        window: { size: { width: 680, height: 460 } },
-        contents: [
-          { x: 175, y: 210, type: 'file', path: app, name: 'Resona.app' },
-          { x: 505, y: 210, type: 'link', path: '/Applications', name: 'Applications' },
-          // Finder can reveal dotfiles globally. Keep the packager's own files
-          // beyond the opening viewport, even with hidden files enabled.
-          ...['.background.tiff', '.DS_Store', '.VolumeIcon.icns', '.fseventsd', '.Trashes'].map(
-            (name, index) => ({ x: 1000 + index * 160, y: 210, type: 'position', path: name, name }),
-          ),
-        ],
+    // Use dmgbuild's native settings so the opening scroll origin and Finder
+    // chrome are explicit. The appdmg JSON format silently ignores those keys.
+    `import json
+globals().update(json.loads(${JSON.stringify(JSON.stringify({
+      background,
+      format: 'UDZO',
+      icon_size: 88,
+      text_size: 13,
+      ...(existsSync(icon) ? { icon } : {}),
+      window_rect: [[100, 100], [580, 360]],
+      show_status_bar: false,
+      show_tab_view: false,
+      show_toolbar: false,
+      show_pathbar: false,
+      show_sidebar: false,
+      scroll_position: [0, 0],
+      arrange_by: null,
+      files: [app],
+      hide_extensions: ['Resona.app'],
+      symlinks: { Applications: '/Applications' },
+      icon_locations: {
+        'Resona.app': [145, 174],
+        Applications: [435, 174],
+        // Hidden entries share one position below the canvas. Keeping them
+        // out of the horizontal axis avoids shifting the background sideways
+        // when Finder has “Show hidden files” enabled.
+        ...Object.fromEntries(
+          ['.background.tiff', '.DS_Store', '.VolumeIcon.icns', '.fseventsd', '.Trashes']
+            .map((name) => [name, [290, 760]]),
+        ),
       },
-      null,
-      2,
-    ),
+    }))}))
+`,
   )
-  // Use electron-builder's pinned dmgbuild directly: its JSON supports
-  // position-only entries, which electron-builder's config schema rejects.
+  // Use electron-builder's pinned dmgbuild directly for complete Finder options.
   // dmgbuild writes .DS_Store without Finder, AppleScript or a GUI session.
   const require = createRequire(import.meta.url)
   const { downloadBuilderToolset } = require('app-builder-lib/out/util/electronGet.js')

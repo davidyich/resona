@@ -120,9 +120,12 @@ export function Suggestions({
         aria-label={t('Предложения. Проведите мышью для выбора.', 'Suggestions. Drag to select.')}
         onPointerMove={(event) => {
           if (!drag.current || !list.current) return
-          const bounds = list.current.getBoundingClientRect()
-          if (event.clientY < bounds.top + 32) list.current.scrollTop -= 18
-          else if (event.clientY > bounds.bottom - 32) list.current.scrollTop += 18
+          const page = list.current.closest<HTMLElement>('.scroll')
+          if (page) {
+            const bounds = page.getBoundingClientRect()
+            if (event.clientY < bounds.top + 32) page.scrollTop -= 18
+            else if (event.clientY > bounds.bottom - 32) page.scrollTop += 18
+          }
           const rows = [...list.current.querySelectorAll<HTMLButtonElement>('[data-index]')]
           const row = rows.find((row) => {
             const rect = row.getBoundingClientRect()

@@ -1,14 +1,57 @@
 import { Spinner } from './spinner'
-import { useEffect, useState } from 'react'
-import { ArrowUpRight, CheckCircle2, ChevronDown, Download, RefreshCw } from 'lucide-react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { ArrowUpRight, CheckCircle2, ChevronDown, Download, Github, RefreshCw } from 'lucide-react'
 import type { Command, SupportPage, UpdateState } from '../desktop/domain'
 import { t, uiLanguage } from '../desktop/i18n'
 import { releaseNotes } from '../desktop/release-notes'
 import { Modal, call, modelSize } from './common'
+import { ReleaseMarkdown } from './release-markdown'
 import './support.css'
 
 type Action = Extract<Command, { op: 'updates' }>['action']
 type Props = { page: SupportPage; mac: boolean; open: (page?: SupportPage) => void }
+
+function ReleaseNotes({ text, openLink }: { text: string; openLink: (url: string) => void }) {
+  const scroll = useRef<HTMLDivElement>(null)
+  const content = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const viewport = scroll.current!
+    const body = content.current!
+    const updateFade = () => {
+      const top = Math.max(0, viewport.scrollTop)
+      const remaining = Math.max(0, viewport.scrollHeight - viewport.clientHeight - top)
+      body.style.setProperty('--notes-top', top + 'px')
+      body.style.setProperty('--notes-height', viewport.clientHeight + 'px')
+      body.style.setProperty('--notes-fade-start', Math.min(14, top) + 'px')
+      body.style.setProperty('--notes-fade-end', Math.min(14, remaining) + 'px')
+    }
+    viewport.scrollTop = 0
+    updateFade()
+    const observer = new ResizeObserver(updateFade)
+    observer.observe(viewport)
+    observer.observe(body)
+    viewport.addEventListener('scroll', updateFade, { passive: true })
+    return () => {
+      observer.disconnect()
+      viewport.removeEventListener('scroll', updateFade)
+    }
+  }, [text])
+  return (
+    <div className="release-notes" lang={uiLanguage()}>
+      <div
+        className="release-notes-scroll"
+        ref={scroll}
+        tabIndex={0}
+        role="region"
+        aria-label={t('Что нового', 'What’s new')}
+      >
+        <div className="release-notes-content" ref={content}>
+          <ReleaseMarkdown text={text} openLink={openLink} />
+        </div>
+      </div>
+    </div>
+  )
+}
 
 function Help({ mac, version, check }: { mac: boolean; version: string; check: () => void }) {
   const topics = [
@@ -22,15 +65,15 @@ function Help({ mac, version, check }: { mac: boolean; version: string; check: (
     [
       t('Как проверить звук', 'How to test audio'),
       t(
-        'Включите музыку, откройте «Настройки → Клавиши и доступ», нажмите «Проверить звук» и говорите. «Тишина» означает, что во время проверки от источника не поступил сигнал.',
-        'Start playing music. In Settings → Shortcuts & access, click Check audio and speak. Silent means that no signal was detected during the test.',
+        'Включите музыку, откройте «Настройки → Система», нажмите «Проверить звук» и говорите. «Тишина» означает, что во время проверки от источника не поступил сигнал.',
+        'Start playing music. In Settings → System, click Check audio and speak. Silent means that no signal was detected during the test.',
       ),
     ],
     [
       t('Диктовка и названия', 'Dictation and spelling'),
       t(
-        'В «Настройки → Клавиши и доступ» задайте сочетания для удержания и диктовки без рук. Нажмите на диктовку, чтобы скопировать текст. Варианты произношения добавляются в «Словаре».',
-        'Set hold and hands-free shortcuts in Settings → Shortcuts & access. Click a dictation to copy its text. Add pronunciations in Dictionary.',
+        'В «Настройки → Система» задайте сочетания для удержания и диктовки без рук. Нажмите на диктовку, чтобы скопировать текст. Варианты произношения добавляются в «Словаре».',
+        'Set hold and hands-free shortcuts in Settings → System. Click a dictation to copy its text. Add pronunciations in Dictionary.',
       ),
     ],
     [
@@ -153,8 +196,8 @@ export function Support({ page, mac, open }: Props) {
       'File verification failed. Download the package again.',
     ),
     disk: t(
-      'Не удалось сохранить файл. Проверьте свободное место и доступ к «Загрузкам».',
-      'Could not save the file. Check free space and access to Downloads.',
+      'Не удалось сохранить файл. Проверьте свободное место на диске.',
+      'Could not save the file. Check the available disk space.',
     ),
     install: t(
       'Автоматическая установка недоступна. Откройте скачанный пакет и завершите обновление вручную.',
@@ -210,9 +253,10 @@ export function Support({ page, mac, open }: Props) {
           </div>
         )}
         {['available', 'downloading', 'ready'].includes(phase) && localizedNotes && (
-          <div className="release-notes" lang={uiLanguage()}>
-            {localizedNotes}
-          </div>
+          <ReleaseNotes
+            text={localizedNotes}
+            openLink={(url) => void call({ op: 'openReleaseLink', url }, fail)}
+          />
         )}
         {ready && (
           <p>
@@ -240,7 +284,7 @@ export function Support({ page, mac, open }: Props) {
         )}
         <div className="actions">
           <button className="quiet" onClick={() => run('releases')}>
-            GitHub <ArrowUpRight size={14} />
+            GitHub <Github size={14} />
           </button>
           {working ? (
             phase !== 'verifying' &&

@@ -1,3 +1,6 @@
+import { dictationChoices, modelRating, meetingChoices } from './model-accuracy'
+import { StartupSettings } from './startup-settings'
+import { LibraryFolder, DataRemoval } from './library-settings'
 import { DictationCleanupSettings } from './dictation-cleanup-settings'
 import { SummarySettings, Reasoning } from './summary-settings'
 import { Spinner } from './spinner'
@@ -42,7 +45,7 @@ import { ModelDownloadProgress } from './model-download-progress'
 import { IconButton, Modal, Toggle, act, call, toast, modelNames, modelSize, providers } from './common'
 export const settingsTabs = {
   get access() {
-    return t('Клавиши и доступ', 'Shortcuts & access')
+    return t('Система', 'System')
   },
   get appearance() {
     return t('Оформление', 'Appearance')
@@ -72,7 +75,7 @@ function Row({ title, sub, children }: { title: string; sub?: ReactNode; childre
     </div>
   )
 }
-export function AppLocation({ disabled = false }: { disabled?: boolean }) {
+function AppLocation({ disabled }: { disabled: boolean }) {
   const [moving, setMoving] = useState(false)
   async function move() {
     setMoving(true)
@@ -89,11 +92,11 @@ export function AppLocation({ disabled = false }: { disabled?: boolean }) {
   return (
     <div className="app-location row">
       <span>
-        <strong>{t('Перенести в «Программы»?', 'Move to Applications?')}</strong>
+        <strong>{t('Resona запущена вне «Программ»', 'Resona is running outside Applications')}</strong>
         <small>
           {t(
-            'После переноса Resona перезапустится. Затем настройте доступы.',
-            'Resona will reopen there. Then set up permissions.',
+            'Перенесите приложение перед настройкой разрешений. Оно откроется заново.',
+            'Move the app before granting permissions. It will reopen in Applications.',
           )}
         </small>
       </span>
@@ -204,6 +207,14 @@ export function Access({
       Icon: Keyboard,
     },
   ] as const
+  const needsInstallation =
+    s.mac &&
+    s.outsideApplications &&
+    fields.some(({ id }) =>
+      id === 'keys'
+        ? s.prefs.listen !== false && !s.permissions.hook
+        : !s.verified[id] && s.permissions[id] !== 'granted',
+    )
   async function check(onError?: (message: string) => void) {
     set(true)
     finish(false)
@@ -234,8 +245,12 @@ export function Access({
           {help}
         </div>
       )}
-      <div className="group">
-        {s.outsideApplications && <AppLocation />}
+      {needsInstallation && (
+        <div className="group install-notice">
+          <AppLocation disabled={pending} />
+        </div>
+      )}
+      <div className="group permission-list">
         {fields.map(({ id, label, hint, Icon }) => {
           const verified = id === 'keys' ? s.permissions.hook : s.signal[id]
           const silent = id !== 'keys' && s.verified[id] && !s.signal[id]
@@ -378,7 +393,7 @@ export function Access({
           handsFreeHotkey={s.prefs.handsFreeHotkey}
           mac={s.mac}
           native={s.permissions.keys}
-          disabled={pending || s.outsideApplications}
+          disabled={pending}
           change={(mode, value) => void call({ op: 'dictationShortcut', mode, value })}
         />
       )}
@@ -426,8 +441,6 @@ export function Settings({
     [keys, change] = useState<Partial<Secrets>>({})
   const [testing, test] = useState<Probe>()
   const [removing, askRemoval] = useState<Model>()
-  const [cleanup, askCleanup] = useState<'models' | 'application'>()
-  const [cleaning, setCleaning] = useState(false)
   useEffect(() => {
     // A microphone choice from the recorder applies immediately, even with other edits pending.
     set((draft) => (draft.micId === s.prefs.micId ? draft : { ...draft, micId: s.prefs.micId }))
@@ -633,24 +646,49 @@ export function Settings({
       </label>
     )
   }
+  function modelPicker(kind: 'dictation' | 'meeting') {
+    const title =
+      kind === 'dictation' ? t('Диктовка', 'Dictation') : t('Встречи и заметки', 'Meetings and notes')
+    const selected = draft[kind]
+    const choice = { language: draft.language, uiLanguage: language }
+    const options =
+      kind === 'dictation' ? dictationChoices(choice) : ([...meetingChoices(choice), 'openai'] as const)
+    const installed = (id: Model) => s.models.some((m) => m.id === id && m.installed)
+    const description =
+      selected === 'openai'
+        ? t('Аудио отправляется в OpenAI', 'Audio is sent to OpenAI')
+        : installed(selected)
+          ? t('На устройстве', 'On device')
+          : t('Скачайте модель ниже', 'Download the model below')
+    return (
+      <Row title={title} sub={description}>
+        <Select
+          aria-label={title}
+          optionDetail={(id) => modelRating(id, choice)}
+          value={selected}
+          onChange={(event) => {
+            const id = event.target.value
+            if (kind === 'dictation') patch({ dictation: id as Preferences['dictation'] })
+            else patch({ meeting: id as Preferences['meeting'] })
+          }}
+        >
+          {options.map((id) => (
+            <option
+              value={id}
+              key={id}
+              disabled={!installed(id) || (id === 'gigaam' && draft.language === 'en')}
+            >
+              {modelNames[id]}
+            </option>
+          ))}
+        </Select>
+      </Row>
+    )
+  }
   function model(id: Model, description: string) {
     const info = s.models.find((x) => x.id === id),
       progress = s.downloads[id]
-    const selected =
-      draft.meeting === id ||
-      draft.dictation === id ||
-      (id === 'sortformer' && draft.separate) ||
-      (id === 'silero' && draft.silence)
-    function choose() {
-      if (id === 'sortformer') patch({ separate: true })
-      else if (id === 'silero') patch({ silence: true })
-      else if (id === 'gigaam' || id === 'gigaam4' || id === 'parakeet')
-        patch({
-          dictation: id,
-          ...(id === 'gigaam' && draft.language === 'en' ? { language: 'auto' } : {}),
-        })
-      else patch({ meeting: id })
-    }
+    const selected = draft.meeting === id || draft.dictation === id
     return (
       <div className="model-entry">
         <Row
@@ -658,7 +696,7 @@ export function Settings({
           sub={description + (info?.bytes ? ' · ' + modelSize(info.bytes) : '')}
         >
           <div className="model-tools">
-            {info?.installed && progress == null && (id !== 'openai' || selected) && probeButton(id)}
+            {info?.installed && progress == null && probeButton(id)}
             {progress != null ? (
               <ModelDownloadProgress
                 compact
@@ -668,7 +706,11 @@ export function Settings({
                 cancel={act({ op: 'cancelInstall', id })}
               />
             ) : !info?.installed ? (
-              <button className="secondary" onClick={act({ op: 'install', id })}>
+              <button
+                className="secondary"
+                aria-label={t('Скачать ', 'Download ') + modelNames[id]}
+                onClick={act({ op: 'install', id })}
+              >
                 <Download />
                 {t('Скачать', 'Download')}
               </button>
@@ -677,12 +719,8 @@ export function Settings({
                 <Check size={15} />
                 {t('Выбрано', 'Selected')}
               </span>
-            ) : (
-              <button className="secondary" onClick={choose}>
-                {t('Выбрать', 'Select')}
-              </button>
-            )}
-            {id !== 'openai' && info?.installed && progress == null && (
+            ) : null}
+            {info?.installed && progress == null && (
               <IconButton
                 label={t('Удалить с устройства ', 'Remove from device · ') + modelNames[id]}
                 disabled={!!testing || !!s.active || !!s.queue.length}
@@ -757,56 +795,6 @@ export function Settings({
 
   return (
     <div className="settings">
-      {cleanup && (
-        <Modal
-          title={
-            cleanup === 'application'
-              ? t('Удалить Resona и модели?', 'Remove Resona and models?')
-              : t('Удалить все модели?', 'Remove all models?')
-          }
-          close={() => {
-            if (!cleaning) askCleanup(undefined)
-          }}
-        >
-          <p className="hint">
-            {cleanup === 'application'
-              ? t(
-                  'Resona и загруженные модели перейдут в корзину. Приложение закроется. Записи, тексты и настройки сохранятся.',
-                  'Resona and downloaded models will move to the trash. The app will close. Recordings, transcripts and settings will stay.',
-                )
-              : t(
-                  'Загруженные модели перейдут в корзину. Записи и тексты сохранятся. Модели можно скачать снова.',
-                  'Downloaded models will move to the trash. Recordings and transcripts will stay. You can download models again.',
-                )}
-          </p>
-          <div className="actions">
-            <button className="secondary" disabled={cleaning} onClick={() => askCleanup(undefined)}>
-              {t('Отменить', 'Cancel')}
-            </button>
-            <button
-              className="primary danger"
-              disabled={cleaning}
-              onClick={async () => {
-                setCleaning(true)
-                try {
-                  if (
-                    await call<boolean>({ op: 'cleanupModels', uninstall: cleanup === 'application' })
-                  ) {
-                    askCleanup(undefined)
-                    if (cleanup === 'models')
-                      toast(t('Модели перемещены в корзину', 'Models moved to trash'))
-                  }
-                } finally {
-                  setCleaning(false)
-                }
-              }}
-            >
-              {cleaning ? <Spinner size={15} /> : <Trash2 size={15} />}
-              {t('В корзину', 'Move to trash')}
-            </button>
-          </div>
-        </Modal>
-      )}
       {removing && (
         <Modal
           title={t('Переместить модель в корзину?', 'Move model to trash?')}
@@ -912,25 +900,13 @@ export function Settings({
                 'These shortcuts also work in other apps.',
               )}
             </p>
-            {s.mac && (
-              <>
-                <h2>Resona</h2>
-                <div className="group">
-                  <Row title={t('При нажатии ⌘Q', 'When I press ⌘Q')}>
-                    <Select
-                      aria-label={t('При нажатии ⌘Q', 'When I press ⌘Q')}
-                      value={s.prefs.quitToTray ? 'hide' : 'quit'}
-                      onChange={(e) =>
-                        void call({ op: 'settings', prefs: { quitToTray: e.target.value === 'hide' } })
-                      }
-                    >
-                      <option value="hide">{t('Свернуть в строку меню', 'Hide in menu bar')}</option>
-                      <option value="quit">{t('Выйти из Resona', 'Quit Resona')}</option>
-                    </Select>
-                  </Row>
-                </div>
-              </>
-            )}
+            <StartupSettings
+              mac={s.mac}
+              prefs={s.prefs}
+              startup={s.startup}
+              patch={(prefs) => void call({ op: 'settings', prefs })}
+              onOpenStartupSettings={act({ op: 'startupSettings' })}
+            />
           </>
         )}
         {tab === 'voice' && (
@@ -987,6 +963,15 @@ export function Settings({
                       ...(e.target.value === 'en' && draft.dictation === 'gigaam'
                         ? { dictation: 'parakeet' }
                         : {}),
+                      ...(e.target.value === 'en' && draft.meeting === 'gigaam'
+                        ? {
+                            meeting:
+                              meetingChoices({ ...draft, language: 'en' }).find(
+                                (id) =>
+                                  id !== 'gigaam' && s.models.some((m) => m.id === id && m.installed),
+                              ) ?? 'whisperTurbo',
+                          }
+                        : {}),
                     })
                   }
                 >
@@ -1024,17 +1009,10 @@ export function Settings({
                 </Select>
               </Row>
             </div>
-            <h2>{t('Модель диктовки', 'Dictation model')}</h2>
-            <div className="group">
-              {model(
-                'parakeet',
-                t('Русский, английский и другие языки', 'Russian, English, and other languages'),
-              )}
-              {model('gigaam4', t('Русский и английский', 'Russian and English'))}
-              {model('gigaam', t('Для русской речи', 'For Russian speech'))}
-            </div>
-            <h2>{t('Встречи и заметки', 'Meetings and notes')}</h2>
-            <div className="group">
+            <h2>{t('Модели речи', 'Speech models')}</h2>
+            <div className="group voice-pickers">
+              {modelPicker('dictation')}
+              {modelPicker('meeting')}
               <Row
                 title={t('Авторасшифровка', 'Automatic transcription')}
                 sub={t(
@@ -1048,8 +1026,6 @@ export function Settings({
                   onChange={(autoTranscribe) => patch({ autoTranscribe })}
                 />
               </Row>
-              {model('whisper', t('На устройстве · Q8', 'On-device · Q8'))}
-              {model('openai', t('Аудио отправляется в OpenAI', 'Audio is sent to OpenAI'))}
               {draft.meeting === 'openai' && (
                 <>
                   <Row title={t('Модель OpenAI', 'OpenAI model')}>
@@ -1065,7 +1041,47 @@ export function Settings({
                     </Select>
                   </Row>
                   {secret('openai', t('Ключ OpenAI', 'OpenAI API key'))}
+                  <Row title={t('Проверка распознавания', 'Transcription test')}>
+                    {probeButton('openai')}
+                  </Row>
+                  {report('openai')}
                 </>
+              )}
+            </div>
+            <h2>{t('Локальные модели', 'Local models')}</h2>
+            <div className="group local-models">
+              {model(
+                'gigaam4',
+                t(
+                  'Встречи и диктовка на русском и английском · Q8',
+                  'Meetings and dictation in Russian and English · Q8',
+                ),
+              )}
+              {model(
+                'gigaam',
+                t('Встречи и диктовка на русском · Q8', 'Russian meetings and dictation · Q8'),
+              )}
+              {model(
+                'whisperTurbo',
+                t(
+                  'Large v3 Turbo · Быстрая расшифровка встреч · Q5',
+                  'Large v3 Turbo · Fast meeting transcription · Q5',
+                ),
+              )}
+              {model(
+                'whisperSmall',
+                t(
+                  'Для встреч на компьютерах с небольшим объёмом памяти · Q8',
+                  'Meetings on low-memory devices · Q8',
+                ),
+              )}
+              {model('whisper', t('Для многоязычных встреч · Q8', 'Multilingual meetings · Q8'))}
+              {model(
+                'parakeet',
+                t(
+                  'Диктовка на русском, английском и других языках · Q8',
+                  'Dictation in Russian, English and other languages · Q8',
+                ),
               )}
             </div>
             <h2>{t('Голоса участников', 'Speaker separation')}</h2>
@@ -1077,47 +1093,6 @@ export function Settings({
                   'Sortformer отмечает смену голоса в системном звуке и файлах без нумерации участников.',
                   'Sortformer detects voice changes in system audio and files without numbering speakers.',
                 ),
-              )}
-            </div>
-            <h2>{t('Хранилище моделей', 'Model storage')}</h2>
-            <div className="group">
-              <Row
-                title={t('Загруженные модели', 'Downloaded models')}
-                sub={t('Записи и тексты сохранятся.', 'Recordings and transcripts will stay.')}
-              >
-                <button
-                  className="secondary danger"
-                  disabled={
-                    !s.models.some((m) => m.id !== 'openai' && m.installed) ||
-                    cleaning ||
-                    !!testing ||
-                    !!s.active ||
-                    !!s.queue.length ||
-                    Object.keys(s.downloads).length > 0 ||
-                    s.syncing
-                  }
-                  onClick={() => askCleanup('models')}
-                >
-                  <Trash2 size={15} /> {t('Удалить все', 'Remove all')}
-                </button>
-              </Row>
-              {s.canUninstall && (
-                <Row title={t('Удаление приложения', 'Uninstall application')}>
-                  <button
-                    className="secondary danger"
-                    disabled={
-                      cleaning ||
-                      !!testing ||
-                      !!s.active ||
-                      !!s.queue.length ||
-                      Object.keys(s.downloads).length > 0 ||
-                      s.syncing
-                    }
-                    onClick={() => askCleanup('application')}
-                  >
-                    {t('Удалить Resona и модели', 'Remove Resona and models')}
-                  </button>
-                </Row>
               )}
             </div>
           </>
@@ -1362,7 +1337,13 @@ export function Settings({
             </div>
           </>
         )}
-        {tab === 'storage' && <DataSettings key={s.prefs.repo + String(s.keys.token)} s={s} />}
+        {tab === 'storage' && (
+          <>
+            <LibraryFolder s={s} />
+            <DataSettings key={s.prefs.repo + String(s.keys.token)} s={s} />
+            <DataRemoval s={s} testing={!!testing} />
+          </>
+        )}
       </section>
       {changed && (
         <div className="actions save">

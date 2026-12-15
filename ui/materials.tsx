@@ -8,18 +8,27 @@ import './materials.css'
 // A long object timeline must not decrypt all images at once.
 export function FileThumbnail({ entryId, file }: { entryId: string; file: RecordingFile }) {
   const box = useRef<HTMLSpanElement>(null)
-  const [image, show] = useState(file.preview)
+  const [image, show] = useState<string>()
   useEffect(() => {
-    show(file.preview)
-    if (!file.mime.startsWith('image/') || file.preview) return
+    show(undefined)
+    if (!file.mime.startsWith('image/')) return
     let disposed = false
+    let generation = 0
     const observer = new IntersectionObserver(
       (items) => {
-        if (!items.some((item) => item.isIntersecting)) return
-        observer.disconnect()
+        const visible = items.some((item) => item.isIntersecting)
+        const current = ++generation
+        if (!visible) {
+          show(undefined)
+          return
+        }
+        if (file.preview) {
+          show(file.preview)
+          return
+        }
         void call<string>({ op: 'attachmentPreview', id: entryId, fileId: file.id }, () => {}).then(
           (value) => {
-            if (!disposed) show(value)
+            if (!disposed && generation === current) show(value)
           },
         )
       },

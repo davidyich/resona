@@ -23,3 +23,25 @@ export function releaseNotes(body: string, language: UiLanguage) {
     .trim()
     .slice(0, 12000)
 }
+
+// Release notes are untrusted remote text. Only this repository may be opened,
+// and only after an explicit click. Never render HTML, images or remote embeds.
+export function safeReleaseLink(value: string) {
+  if (typeof value !== 'string' || value.length > 4096 || /[\u0000-\u0020\u007f\\]/.test(value))
+    return undefined
+  try {
+    const url = new URL(value)
+    if (
+      url.protocol !== 'https:' ||
+      url.hostname !== 'github.com' ||
+      url.port ||
+      url.username ||
+      url.password ||
+      !/^\/davidyich\/resona(?:\/|$)/.test(url.pathname)
+    )
+      return undefined
+    return url.href
+  } catch {
+    return undefined
+  }
+}

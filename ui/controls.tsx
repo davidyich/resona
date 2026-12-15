@@ -25,7 +25,10 @@ import {
 } from 'lucide-react'
 import './controls.css'
 
-type SelectProps = SelectHTMLAttributes<HTMLSelectElement> & { leadingIcon?: ReactNode }
+type SelectProps = SelectHTMLAttributes<HTMLSelectElement> & {
+  leadingIcon?: ReactNode
+  optionDetail?: (value: string) => ReactNode
+}
 type InputProps = InputHTMLAttributes<HTMLInputElement>
 
 export function Segments<Id extends string>({
@@ -204,6 +207,7 @@ function optionsFrom(nodes: ReactNode, disabled = false): Option[] {
 export function Select({
   children,
   leadingIcon,
+  optionDetail,
   value,
   defaultValue,
   onChange,
@@ -388,7 +392,10 @@ export function Select({
               activate(index)
             }}
           >
-            <span>{option.label}</span>
+            <span>
+              {option.label}
+              {open && optionDetail?.(option.value)}
+            </span>
             {selected === index && <Check size={15} aria-hidden="true" />}
           </div>
         ))}
@@ -836,7 +843,7 @@ export function ActionMenu({
   icon,
 }: {
   label: string
-  items: { text: string; icon: ReactNode; run: () => void }[]
+  items: { text: string; icon: ReactNode; detail?: ReactNode; run: () => void }[]
   icon?: ReactNode
 }) {
   const [open, setOpen] = useState(false)
@@ -862,7 +869,7 @@ export function ActionMenu({
         aria-label={label}
       >
         {open &&
-          items.map(({ text, icon, run }) => (
+          items.map(({ text, icon, detail, run }) => (
             <button
               key={text}
               role="menuitem"
@@ -872,7 +879,14 @@ export function ActionMenu({
               }}
             >
               {icon}
-              {text}
+              {detail ? (
+                <span>
+                  {text}
+                  {detail}
+                </span>
+              ) : (
+                text
+              )}
             </button>
           ))}
       </div>

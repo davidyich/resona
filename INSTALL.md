@@ -1,4 +1,4 @@
-# Install Resona 0.1.19
+# Install Resona 0.1.20
 
 [Русский](INSTALL.ru.md) · [Guide](GUIDE.md) · [Руководство](GUIDE.ru.md)
 
@@ -19,16 +19,16 @@ Resona runs on Windows 11 x64 and Apple Silicon Macs with macOS 13 or later. Rec
 
 ## Download and build origin
 
-Open the public [Resona releases](https://github.com/davidyich/resona/releases) page and expand **Assets** for version **0.1.19**. Downloading, installing, and checking for updates do not require a GitHub account, a token, Git, or GitHub CLI. Use the **Source code** archives to build the application yourself.
+Open the public [Resona releases](https://github.com/davidyich/resona/releases) page and expand **Assets** for version **0.1.20**. Downloading, installing, and checking for updates do not require a GitHub account, a token, Git, or GitHub CLI. Use the **Source code** archives to build the application yourself.
 
 Choose the package for your computer.
 
 | Computer                      | Package                           |
 | ----------------------------- | --------------------------------- |
-| Windows x64, installer        | `Resona-Setup-0.1.19-win-x64.exe` |
-| Windows x64, portable copy    | `Resona-0.1.19-win-x64.zip`       |
-| Apple Silicon Mac, disk image | `Resona-0.1.19-mac-arm64.dmg`     |
-| Apple Silicon Mac, archive    | `Resona-0.1.19-mac-arm64.zip`     |
+| Windows x64, installer        | `Resona-Setup-0.1.20-win-x64.exe` |
+| Windows x64, portable copy    | `Resona-0.1.20-win-x64.zip`       |
+| Apple Silicon Mac, disk image | `Resona-0.1.20-mac-arm64.dmg`     |
+| Apple Silicon Mac, archive    | `Resona-0.1.20-mac-arm64.zip`     |
 
 Use the release's [GitHub attestations](https://github.com/davidyich/resona/attestations) to check the build origin of a package. They identify the workflow that built the package. Publisher certificates are separate.
 
@@ -39,10 +39,10 @@ Resona is not yet signed by a trusted publisher. Windows may show an unknown-pub
 1. Use **Windows 11 x64**. Install [Microsoft Visual C++ Redistributable x64](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170) if it is not already installed. Local speech recognition needs this runtime.
 2. Open the **EXE installer** and follow its instructions. If SmartScreen offers **More info → Run anyway**, confirm only for the package you downloaded from the Resona release page.
 3. For a **portable copy**, use **Extract all** in File Explorer, then open **Resona → Resona.exe**. Keep the resources folder and DLL files beside the application. Do not run it directly from the ZIP archive.
-4. Open Resona and optionally use **Settings → Shortcuts & access → Check audio**. Play some audio and speak. If both sources work, no Windows settings need changing.
+4. Open Resona and optionally use **Settings → System → Check audio**. Play some audio and speak. If both sources work, no Windows settings need changing.
 5. If the microphone is unavailable, use **Microphone access** in Resona or open **Windows Settings → Privacy & security → Microphone**. Enable microphone access and **Let desktop apps access your microphone**. Windows shares this permission across desktop apps; Resona may not have a separate switch or list entry. System audio uses **WASAPI** and needs no screen-recording permission. If the test detects silence, play music or a video; if the system source is unavailable, check the selected Windows output device in **Sound settings**. To test an individual app, select it on the recording bar and make a short recording.
 
-By default, hold **Ctrl + Win** to dictate and release either required modifier to finish. For hands-free dictation, press and release **Alt + D**, then press it again to stop. Configure both shortcuts separately on the first-run access screen or later in **Settings → Shortcuts & access**. Shortcuts cannot overlap with each other or meeting actions. Browsers normally use Alt + D for the address bar; choose another hands-free shortcut if needed. Older Windows defaults, Alt + D and F8, migrate to this pair; other saved shortcuts are preserved. A shortcut explicitly selected in the new two-shortcut setup is kept on later starts.
+By default, hold **Ctrl + Win** to dictate and release either required modifier to finish. For hands-free dictation, press and release **Alt + D**, then press it again to stop. Configure both shortcuts separately on the first-run access screen or later in **Settings → System**. Shortcuts cannot overlap with each other or meeting actions. Browsers normally use Alt + D for the address bar; choose another hands-free shortcut if needed. Older Windows defaults, Alt + D and F8, migrate to this pair; other saved shortcuts are preserved. A shortcut explicitly selected in the new two-shortcut setup is kept on later starts.
 
 Windows can restrict text insertion into applications running as administrator. If dictation finishes but text does not appear, open **Dictations** and copy the result.
 
@@ -52,9 +52,9 @@ Use a Mac with an **M-series processor** and **macOS 13 or later**. Open the **D
 
 ### Gatekeeper
 
-If Resona opens, continue to permissions below. Version 0.1.19 uses a persistent self-signed certificate. Apple has not notarized the app, so macOS may say it cannot verify Resona when you first open it.
+If Resona opens, continue to permissions below. Version 0.1.20 uses a persistent self-signed certificate. Apple has not notarized the app, so macOS may say it cannot verify Resona when you first open it.
 
-1. Make sure the package came from the [0.1.19 release](https://github.com/davidyich/resona/releases/tag/v0.1.19). In the warning that Apple cannot verify the app, click **Done**.
+1. Make sure the package came from the [0.1.20 release](https://github.com/davidyich/resona/releases/tag/v0.1.20). In the warning that Apple cannot verify the app, click **Done**.
 2. Open **Apple menu → System Settings → Privacy & Security**. Scroll down to **Security** and find the message about **Resona** being blocked.
 3. Click **Open Anyway**. Use Touch ID or your Mac password if prompted. When the warning appears again, click **Open**.
 4. If the button is missing, try opening **Resona** from **Applications** again and return to this settings pane right away.
@@ -63,15 +63,17 @@ The exception applies only to Resona. You can leave Gatekeeper enabled and do no
 
 ### Permissions and dictation
 
-1. On the first-run screen or in **Settings → Shortcuts & access**, grant **Microphone** access for your voice, device control for dictation and text insertion, and **Screen & System Audio Recording** for other participants' audio. Older macOS versions may call the last setting **Screen Recording**. Resona records audio, not video. Grant **Input Monitoring** if the access guide asks for it.
+1. On the first-run screen or in **Settings → System**, grant **Microphone** access for your voice, device control for dictation and text insertion, and **Screen & System Audio Recording** for other participants' audio. Older macOS versions may call the last setting **Screen Recording**. Resona records audio, not video. Grant **Input Monitoring** if the access guide asks for it.
 2. Return to Resona and check the status. Restart the application if macOS asks you to do so.
-3. In macOS **Keyboard** settings, set **Press fn key to** or the Globe-key action to **Do Nothing**. By default, hold **Fn** while speaking and release it to finish dictation. For hands-free dictation, press **Fn + Space**, release both keys, and press **Fn** again to finish. Pressing **Fn + Space** again also stops hands-free dictation. Configure hold and hands-free shortcuts separately during setup or in **Settings → Shortcuts & access**.
+3. In macOS **Keyboard** settings, set **Press fn key to** or the Globe-key action to **Do Nothing**. By default, hold **Fn** while speaking and release it to finish dictation. For hands-free dictation, press **Fn + Space**, release both keys, and press **Fn** again to finish. Pressing **Fn + Space** again also stops hands-free dictation. Configure hold and hands-free shortcuts separately during setup or in **Settings → System**.
 
-In macOS 27.0–27.2, the dictation permission is called **Device Control and Data Access**. Earlier versions call it **Accessibility**. In **Settings → Shortcuts & access**, the **Dictation in any app** switch takes effect immediately. **Working** means the shortcut listener is active.
+In macOS 27.0–27.2, the dictation permission is called **Device Control and Data Access**. Earlier versions call it **Accessibility**. In **Settings → System**, the **Dictation in any app** switch takes effect immediately. **Working** means the shortcut listener is active.
 
 Use the copy in **Applications** and eject the installer disk. Using the same signing identity across updates helps macOS recognize the app and retain its permissions. When you switch from an ad hoc build or another signature, macOS may keep the switch on for the older app signature. If the switch is on but Resona still lacks access, click **Already enabled in macOS?** beside the affected permission, then **Reset and request**. Resona checks again and resets only its own permission for that section if access is still denied. Allow the copy in Applications, then return to Resona for an automatic check. Restart if macOS asks.
 
 ## First launch
+
+In **Settings → System → App behavior**, choose **Hide in tray** (Windows), **Hide in Menu Bar** (Mac), or **Quit the app** when closing the window. On Mac this choice also applies to ⌘Q. **Open Resona at login** is off by default. Your system may ask for permission when you turn it on.
 
 Resona starts in Russian on a Russian-language system and in English elsewhere. By default, the theme follows the system, the accent is blue and transparency is off. Change the theme, accent, transparency or language under **Settings → Appearance**. Speech language is a separate setting. **Translucency** also applies to the compact recorder, dictation indicator and pop-ups. Background blur depends on system support and transparency settings. On Mac, the Dock icon follows the selected theme.
 
@@ -89,20 +91,24 @@ After encryption is enabled, use **Copy password** in **Settings → Data** and 
 
 Turning off local encryption decrypts the library and removes its local key. If an encrypted GitHub archive is connected, its password remains available on this device. A new encrypted archive and a protected library use the same generated password. Each protection can be enabled separately. Keep the original password of an older archive. Protected libraries from 0.1.16 stay protected. Resona 0.1.16 cannot read an unencrypted 0.1.17 library.
 
+In **Settings → Data → Library folder**, use **Open** to open the folder or **Change…** to move it. New standard installations use `Documents/Resona`; existing installations keep their path until you explicitly move them. Choose an empty folder; if it is not empty, Resona creates a `Resona` subfolder. Confirm with **Move**. Resona checks and moves its source files, leaving unrelated files in place. In an unencrypted library, recordings use ordinary JSON and FLAC files, with notes and text also in a separate `<uuid>/transcript.txt`. When encryption is enabled, ordinary access to the files outside Resona is unavailable. Documents may be synced by iCloud or OneDrive. Uninstalling the app keeps the library; its path and encryption key are stored separately from `installation.json`.
+
 ## Speech models
 
 On **Speech models**, choose the features and dictation model you want, then select **Download** or **Skip**. The download control shows progress and transfer speed; its **×** button cancels the current download. Models download one at a time. Canceling removes the unfinished file and keeps models that have already finished.
 
-Models already installed by Resona are not downloaded again. **Already on disk** means the file is available; it does not enable automatic transcription by itself. Automatic transcription of meetings and notes starts off in a new library. Turn it on and confirm your choice if you want Resona to use Whisper automatically.
+Models marked **Already on disk** are reused. To transcribe meetings and notes automatically, choose a model during setup and confirm. **Choose later** leaves automatic transcription off. Selecting the same GigaAM model for dictation and meetings downloads it once.
 
 You can manage these options later in **Settings → Voice**.
 
 | Feature                       | Model               | Approximate download |
 | ----------------------------- | ------------------- | -------------------- |
-| Meetings and voice notes      | Whisper Large v3 Q8 | 1.67 GB              |
-| Multilingual dictation        | Parakeet Ultra      | 740 MB               |
-| Russian and English dictation | GigaAM v4           | 255 MB               |
-| Russian dictation             | GigaAM v3           | 274 MB               |
+| Russian and English meetings and dictation | GigaAM v4 Q8 | 255 MB |
+| Multilingual meetings | Whisper Turbo Q5 | 620 MB |
+| Multilingual meetings | Whisper Small Q8 | 270 MB |
+| Multilingual meetings | Whisper Large v3 Q8 | 1.67 GB |
+| Russian meetings and dictation | GigaAM v3 Q8 | 274 MB |
+| Multilingual dictation | Parakeet Ultra Q8 | 740 MB |
 | Skip silence                  | Silero VAD          | 1.24 MB              |
 | Detect speaker changes        | Sortformer          | 139 MB               |
 
@@ -132,6 +138,8 @@ Click **?** in the bottom right and select **Check for updates**, or use **Check
 
 The update window shows changes in the interface language. Select **Download**. Resona verifies the size and SHA-256 twice, on download and before opening. Save your changes and wait for recording, processing and sync to finish.
 
+Resona caches update installers in the user profile. If you close an installer, the next update check validates the cached package and opens it without downloading again. After the updated version starts, Resona removes its own cache; older downloads saved by the user are left untouched.
+
 - On a Mac, **Update and restart** requires two notarized versions from the same Developer ID publisher and write access to the app and its folder. Resona verifies the new signature and version before handing off to the native updater. For builds without a notarized Developer ID signature, including ad hoc and self-signed builds, select **Open disk image**, drag Resona to Applications, confirm replacement, eject the image and reopen Resona from Applications.
 - On **Windows**, select **Run installer** and follow the instructions. For a portable copy, select **Open archive**, extract the complete folder into a new location, and open Resona.exe.
 
@@ -139,16 +147,18 @@ You can also download the new package directly from Releases. Your library and l
 
 ## Remove models or uninstall
 
-In **Settings → Voice → Model storage**, **Remove all** moves downloaded models to the trash. Recordings, transcripts and settings stay. Finish recording, processing, downloads and sync first. Models can be downloaded again.
+In **Settings → Data → Delete data**, **Remove all** moves downloaded models to the trash. Recordings, transcripts and settings stay. Finish recording, processing, downloads and sync first. Models can be downloaded again.
 
 For a Windows EXE installation, uninstall Resona through **Windows Settings → Apps → Installed apps**. The uninstaller removes the current user's downloaded models and keeps the library and settings. Updating or replacing the application preserves models. For a portable ZIP copy, use **Remove all** before deleting the extracted app folder.
 
-On Mac, **Settings → Voice → Remove Resona and models** is available for the installed `/Applications/Resona.app`. After confirmation, it moves the app and downloaded models to the trash and closes Resona. The library stays. Moving Resona.app to the trash in Finder while Resona is closed removes only the application; models remain in the user profile. To remove them too, use Resona's action before deleting the app. Empty the trash to reclaim disk space.
+On Mac, **Settings → Data → Delete data → Remove Resona and models** is available for the installed `/Applications/Resona.app`. After confirmation, it moves the app and downloaded models to the trash and closes Resona. The library stays. Moving Resona.app to the trash in Finder while Resona is closed removes only the application; models remain in the user profile. To remove them too, use Resona's action before deleting the app. Empty the trash to reclaim disk space.
+
+To reset the app, open **Settings → Data → Delete data → Erase all data** and enter the exact phrase **Erase my data**. This erases the library, settings, keys, models and update cache, then returns Resona to first-run setup. The remote GitHub archive, original imported files and unrelated files remain.
 
 ## If something does not work
 
-- For missing microphone or system audio, open **Settings → Shortcuts & access**, check permissions, and repeat the audio test while sound is playing.
-- For dictation, check the selected model and shortcut in **Settings → Voice** and **Settings → Shortcuts & access**. **Dictations → Dictate here** tests recognition without relying on the global shortcut.
+- For missing microphone or system audio, open **Settings → System**, check permissions, and repeat the audio test while sound is playing.
+- For dictation, check the selected model and shortcut in **Settings → Voice** and **Settings → System**. **Dictations → Dictate here** tests recognition without relying on the global shortcut.
 - If a model download fails, retry it from **Settings → Voice**. The unfinished download is removed; completed models remain installed.
 - For a sync error, open **Settings → Data → GitHub sync**, check the repository, token, and archive password, then select **Test connection**.
 

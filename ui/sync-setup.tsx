@@ -364,40 +364,48 @@ export function DataSettings({ s }: { s: Snapshot }) {
               </div>
             </div>
           ) : (
-            <div className="sync-submit-buttons">
-              {connected && (
-                <button className="secondary danger" disabled={busy} onClick={() => disconnect(true)}>
-                  <Unplug size={15} />
-                  {t('Отключить', 'Disconnect')}
-                </button>
-              )}
+            <div className="sync-submit-row">
               <button
-                className="secondary"
-                disabled={busy || !valid}
-                onClick={() => void submit('probe')}
+                className="secondary sync-guide-toggle"
+                aria-haspopup="dialog"
+                data-hint={t('Другое устройство или агент', 'Another device or agent')}
+                onClick={() => expand(true)}
               >
-                {t('Проверить', 'Test connection')}
+                <CircleHelp size={15} aria-hidden />
+                {t('Как подключить', 'How to connect')}
               </button>
-              <button className="primary" disabled={busy || !valid} onClick={() => void submit('sync')}>
-                {busy ? <Spinner size={15} /> : <RefreshCw size={15} />}
-                {busy
-                  ? t('Подождите…', 'Working…')
-                  : connected
-                    ? changed
-                      ? t('Сохранить и синхронизировать', 'Save and sync')
-                      : t('Синхронизировать', 'Sync')
-                    : t('Подключить и синхронизировать', 'Connect and sync')}
-              </button>
+              <div className="sync-submit-buttons">
+                {connected && (
+                  <button className="secondary danger" disabled={busy} onClick={() => disconnect(true)}>
+                    <Unplug size={15} />
+                    {t('Отключить', 'Disconnect')}
+                  </button>
+                )}
+                <button
+                  className="secondary"
+                  disabled={busy || !valid}
+                  onClick={() => void submit('probe')}
+                >
+                  {t('Проверить', 'Test connection')}
+                </button>
+                <button
+                  className="primary"
+                  disabled={busy || !valid}
+                  onClick={() => void submit('sync')}
+                >
+                  {busy ? <Spinner size={15} /> : <RefreshCw size={15} />}
+                  {busy
+                    ? t('Подождите…', 'Working…')
+                    : connected
+                      ? changed
+                        ? t('Сохранить и синхронизировать', 'Save and sync')
+                        : t('Синхронизировать', 'Sync')
+                      : t('Подключить и синхронизировать', 'Connect and sync')}
+                </button>
+              </div>
             </div>
           )}
         </div>
-        <button
-          className="secondary sync-guide-toggle"
-          aria-haspopup="dialog"
-          onClick={() => expand(true)}
-        >
-          {t('Как подключить другое устройство или агента', 'Connect another device or agent')}
-        </button>
         {guide && (
           <Modal
             title={t('Другое устройство или агент', 'Another device or agent')}

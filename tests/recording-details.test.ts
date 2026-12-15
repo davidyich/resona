@@ -80,7 +80,8 @@ test('capture finish waits for attachments, preserves last input, and keeps orig
   assert.equal(next.attachment(id, shot.id, true)?.toString(), 'local thumb')
   next.update(id, { objects: [saved.objects[0], saved.objects[2]] })
   assert.equal(next.attachment(id, shot.id), undefined)
-  assert.equal(readdirSync(join(root, id)).length, 1)
+  assert.deepEqual(readdirSync(join(root, id)).sort(), [`attachment-${doc.id}.bin`, 'transcript.txt'])
+  assert.match(readFileSync(join(root, id, 'transcript.txt'), 'utf8'), /emphasize tomorrow/)
   assert.equal(readFileSync(original, 'utf8'), 'original document')
 })
 

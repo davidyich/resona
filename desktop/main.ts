@@ -1,3 +1,4 @@
+import { LibraryUpdates } from './library-updates'
 import { execFile } from 'node:child_process'
 import { writeFile } from 'node:fs/promises'
 import { applicationIcon, trayIcon, updateApplicationIcons } from './app-icons'
@@ -17,6 +18,15 @@ import {
 import { validTaskStatuses } from './task-status'
 import { topicValid, topicEnabled, topicKey, topicKeys } from './objects'
 import { Updates, releasesUrl } from './updates'
+import { safeReleaseLink } from './release-notes'
+import { StartupController, startupSettingsUrl } from './startup'
+import {
+  eraseLibraryFiles,
+  libraryDestination,
+  libraryLocation,
+  moveLibraryFiles,
+  rememberLibrary,
+} from './library-location'
 import { MacUpdates } from './mac-updates'
 import { applicationCleanupTarget, modelCleanupTarget } from './uninstall'
 import { shutdown as releaseModels } from '../speech/runtime'
@@ -28,6 +38,7 @@ import { isCalendarEvent } from './calendar-recurrence'
 import { MeetingKeys } from './shortcuts'
 import { mergeProviderPreferences, publicSettings, validProviderPreferences } from './provider-settings'
 import {
+  eraseConfirmation,
   isDefaultSummaryPrompt,
   locale,
   setUiLanguage,
@@ -94,8 +105,20 @@ import { checkConnection, synchronize } from '../sync'
 import { DictationOverlay } from './dictation-overlay'
 import { closeSpeech, installModel, listModels, warmDictation } from '../speech'
 import { resolveModel } from '../speech/models'
+import { isMeetingModel, recommendedDictation, recommendedMeeting } from '../speech/types'
 
 app.setName('Resona')
+const isolatedProfile = app.commandLine.hasSwitch('user-data-dir')
+const login = new StartupController(app, {
+  platform: process.platform,
+  execPath: process.execPath,
+  isolatedProfile,
+})
+let loginState: ReturnType<typeof login.read>
+let selectedFolder: string | undefined
+const applicationDirectory = mac
+  ? dirname(dirname(dirname(process.execPath)))
+  : dirname(process.execPath)
 protocol.registerSchemesAsPrivileged([
   {
     scheme: 'resona-audio',
@@ -278,6 +301,7 @@ function snapshot(compact = false): Snapshot {
     : vault.all().map((entry) => (live?.id === entry.id ? live.view(entry) : entry))
   return {
     ...windowState(compact),
+    revision: vault.revision,
     entries,
     media: entries.filter((e) => vault.available(e.id)).map((e) => e.id),
   }
@@ -287,10 +311,14 @@ function windowState(compact = false): WindowState {
   return {
     recordMode,
     input,
+    appVersion: app.getVersion(),
     prefs: compact ? { ...prefs, events: [], vocabulary: [], summaryPrompt: '' } : prefs,
     keys: savedKeys,
     libraryProtection: vault.libraryProtection,
+    libraryPath: vault.root,
+    startup: loginState,
     markdownError: vault.markdownError,
+    transcriptError: vault.transcriptError,
     active: recorder?.state ?? null,
     permissions: { ...permissions(), hook: keys.ready && vault.prefs.listen, issue: keys.issue },
     verified,
@@ -338,7 +366,7 @@ function refreshImport() {
   if (!imports?.busy || imports.status?.phase === 'stopping') return update()
   refreshTimer ??= setTimeout(update, 100)
 }
-let sentRevision: number | undefined
+const libraryUpdates = new LibraryUpdates()
 function update() {
   clearTimeout(refreshTimer)
   refreshTimer = undefined
@@ -355,8 +383,10 @@ function update() {
   }
   if (library && !library.isDestroyed() && library.isVisible()) {
     // Startup, explicit snapshots and showing a hidden window always send a complete state.
-    library.webContents.send('state', sentRevision === vault.revision ? windowState() : snapshot())
-    sentRevision = vault.revision
+    library.webContents.send(
+      'state',
+      libraryUpdates.revision === vault.revision ? windowState() : libraryUpdates.next(snapshot()),
+    )
   }
   fitIdleMini()
   if (mini && !mini.isDestroyed() && mini.isVisible()) mini.webContents.send('state', snapshot(true))
@@ -468,7 +498,7 @@ function revealMini() {
   if (inactive) mini.showInactive()
   else mini.show()
 }
-function showMini(inactive = false) {
+function showMini(inactive = false, anchor?: { x: number; y: number; width: number; height: number }) {
   if (!jobs || !setupComplete()) {
     if (!inactive) showLibrary()
     return
@@ -492,10 +522,36 @@ function showMini(inactive = false) {
       miniReady = true
       revealMini()
     })
-  } else {
-    if (!mini.isVisible()) mini.setBounds(fit(mini.getBounds()))
-    revealMini()
   }
+  if (
+    anchor &&
+    [anchor.x, anchor.y, anchor.width, anchor.height].every(Number.isFinite) &&
+    anchor.width > 0 &&
+    anchor.height > 0
+  ) {
+    const zoom = library.webContents.getZoomFactor()
+    const content = library.getContentBounds()
+    const left = content.x + anchor.x * zoom
+    const top = content.y + anchor.y * zoom
+    const center = {
+      x: Math.round(left + (anchor.width * zoom) / 2),
+      y: Math.round(top + (anchor.height * zoom) / 2),
+    }
+    const area = screen.getDisplayNearestPoint(center).workArea
+    const bounds = mini.getBounds()
+    const below = Math.round(top + anchor.height * zoom + 8)
+    const above = Math.round(top - bounds.height - 8)
+    const y = below + bounds.height <= area.y + area.height ? below : above
+    mini.setBounds({
+      ...bounds,
+      x: Math.max(
+        area.x,
+        Math.min(Math.round(center.x - bounds.width / 2), area.x + area.width - bounds.width),
+      ),
+      y: Math.max(area.y, Math.min(y, area.y + area.height - bounds.height)),
+    })
+  } else if (!mini.isVisible()) mini.setBounds(fit(mini.getBounds()))
+  revealMini()
 }
 let keyNotice = ''
 function alertUser(message: string) {
@@ -623,7 +679,8 @@ function buildWindow(compact: boolean) {
     win.webContents.on('render-process-gone', stopEditing)
   }
   win.on('show', () => {
-    if (jobs) win.webContents.send('state', snapshot(compact))
+    if (jobs)
+      win.webContents.send('state', compact ? snapshot(true) : libraryUpdates.next(snapshot(), true))
   })
   win.on('close', (e) => {
     if (!jobs) {
@@ -633,13 +690,14 @@ function buildWindow(compact: boolean) {
     if (!quitting) {
       e.preventDefault()
       if (compact) hideMini()
-      else win.hide()
+      else closeLibrary()
     }
   })
   if (compact)
     win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })
   else
     win.on('focus', () => {
+      loginState = login.read()
       if (mac) void refreshPermissions('focus')
       else if (keys) {
         configureKeys()
@@ -652,6 +710,12 @@ function buildWindow(compact: boolean) {
 function hideWindows() {
   hideMini()
   library.hide()
+}
+function closeLibrary() {
+  if (!jobs) return app.exit()
+  if (!vault.prefs.quitToTray) return app.quit()
+  hideWindows()
+  if (mac) app.dock?.hide()
 }
 function restoreDock() {
   if (mac && app.dock && !app.dock.isVisible()) void app.dock.show()
@@ -680,10 +744,7 @@ function configureMacMenu() {
       id: 'hide-in-menu-bar',
       label: t('Свернуть в строку меню', 'Hide in Menu Bar'),
       accelerator: 'Command+Q',
-      click: () => {
-        hideWindows()
-        app.dock?.hide()
-      },
+      click: closeLibrary,
     })
   actions.push({
     id: 'quit-resona',
@@ -729,9 +790,13 @@ const updates = new Updates(
   app.getVersion(),
   mac ? 'dmg' : existsSync(join(process.execPath, '..', 'Uninstall Resona.exe')) ? 'exe' : 'zip',
   (state) => {
-    if (!library.isDestroyed()) library.webContents.send('updates', state)
+    if (library && !library.isDestroyed()) library.webContents.send('updates', state)
   },
   macUpdates && (() => macUpdates.eligible()),
+  {
+    root: join(app.getPath('userData'), 'updates'),
+    protection: process.platform === 'win32' ? safeStorage : undefined,
+  },
 )
 const waitForUpdate = () =>
   Error(
@@ -751,7 +816,7 @@ async function updateCommand(cmd: Extract<Command, { op: 'updates' }>) {
     case 'cancel':
       return updates.cancel()
     case 'download':
-      return updates.download(app.getPath('downloads'))
+      return updates.download()
     case 'releases':
       return shell.openExternal(
         releasesUrl + (updates.state.latest ? '/tag/v' + updates.state.latest : ''),
@@ -806,8 +871,8 @@ async function updateCommand(cmd: Extract<Command, { op: 'updates' }>) {
           if (error)
             throw Error(
               t(
-                'Не удалось открыть пакет. Проверьте папку «Загрузки».',
-                'Could not open the package. Check Downloads.',
+                'Не удалось открыть пакет обновления. Повторите попытку.',
+                'Could not open the update package. Try again.',
               ),
             )
           if (!busy()) {
@@ -965,9 +1030,9 @@ function begin(kind: Kind, pid: number | number[] = 0, mic = true, source = '', 
   )
     throw Error('Выберите источник звука')
   if (mac && (mic || kind !== 'meeting') && permissions().mic !== 'granted' && !verified.mic)
-    throw Error('Разрешите микрофон в разделе «Клавиши и доступ»')
+    throw Error('Разрешите микрофон в разделе «Настройки → Система»')
   if (kind === 'meeting' && mac && permissions().system !== 'granted' && !verified.system)
-    throw Error('Разрешите системный звук в разделе «Клавиши и доступ»')
+    throw Error('Разрешите системный звук в разделе «Настройки → Система»')
   if (kind === 'dictation' && !models.some((m) => m.id === vault.prefs.dictation && m.installed))
     throw Error('Скачайте модель диктовки в настройках голоса')
   const title = {
@@ -1056,7 +1121,7 @@ function begin(kind: Kind, pid: number | number[] = 0, mic = true, source = '', 
     .finally(() => {
       recorder = undefined
       recordingDetails = undefined
-      sentRevision = undefined
+      libraryUpdates.revision = undefined
       finalizingCapture = undefined
       fitRecordingWidget()
       if (reminderWindow) hideMini()
@@ -1073,17 +1138,17 @@ function keyEvent(event: string, id?: number) {
       keyNotice =
         keys.issue === 'input'
           ? t(
-              'Разрешите мониторинг ввода в разделе «Клавиши и доступ».',
-              'Allow Input Monitoring in Shortcuts & access.',
+              'Разрешите мониторинг ввода в разделе «Настройки → Система».',
+              'Allow Input Monitoring in Settings → System.',
             )
           : keys.issue === 'failed'
             ? t(
-                'Клавиши не запустились. Повторите проверку в разделе «Клавиши и доступ».',
-                'Shortcut unavailable. Retry the check in Shortcuts & access.',
+                'Клавиши не запустились. Повторите проверку в разделе «Настройки → Система».',
+                'Shortcut unavailable. Retry the check in Settings → System.',
               )
             : t(
-                'Настройте доступ для диктовки в разделе «Клавиши и доступ».',
-                'Set up dictation in Shortcuts & access to dictate in other apps.',
+                'Настройте доступ для диктовки в разделе «Настройки → Система».',
+                'Set up dictation in Settings → System to dictate in other apps.',
               )
       alertUser(keyNotice)
     } else if (event === 'down' || event === 'toggle') {
@@ -1125,6 +1190,7 @@ async function importFile(kind: 'meeting' | 'note' = 'meeting', dropped?: string
     paths = result.filePaths
   }
   if (updateInstalling) throw waitForUpdate()
+  if (changingProtection || draining) throw waitForConversion()
   return imports.add(paths, kind)
 }
 const connection = (p: Settings) => ({
@@ -1140,7 +1206,7 @@ async function sync(auto = false, setup?: Extract<Command, { op: 'connectSync' }
     if (auto) return false
     throw waitForUpdate()
   }
-  if (syncing || changingProtection) return false
+  if (syncing || changingProtection || draining || cleaningModels) return false
   if (setup && !setupComplete()) return false
   if (jobs.busy || recorder || imports?.busy) {
     if (auto) return
@@ -1210,11 +1276,125 @@ async function sync(auto = false, setup?: Extract<Command, { op: 'connectSync' }
     update()
   }
 }
+async function changeLibrary(cmd: Extract<Command, { op: 'moveLibrary' | 'eraseData' }>) {
+  const profile = app.getPath('userData')
+  if (!library.isFocused() || !setupComplete() || quitting || draining) return false
+  if (cmd.op === 'eraseData' && cmd.confirmation !== eraseConfirmation()) return false
+  if (cmd.op === 'moveLibrary' && (!selectedFolder || selectedFolder !== cmd.destination)) return false
+  if (
+    recorder ||
+    finalizingCapture ||
+    jobs.busy ||
+    jobs.analyzing.size ||
+    syncing ||
+    imports.busy ||
+    summarizing ||
+    checkingVoice ||
+    transfers.size ||
+    cleaningModels ||
+    changingProtection ||
+    ['verifying', 'installing'].includes(updates.state.phase)
+  )
+    throw Error(
+      t(
+        'Дождитесь завершения записи, обработки и синхронизации.',
+        'Wait for recording, processing and sync to finish.',
+      ),
+    )
+
+  const root = vault.root
+  let cleaned = true
+  if (cmd.op === 'moveLibrary') {
+    changingProtection = vault.relocate(async (files) => {
+      cleaned = await moveLibraryFiles(profile, root, cmd.destination, applicationDirectory, files)
+      selectedFolder = undefined
+      return cmd.destination
+    })
+  } else {
+    changingProtection = vault.erase(async (files) => {
+      modelCleanupTarget(profile, dir)
+      if (!(await updates.clearCache())) throw waitForUpdate()
+      if (login.read().registered) login.reset()
+      await releaseModels()
+      await library.webContents.session.clearStorageData()
+      await library.webContents.session.clearCache()
+      rmSync(modelCleanupTarget(profile, dir), { recursive: true, force: true })
+      eraseLibraryFiles(profile, root, files)
+      rmSync(join(profile, 'installation.json'), { force: true })
+    })
+  }
+  try {
+    await changingProtection
+    if (cmd.op === 'eraseData') {
+      stopCLI?.()
+      app.relaunch()
+      app.quit()
+    }
+    return { cleaned }
+  } finally {
+    changingProtection = undefined
+    if (!draining) {
+      loginState = login.read()
+      update()
+    }
+  }
+}
+function meetingChoice(model = vault.prefs.meeting) {
+  if (!isMeetingModel(model) || (model === 'openai' && vault.prefs.meeting !== 'openai'))
+    throw Error(t('Выберите модель в настройках голоса.', 'Choose a model in Voice settings.'))
+  if (model === 'gigaam' && vault.prefs.language === 'en')
+    throw Error(t('GigaAM v3 поддерживает только русский язык.', 'GigaAM v3 only supports Russian.'))
+  return model
+}
 async function command(cmd: Command) {
+  if (changingProtection && cmd.op !== 'snapshot') throw waitForConversion()
   if (updateInstalling && cmd.op !== 'snapshot') throw waitForUpdate()
   if (cleaningModels && cmd.op !== 'snapshot')
     throw Error(t('Дождитесь удаления моделей.', 'Wait for model cleanup to finish.'))
   switch (cmd.op) {
+    case 'setStartup':
+      try {
+        return login.set(cmd.enabled)
+      } finally {
+        loginState = login.read()
+        update()
+      }
+    case 'startupSettings': {
+      const url = startupSettingsUrl(process.platform)
+      if (url) await shell.openExternal(url)
+      return
+    }
+    case 'windowsApps':
+      if (process.platform === 'win32') await shell.openExternal('ms-settings:appsfeatures')
+      return
+    case 'openReleaseLink': {
+      const url = safeReleaseLink(cmd.url)
+      if (url) await shell.openExternal(url)
+      return
+    }
+    case 'openLibraryFolder': {
+      const error = await shell.openPath(vault.root)
+      if (error) throw Error(error)
+      return
+    }
+    case 'chooseLibraryFolder': {
+      selectedFolder = undefined
+      const result = await dialog.showOpenDialog(library, {
+        title: t('Выберите папку библиотеки', 'Choose library folder'),
+        properties: ['openDirectory', 'createDirectory'],
+      })
+      if (result.canceled || !result.filePaths[0]) return
+      selectedFolder = libraryDestination(
+        result.filePaths[0],
+        vault.root,
+        app.getPath('userData'),
+        applicationDirectory,
+      )
+      return selectedFolder
+    }
+    case 'moveLibrary':
+    case 'eraseData':
+      return changeLibrary(cmd)
     case 'library':
       showLibrary()
       if (cmd.access) library.webContents.send('openAccess')
@@ -1270,7 +1450,7 @@ async function command(cmd: Command) {
       return note.id
     }
     case 'mini':
-      showMini()
+      showMini(false, cmd.anchor)
       return
     case 'microphone':
       return command({ op: 'settings', prefs: { micId: cmd.id } })
@@ -1470,7 +1650,7 @@ async function command(cmd: Command) {
         !['gigaam', 'gigaam4', 'parakeet'].includes(p.dictation) ||
         typeof p.listen !== 'boolean' ||
         typeof p.autoTranscribe !== 'boolean' ||
-        !['whisper', 'openai'].includes(p.meeting)
+        !isMeetingModel(p.meeting)
       )
         throw Error('Проверьте выбранные настройки')
       if (p.dictationCleanup && (!p.cleanupModel.trim() || !p.keys[p.cleanupProvider]?.trim()))
@@ -1483,8 +1663,10 @@ async function command(cmd: Command) {
       validateSchedules(p)
       if (!p.summaryPrompt.trim() || p.summaryPrompt.length > 6000)
         throw Error('Заполните промпт выжимки в разделе «ИИ» или верните исходный текст.')
-      if (p.language === 'en' && p.dictation === 'gigaam')
-        throw Error('Для английского языка выберите Parakeet Ultra')
+      if (p.language === 'en' && (p.dictation === 'gigaam' || p.meeting === 'gigaam'))
+        throw Error(
+          t('GigaAM v3 поддерживает только русский язык.', 'GigaAM v3 only supports Russian.'),
+        )
       if (p.autoSync && (!p.repo || !p.keys.token || (p.encrypted && !p.keys.passphrase)))
         throw Error('Заполните настройки GitHub')
       if (p.autoIndex && !p.keys[p.provider]) throw Error('Для автоанализа нужен ключ провайдера')
@@ -1526,7 +1708,7 @@ async function command(cmd: Command) {
       return true
     }
     case 'window': {
-      if (cmd.action === 'hide') jobs ? library.hide() : app.exit()
+      if (cmd.action === 'hide') closeLibrary()
       else if (cmd.action === 'minimize') library.minimize()
       else if (library.isMaximized()) library.unmaximize()
       else library.maximize()
@@ -1584,7 +1766,7 @@ async function command(cmd: Command) {
     case 'dismissImports':
       return imports.dismiss()
     case 'transcribeImports':
-      return imports.transcribePending()
+      return imports.transcribePending(meetingChoice(cmd.model))
     case 'dropFiles':
       if (!Array.isArray(cmd.paths) || !['meeting', 'note'].includes(cmd.kind))
         throw Error('Invalid drop')
@@ -1603,7 +1785,12 @@ async function command(cmd: Command) {
         )
       const target = modelCleanupTarget(app.getPath('userData'), dir)
       const bundle = cmd.uninstall
-        ? applicationCleanupTarget(app.getPath('exe'), app.getPath('userData'), mac && app.isPackaged)
+        ? applicationCleanupTarget(
+            app.getPath('exe'),
+            app.getPath('userData'),
+            mac && app.isPackaged,
+            vault.root,
+          )
         : undefined
       let removedApplication = false
       cleaningModels = true
@@ -1616,7 +1803,13 @@ async function command(cmd: Command) {
         if (existsSync(target)) await shell.trashItem(target)
         models = await listModels(dir)
         if (bundle) {
-          applicationCleanupTarget(app.getPath('exe'), app.getPath('userData'), mac && app.isPackaged)
+          applicationCleanupTarget(
+            app.getPath('exe'),
+            app.getPath('userData'),
+            mac && app.isPackaged,
+            vault.root,
+          )
+          if (login.read().registered) login.reset()
           await shell.trashItem(bundle)
           rmSync(join(app.getPath('userData'), 'installation.json'), { force: true })
           removedApplication = true
@@ -1639,17 +1832,21 @@ async function command(cmd: Command) {
         throw Error(
           t('Дождитесь окончания записи и обработки.', 'Wait for recording and processing to finish.'),
         )
-      const path = await resolveModel(dir, id)
+      cleaningModels = true
       try {
+        await releaseModels()
+        const path = await resolveModel(dir, id)
         if (path) await shell.trashItem(path)
+        models = await listModels(dir)
+        return !models.some((m) => m.id === id && m.installed)
       } catch {
         throw Error(
           t('Не удалось переместить модель в корзину.', 'Could not move the model to the trash.'),
         )
+      } finally {
+        cleaningModels = false
+        update()
       }
-      models = await listModels(dir)
-      update()
-      return !models.some((m) => m.id === id && m.installed)
     }
     case 'install': {
       const { id } = cmd
@@ -1689,14 +1886,14 @@ async function command(cmd: Command) {
       }
     }
     case 'transcribe':
-      if (vault.get(cmd.id).status === 'recording') return
-      jobs.enqueue(cmd.id)
+      if (['recording', 'importing'].includes(vault.get(cmd.id).status)) return
+      jobs.enqueue(cmd.id, undefined, undefined, undefined, meetingChoice(cmd.model))
       return
     case 'index':
       if (vault.get(cmd.id).status === 'recording') return
       return jobs.index(cmd.id)
     case 'rewrite':
-      return rewrite(vault.prefs, vault.get(cmd.id), cmd.notes, cmd.instruction)
+      return rewrite(vault.prefs, vault.get(cmd.id), cmd.notes, cmd.instruction, cmd.mode)
     case 'search':
       return index.search(vault.all(), vault.prefs, cmd.query)
     case 'ask':
@@ -1851,7 +2048,13 @@ async function startup() {
   openingLanguage = /^ru(?:[-_]|$)/i.test(systemLanguage) ? 'ru' : 'en'
   setUiLanguage(openingLanguage)
   dir = join(app.getPath('userData'), 'models')
-  const root = join(app.getPath('userData'), 'vault')
+  loginState = login.read()
+  // Explicit test profiles must never share the user's Documents library.
+  const root = libraryLocation(
+    app.getPath('userData'),
+    isolatedProfile ? undefined : app.getPath('documents'),
+  )
+  await updates.restore()
   openingProtection = Vault.protection(root)
   if (Vault.isNew(root) || process.argv.includes('--onboarding')) bootPhase = 'setup'
   try {
@@ -2067,6 +2270,15 @@ async function startup() {
     if (cmd.op === 'snapshot') return snapshot(mini?.webContents === e.sender)
     if (
       (['ask', 'search', 'reviewObjects', 'createObject', 'dropFiles'].includes(cmd.op) ||
+        cmd.op === 'setStartup' ||
+        cmd.op === 'startupSettings' ||
+        cmd.op === 'windowsApps' ||
+        cmd.op === 'openReleaseLink' ||
+        cmd.op === 'openLibraryFolder' ||
+        cmd.op === 'chooseLibraryFolder' ||
+        cmd.op === 'moveLibrary' ||
+        cmd.op === 'eraseData' ||
+        cmd.op === 'cleanupModels' ||
         cmd.op === 'libraryEncryption' ||
         cmd.op === 'exportAttachment' ||
         cmd.op === 'openLink' ||
@@ -2130,6 +2342,9 @@ async function openLibrary(root: string, setup?: SetupChoice, password?: string)
       ...old,
       onboarded: true,
       modelsReviewed: setup.skip,
+      // An existing library keeps the user's explicit model, even on a UI language change.
+      meeting: first ? recommendedMeeting(setup.language) : old.meeting,
+      dictation: first ? recommendedDictation(setup.language) : old.dictation,
       autoTranscribe: first ? false : old.autoTranscribe,
       uiLanguage: setup.language,
       hotkey: setup.hotkey ?? old.hotkey,
@@ -2139,6 +2354,7 @@ async function openLibrary(root: string, setup?: SetupChoice, password?: string)
     if (vault.prefs.micId !== (setupMicId ?? '')) verified.mic = signal.mic = false
     rememberInstall(vault.prefs.uiLanguage)
   }
+  rememberLibrary(app.getPath('userData'), root)
   const prefs = vault.prefs
   const hotkey = initialDictationShortcut(prefs.hotkey, process.platform, !!prefs.handsFreeHotkey)
   const handsFreeHotkey = initialHandsFreeShortcut(

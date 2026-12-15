@@ -6,12 +6,12 @@ Record meetings without a bot, save voice notes and dictate into other apps. Res
 
 ## Download
 
-[![Download for macOS, Apple silicon](assets/download-macos.svg)](https://github.com/davidyich/resona/releases/download/v0.1.19/Resona-0.1.19-mac-arm64.dmg)
-[![Download for Windows x64](assets/download-windows.svg)](https://github.com/davidyich/resona/releases/download/v0.1.19/Resona-Setup-0.1.19-win-x64.exe)
+[![Download for macOS, Apple silicon](assets/download-macos.svg)](https://github.com/davidyich/resona/releases/download/v0.1.20/Resona-0.1.20-mac-arm64.dmg)
+[![Download for Windows x64](assets/download-windows.svg)](https://github.com/davidyich/resona/releases/download/v0.1.20/Resona-Setup-0.1.20-win-x64.exe)
 
-**Version 0.1.19** — macOS 13 or later on Apple silicon, or Windows 11 x64. Windows local recognition also requires the [Microsoft Visual C++ Redistributable x64](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170).
+**Version 0.1.20** — macOS 13 or later on Apple silicon, or Windows 11 x64. Windows local recognition also requires the [Microsoft Visual C++ Redistributable x64](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170).
 
-[macOS ZIP](https://github.com/davidyich/resona/releases/download/v0.1.19/Resona-0.1.19-mac-arm64.zip) · [Windows portable ZIP](https://github.com/davidyich/resona/releases/download/v0.1.19/Resona-0.1.19-win-x64.zip) · [SHA-256 checksums](https://github.com/davidyich/resona/releases/download/v0.1.19/SHA256SUMS.txt) · [Release notes](https://github.com/davidyich/resona/releases/tag/v0.1.19) · [All releases](https://github.com/davidyich/resona/releases)
+[macOS ZIP](https://github.com/davidyich/resona/releases/download/v0.1.20/Resona-0.1.20-mac-arm64.zip) · [Windows portable ZIP](https://github.com/davidyich/resona/releases/download/v0.1.20/Resona-0.1.20-win-x64.zip) · [SHA-256 checksums](https://github.com/davidyich/resona/releases/download/v0.1.20/SHA256SUMS.txt) · [Release notes](https://github.com/davidyich/resona/releases/tag/v0.1.20) · [All releases](https://github.com/davidyich/resona/releases)
 
 The Mac app is self-signed and has not been notarized by Apple. [How to open Resona with Gatekeeper](INSTALL.md#gatekeeper). [Windows packages](INSTALL.md#windows-x64) are unsigned.
 
@@ -28,7 +28,7 @@ The Mac app is self-signed and has not been notarized by Apple. [How to open Res
 2. Choose a speech model and confirm its download, or skip this step and configure it later in **Settings → Voice**.
 3. Choose **Meeting** or **Note** and click **Record**. You can also drop a file onto the window to import it.
 
-On Windows, hold **Ctrl+Win** to dictate or press **Alt+D** to start and stop hands-free. On Mac, hold **Fn**, or press **Fn+Space** to start hands-free and **Fn** to finish. Both shortcuts can be changed in **Settings → Shortcuts & access**. See the [user guide](GUIDE.md) for more.
+On Windows, hold **Ctrl+Win** to dictate or press **Alt+D** to start and stop hands-free. On Mac, hold **Fn**, or press **Fn+Space** to start hands-free and **Fn** to finish. Both shortcuts can be changed in **Settings → System**. See the [user guide](GUIDE.md) for more.
 
 ## Privacy and sync
 

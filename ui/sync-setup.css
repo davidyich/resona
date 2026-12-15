@@ -159,25 +159,18 @@
   font: var(--text-label);
   letter-spacing: var(--text-tracking);
 }
-.settings .sync-guide-toggle {
-  font: var(--text-body-small);
-  letter-spacing: var(--text-tracking);
+.sync-submit-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  padding: 0 12px;
-  justify-content: space-between;
-  gap: 10px;
-  text-align: left;
-  white-space: normal;
-  color: var(--muted);
-  width: 100%;
+  gap: 8px;
 }
-.sync-guide-toggle svg {
+.sync-submit-row > .sync-submit-buttons {
+  flex: 1 1 max-content;
+}
+.sync-submit-row > .sync-guide-toggle {
   flex: none;
-  transition: transform 150ms var(--ease);
-}
-.sync-guide-toggle[aria-expanded='true'] svg {
-  transform: scaleY(-1);
+  color: var(--muted);
 }
 .settings .sync-guide {
   grid-template-columns: 1fr;
@@ -211,10 +204,11 @@
   }
 }
 @container sync (width < 490px) {
+  .sync-submit-row > .sync-guide-toggle {
+    flex-grow: 1;
+  }
   .sync-submit-buttons > button {
     flex: 1 0 max-content;
-  }
-  .sync-submit-buttons > .primary:not(.danger) {
-    flex-basis: 100%;
+    max-width: 100%;
   }
 }

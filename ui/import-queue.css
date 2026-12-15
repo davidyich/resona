@@ -1,3 +1,16 @@
+.import-issues {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  max-height: 55vh;
+  overflow-wrap: anywhere;
+  list-style: none;
+}
+.import-issues .hint {
+  margin: 3px 0 0;
+}
 .import-queue {
   font: var(--text-body-small);
   letter-spacing: var(--text-tracking);

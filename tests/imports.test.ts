@@ -1,7 +1,8 @@
+import { execFileSync } from 'node:child_process'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { setTimeout as delay } from 'node:timers/promises'
 import { Vault } from '../desktop/vault'
@@ -126,4 +127,91 @@ test('Stopping an import removes its incomplete vault entry, without a sync dele
   assert.equal(queue.status?.phase, 'stopped')
   assert.deepEqual(await vault.store().list(), [])
   assert.equal(queue.busy, false)
+})
+
+test('Unindexed Opus WebM, a damaged tail and a later WebA survive separate drops and a failed file', async (t) => {
+  const { vault, queue, files } = await fixture(t)
+  vault.settings({ ...vault.prefs, autoTranscribe: false })
+  const ffmpeg = resolve('native', 'bin', process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg')
+  const live = execFileSync(ffmpeg, [
+    '-v',
+    'error',
+    '-f',
+    'lavfi',
+    '-i',
+    'sine=frequency=527:duration=7',
+    '-ar',
+    '48000',
+    '-ac',
+    '2',
+    '-c:a',
+    'opus',
+    '-strict',
+    '-2',
+    '-b:a',
+    '64k',
+    '-live',
+    '1',
+    '-f',
+    'webm',
+    'pipe:1',
+  ])
+  const full = join(dirname(files[0]), 'Пример встречи.WEBM')
+  const partial = join(dirname(files[0]), 'partial.webm')
+  const next = join(dirname(files[0]), 'next.weba')
+  writeFileSync(full, live)
+  writeFileSync(partial, live.subarray(0, Math.floor(live.length * 0.8)))
+  writeFileSync(next, live)
+  await queue.add([full], 'meeting')
+  assert.equal(queue.status?.pending, 1)
+  await queue.add([partial, files[3], next], 'meeting')
+  assert.equal(queue.status?.pending, 3)
+  assert.equal(queue.status?.failed, 1)
+  assert.equal(queue.status?.issues[0].file, 'broken.mp3')
+  const recordings = vault.all()
+  assert.equal(recordings.length, 3)
+  for (const entry of recordings) {
+    assert.equal(entry.source, 'Импорт')
+    assert(vault.available(entry.id))
+    if (entry.title === 'partial') {
+      assert(entry.duration > 0 && entry.duration < 6900)
+      assert(entry.incompleteAudio)
+    } else assert(Math.abs(entry.duration - 7000) < 100)
+  }
+})
+
+test('A batch pins its model and a manual retry only reuses the saved audio of failed jobs', async (t) => {
+  const { vault, jobs, files, queue } = await fixture(t)
+  vault.settings({ ...vault.prefs, meeting: 'gigaam4' })
+  const calls: string[] = []
+  t.mock.method(
+    jobs,
+    'transcribeImport',
+    async (id: string, _signal: AbortSignal, _stage: unknown, model: string) => {
+      const entry = vault.get(id)
+      assert(vault.available(id))
+      calls.push(entry.title + ' ' + model)
+      if (calls.length === 1) {
+        vault.settings({ ...vault.prefs, meeting: 'openai' })
+        vault.update(id, { status: 'failed', message: 'failed first pass' })
+      } else vault.update(id, { status: 'ready' })
+    },
+  )
+  await queue.add(files.slice(0, 2), 'meeting')
+  assert.equal(queue.status?.retryable, 1)
+  assert.equal(queue.status?.ready, 1)
+  const ids = vault
+    .all()
+    .map((e) => e.id)
+    .sort()
+  await queue.transcribePending('whisperTurbo')
+  assert.deepEqual(calls, ['first gigaam4', 'second gigaam4', 'first whisperTurbo'])
+  assert.deepEqual(
+    vault
+      .all()
+      .map((e) => e.id)
+      .sort(),
+    ids,
+  )
+  assert(vault.all().every((e) => e.status === 'ready'))
 })

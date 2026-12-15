@@ -453,14 +453,31 @@ export async function analyze(
     notes,
   }
 }
-export async function rewrite(p: Settings, e: Entry, notes: string, instruction: string) {
+export async function rewrite(
+  p: Settings,
+  e: Entry,
+  notes: string,
+  instruction: string,
+  mode: 'append' | 'replace' = 'replace',
+) {
   return chat(
     p,
     t(
-      'Отредактируй заметку на основании расшифровки по запросу пользователя. Сохрани факты и имена без домыслов. Верни только итоговый текст без обрамления.',
-      "Edit the note using the transcript and the user's request. Keep names and facts intact. Return only the finished text.",
+      'Выполни запрос пользователя из поля instruction на основании расшифровки и заметок только этой записи. Сохрани факты и имена без домыслов. ' +
+        (mode === 'append'
+          ? 'Подготовь новый блок для добавления к существующей заметке. Верни только новый блок без обрамления. Не повторяй и не переписывай существующую заметку.'
+          : 'Отредактируй существующую заметку. Верни только полный итоговый текст без обрамления.'),
+      "Follow the user's instruction using only this recording's transcript and notes. Keep names and facts intact. " +
+        (mode === 'append'
+          ? 'Prepare a new block to append to the existing note. Return only the new block without wrapping. Do not repeat or rewrite the existing note.'
+          : 'Edit the existing note. Return only the complete finished text without wrapping.'),
     ),
-    { instruction, notes, transcript: e.segments.map((s) => s.text) },
+    {
+      instruction,
+      notes,
+      recordingNotes: e.recordingNotes ?? '',
+      transcript: e.segments.map((s) => s.text),
+    },
   )
 }
 

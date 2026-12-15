@@ -2,26 +2,40 @@ import { addAbortListener } from 'node:events'
 import { ProcessLost, SpeechProcess, shutdown, type LocalRequest } from './runtime'
 import { resolveModel } from './models.js'
 import { transcribeOpenAI } from './openai.js'
-import { SAMPLE_RATE, type Segment, type TranscribeOptions } from './types.js'
+import {
+  SAMPLE_RATE,
+  whisperModels,
+  type DictationModel,
+  type Segment,
+  type TranscribeOptions,
+} from './types.js'
 
 export { installModel, listModels } from './models.js'
 export type { ModelId, Segment, TranscribeOptions, TranscriptionModelId } from './types.js'
 
 let closing = false
 
-// Do not evict a running Whisper session for each phrase of a parallel dictation.
+// Keep the meeting model resident between phrases even while dictating.
 class Recognizer {
+  constructor(private idleMs: number) {}
   private queue: Promise<void> = Promise.resolve()
   private idleTimer?: NodeJS.Timeout
   private worker?: SpeechProcess
+  private path?: string
   run(request: LocalRequest, signal?: AbortSignal) {
     const task = this.queue.then(async () => {
       signal?.throwIfAborted()
       clearTimeout(this.idleTimer)
+      // End the previous native allocator as well as its model on a switch.
+      // Windows memory maps must be released before opening the next file.
+      if (this.worker && this.path !== request.path) await this.worker.close()
       for (let attempt = 0; ; attempt++) {
         signal?.throwIfAborted()
         if (closing) throw Error('Resona завершает работу')
-        if (!this.worker?.alive) this.worker = new SpeechProcess()
+        if (!this.worker?.alive) {
+          this.worker = new SpeechProcess()
+          this.path = request.path
+        }
         const process = this.worker
         try {
           return await process.run<Segment[]>({ ...request, cpu: attempt > 0 }, signal)
@@ -31,12 +45,10 @@ class Recognizer {
           // Replay just the failed chunk once on CPU, never the whole recording.
         } finally {
           if (!closing && process.alive) {
-            this.idleTimer = setTimeout(
-              () => {
-                void process.close()
-              },
-              request.model === 'whisper' ? 15000 : 60000,
-            )
+            this.idleTimer = setTimeout(() => {
+              if (this.worker === process) this.worker = undefined
+              void process.close()
+            }, this.idleMs)
             this.idleTimer.unref()
           }
         }
@@ -67,17 +79,17 @@ class Recognizer {
     clearTimeout(this.idleTimer)
   }
 }
-const whisper = new Recognizer()
-const dictation = new Recognizer()
+const meeting = new Recognizer(15000)
+const dictation = new Recognizer(60000)
 
 export function closeSpeech() {
   closing = true
-  whisper.clear()
+  meeting.clear()
   dictation.clear()
   return shutdown()
 }
 
-export async function warmDictation(dir: string, model: Exclude<LocalRequest['model'], 'whisper'>) {
+export async function warmDictation(dir: string, model: DictationModel) {
   const path = await resolveModel(dir, model)
   if (path) await dictation.run({ op: 'warm', path, model, pcm: new Uint8Array(), language: 'auto' })
 }
@@ -95,7 +107,7 @@ export async function transcribe(opts: TranscribeOptions): Promise<Segment[]> {
   const path = await resolveModel(dir, model)
   signal?.throwIfAborted()
   if (!path) throw new Error(`Speech model is not installed (${model})`)
-  return (model === 'whisper' ? whisper : dictation).run(
+  return (opts.meeting || whisperModels.some((id) => id === model) ? meeting : dictation).run(
     {
       op: 'recognize',
       path,

@@ -98,7 +98,7 @@ jobs:
         shell: pwsh
         run: |
           Rename-Item release/win-unpacked Resona
-          [System.IO.Compression.ZipFile]::CreateFromDirectory((Resolve-Path 'release/Resona').Path, (Join-Path $PWD 'release/Resona-win-x64.zip'), [System.IO.Compression.CompressionLevel]::Fastest, $true)
+          [System.IO.Compression.ZipFile]::CreateFromDirectory((Resolve-Path 'release/Resona').Path, (Join-Path $PWD 'release/Resona-win-x64.zip'), [System.IO.Compression.CompressionLevel]::Optimal, $true)
       - if: runner.os == 'macOS'
         run: |
           ditto -c -k --keepParent release/mac.noindex/mac-arm64/Resona.app release/Resona-mac-arm64.zip

@@ -1,3 +1,5 @@
+import { mergeChanges, type EntryChanges } from '../desktop/library-updates'
+import { noSpeechMessage } from '../desktop/domain'
 import { UnlockLibrary } from './library-encryption'
 import { Spinner } from './spinner'
 import { setUiLanguage, t, translateMessage, uiLanguage } from '../desktop/i18n'
@@ -335,6 +337,9 @@ function List({
                 ) : (
                   <KindIcon kind={e.kind} />
                 )}
+                {e.source === 'Импорт' && e.status !== 'importing' && (
+                  <span className="import-origin">{t('Импортировано', 'Imported')}</span>
+                )}
                 <ReviewButton entry={e} s={s} review={review} />
                 {e.syncConflictOf && <span>{t('Вторая версия', 'Conflict copy')}</span>}
                 {(busy(e) || e.status === 'pending' || e.status === 'failed') && (
@@ -344,7 +349,9 @@ function List({
                     e.id !== s.imports?.entryId &&
                     s.progress[e.id] != null
                       ? t('Расшифровка · ', 'Transcribing · ') + s.progress[e.id] + '%'
-                      : statuses[e.status]}
+                      : e.status === 'failed' && e.message === noSpeechMessage
+                        ? t('Речь не найдена', 'No speech detected')
+                        : statuses[e.status]}
                   </span>
                 )}
                 <div className="row-tools">
@@ -390,11 +397,13 @@ function List({
     </>
   )
 }
-function FrameButtons({ setup = false }: { setup?: boolean }) {
+function FrameButtons({ setup = false, quit = false }: { setup?: boolean; quit?: boolean }) {
   return (
     <div className="frame-buttons">
       <IconButton
-        label={setup ? t('Выйти', 'Quit') : t('Скрыть библиотеку', 'Hide library')}
+        label={
+          setup || quit ? t('Выйти из Resona', 'Quit Resona') : t('Скрыть библиотеку', 'Hide library')
+        }
         onClick={act({ op: 'window', action: 'hide' })}
       >
         <X />
@@ -785,12 +794,21 @@ function Library({ s }: { s: Snapshot }) {
         <div className="aside-nav">
           <div className="chrome">
             {s.mac ? (
-              <FrameButtons />
+              <FrameButtons quit={!s.prefs.quitToTray} />
             ) : (
               <div className="wordmark">
                 <Mark />
                 Resona
               </div>
+            )}
+            {!collapsed && !drawer && (
+              <button
+                className="sidebar-version"
+                aria-label={t('Проверить обновления', 'Check for updates')}
+                onClick={() => setSupport('updates')}
+              >
+                {t('Бета', 'Beta')} {s.appVersion}
+              </button>
             )}
             <IconButton label={t('Скрыть панель', 'Hide sidebar')} onClick={toolbar}>
               <PanelLeft />
@@ -820,7 +838,7 @@ function Library({ s }: { s: Snapshot }) {
       </aside>
       <main>
         <div className="toolbar">
-          {s.mac && <FrameButtons />}
+          {s.mac && <FrameButtons quit={!s.prefs.quitToTray} />}
           <IconButton
             label={t('Показать панель', 'Show sidebar')}
             className={s.active ? 'opener is-recording' : 'opener'}
@@ -837,10 +855,16 @@ function Library({ s }: { s: Snapshot }) {
             <h1 className="section-title">{titles[section]}</h1>
           )}
           <div className="spacer" />
-          <IconButton label={t('Свернуть в панель', 'Collapse to bar')} onClick={act({ op: 'mini' })}>
+          <IconButton
+            label={t('Свернуть в панель', 'Collapse to bar')}
+            onClick={(event) => {
+              const { x, y, width, height } = event.currentTarget.getBoundingClientRect()
+              void call({ op: 'mini', anchor: { x, y, width, height } })
+            }}
+          >
             <Minimize2 />
           </IconButton>
-          {!s.mac && <FrameButtons />}
+          {!s.mac && <FrameButtons quit={!s.prefs.quitToTray} />}
         </div>
         <div ref={scroll} className="scroll">
           <div key={current?.id || section} className={'content appear ' + (!dock ? 'no-dock' : '')}>
@@ -848,6 +872,7 @@ function Library({ s }: { s: Snapshot }) {
               <DictationDetail key={current.id} s={s} e={current} back={back} />
             ) : current ? (
               <Detail
+                setupModel={() => settings('voice')}
                 key={current.id}
                 dock={assistant}
                 openSource={open}
@@ -1149,10 +1174,33 @@ function App() {
   const [s, set] = useState<Snapshot>(),
     [message, notify] = useState('')
   useEffect(() => {
-    const receive = (next: Snapshot | WindowState) => {
+    let previous: Pick<Snapshot, 'revision' | 'entries'> | undefined
+    let loading = false
+    let disposed = false
+    let missedRevision = -1
+    async function refresh() {
+      if (loading || disposed) return
+      loading = true
+      const value = await call<Snapshot>({ op: 'snapshot' })
+      loading = false
+      if (disposed || !value) return
+      if (value.revision < missedRevision) return void refresh()
+      if (!previous || value.revision >= previous.revision) receive(value)
+    }
+    function receive(next: Snapshot | WindowState | EntryChanges) {
+      if ('changed' in next) {
+        const merged = mergeChanges(previous, next)
+        if (!merged) {
+          missedRevision = Math.max(missedRevision, next.revision)
+          void refresh()
+          return
+        }
+        next = merged
+      }
       applyAppearance(next.prefs)
       applyLanguage(next.prefs.uiLanguage)
       if ('entries' in next) {
+        previous = { revision: next.revision, entries: next.entries }
         if (!compact) pruneDrafts(next.entries)
         set(next)
       } else set((old) => (old ? { ...old, ...next } : old))
@@ -1164,14 +1212,13 @@ function App() {
     const progressOff = window.resona.onProgress((progress) =>
       set((old) => (old ? { ...old, progress } : old)),
     )
-    void call<Snapshot>({ op: 'snapshot' }).then((value) => {
-      if (value) receive(value)
-    })
+    void refresh()
     function show(e: Event) {
       notify((e as CustomEvent).detail)
     }
     window.addEventListener('toast', show)
     return () => {
+      disposed = true
       cleanup()
       downloadOff()
       progressOff()

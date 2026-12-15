@@ -39,7 +39,7 @@ export function AssistantBar({
   const [history, remember] = useState<Turn[]>([])
   const [editing, edit] = useState<Turn>()
   const resultPanel = useRef<HTMLDivElement>(null)
-  const input = useRef<HTMLInputElement>(null)
+  const input = useRef<HTMLTextAreaElement>(null)
   const bar = useRef<HTMLDivElement>(null)
   const log = useRef<HTMLDivElement>(null)
   const generation = useRef(0)
@@ -48,7 +48,7 @@ export function AssistantBar({
   const enabled = !!(p.assistantEnabled && s.keys[p.assistantProvider] && p.assistantModel.trim())
   const mode = chat && enabled
   const active = visible && expanded
-  const needle = query.trim()
+  const needle = query.trim().replace(/\s+/g, ' ')
   const hits = matches?.query === needle ? matches.hits : undefined
   const emptyChat = !history.length && !busy
   const popup = active && (mode ? !emptyChat || !hintDismissed : !!needle)
@@ -133,7 +133,8 @@ export function AssistantBar({
       localStorage.setItem(hintKey, 'true')
     }
     chatDismissed.current = true
-    input.current?.focus({ preventScroll: true })
+    if (document.activeElement instanceof HTMLElement && bar.current?.contains(document.activeElement))
+      document.activeElement.blur()
     expand(false)
   }
   function visit(hit: SearchHit) {
@@ -162,6 +163,7 @@ export function AssistantBar({
     <div
       ref={bar}
       className={'library-bar' + (inline ? ' library-bar-inline' : '')}
+      data-expanded={active}
       onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget)) {
           chatDismissed.current = true
@@ -177,6 +179,23 @@ export function AssistantBar({
           return
         }
         if (mode || !popup || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return
+        const field = input.current
+        if (field && e.target === field) {
+          if (
+            e.shiftKey ||
+            e.ctrlKey ||
+            e.metaKey ||
+            e.altKey ||
+            field.selectionStart !== field.selectionEnd
+          )
+            return
+          // Leave vertical cursor movement to the editor inside a wrapped query.
+          if (
+            field.clientHeight > 32 &&
+            (e.key === 'ArrowUp' ? field.selectionStart > 0 : field.selectionEnd < field.value.length)
+          )
+            return
+        }
         const options = Array.from(
           resultPanel.current?.querySelectorAll<HTMLButtonElement>('.library-hit') ?? [],
         )
@@ -193,7 +212,7 @@ export function AssistantBar({
         className="library-input"
         role={mode ? undefined : 'search'}
         onClick={(e) => {
-          if (e.detail && (e.target as Element).closest('.library-modes button'))
+          if (e.detail && !(e.target as Element).closest('button, textarea'))
             input.current?.focus({ preventScroll: true })
         }}
         onSubmit={(e) => {
@@ -227,8 +246,16 @@ export function AssistantBar({
         ) : (
           <Search size={18} />
         )}
-        <input
+        <textarea
           ref={input}
+          rows={1}
+          enterKeyHint={mode ? 'send' : 'search'}
+          onKeyDown={(event) => {
+            if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
+            event.preventDefault()
+            event.stopPropagation()
+            event.currentTarget.form?.requestSubmit()
+          }}
           maxLength={2000}
           aria-label={
             mode ? t('Вопрос ассистенту', 'Ask assistant') : t('Поиск по библиотеке', 'Search library')

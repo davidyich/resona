@@ -13,7 +13,7 @@ const pill = el('pill'),
   timer = el('timer'),
   pause = el('pause') as HTMLButtonElement,
   stop = el('stop'),
-  message = el('message')
+  message = el('message-text')
 const bars = Array.from({ length: 17 }, () => el('wave').appendChild(document.createElement('i')))
 const levels = new Float32Array(bars.length)
 let session = 0
@@ -31,6 +31,10 @@ window.indicator.subscribe((s) => {
     session = s.session
     document.documentElement.lang = s.language
     levels.fill(0)
+    bars.forEach((bar) => {
+      bar.style.transform = 'scaleY(1)'
+      bar.dataset.level = '1'
+    })
     phase = undefined
     pill.hidden = false
     stop.ariaLabel = stop.title = en ? 'Finish dictation' : 'Завершить диктовку'
@@ -79,7 +83,8 @@ window.indicator.subscribe((s) => {
   if (paused) return
   // One sample per existing 100 ms meter tick. Silence settles to a dotted baseline.
   levels.copyWithin(0, 1)
-  levels[levels.length - 1] = Math.sqrt(Math.max(0, s.mic - 0.012))
+  const mic = Number.isFinite(s.mic) ? Math.min(1, Math.max(0, s.mic)) : 0
+  levels[levels.length - 1] = mic <= 0.003 ? 0 : Math.min(1, Math.sqrt(mic) * 1.65)
   bars.forEach((bar, i) => {
     const scale = 1 + Math.round(9 * levels[i])
     if (bar.dataset.level !== String(scale)) {

@@ -1,9 +1,12 @@
+import { TranscribeButton } from './transcribe-button'
+import type { MeetingModel } from '../speech/types'
+import { modelNames } from './common'
 import { Suggestions, pendingItems } from './suggestions'
 import { validWebLink } from '../desktop/materials'
 import { MaterialAction, FileThumbnail } from './materials'
 import { useBrowserNavigation } from './navigation'
-import { transcriptGroups } from './transcript'
-import { Select, Range, DateTime } from './controls'
+import { editParagraph, transcriptGroups } from './transcript'
+import { Select, Range, DateTime, Segments } from './controls'
 import { createPortal } from 'react-dom'
 import {
   memo,
@@ -29,10 +32,8 @@ import {
   Shapes,
   X,
   Pause,
-  Pencil,
   Play,
   Plus,
-  RotateCcw,
   Sparkles,
   Tag,
   Trash2,
@@ -855,115 +856,53 @@ export function TopicEditor({
   )
 }
 
-function SegmentEditor({
+function TranscriptParagraph({
   segments,
-  close,
+  readOnly,
+  change,
   save,
 }: {
   segments: Segment[]
-  close: () => void
-  save: (texts: string[]) => void
+  readOnly: boolean
+  change: (segments: Segment[]) => void
+  save: () => void
 }) {
-  const [texts, setTexts] = useState(() => segments.map((segment) => segment.text))
+  const original = useRef(segments)
+  const [typing, setTyping] = useState<string>()
+  const text = dictationText(segments)
   return (
-    <Modal title={t('Реплика · ', 'Segment · ') + time(segments[0].start)} close={close}>
-      <form
-        className="rd-form"
-        onSubmit={(event) => {
+    <textarea
+      className="rd-paragraph"
+      aria-label={t('Текст реплики · ', 'Segment text · ') + time(segments[0].start)}
+      readOnly={readOnly}
+      rows={1}
+      value={typing ?? text}
+      onFocus={() => {
+        original.current = segments
+      }}
+      onChange={(event) => {
+        const value = event.currentTarget.value
+        setTyping(value)
+        change(value.trim() ? editParagraph(original.current, value) : original.current)
+      }}
+      onBlur={() => setTyping(undefined)}
+      onKeyDown={(event) => {
+        if (event.nativeEvent.isComposing || readOnly) return
+        if (event.key === 'Escape') {
           event.preventDefault()
-          if (texts.every((text) => text.trim())) {
-            save(texts.map((text, index) => (text === segments[index].text ? text : text.trim())))
-            close()
-          }
-        }}
-      >
-        {segments.map((segment, index) => (
-          <label key={index}>
-            {segments.length > 1 && <span>{time(segment.start)}</span>}
-            <textarea
-              aria-label={t('Текст · ', 'Text · ') + time(segment.start)}
-              placeholder={t('Текст реплики', 'Segment text')}
-              value={texts[index]}
-              onChange={(event) =>
-                setTexts((current) =>
-                  current.map((text, row) => (row === index ? event.target.value : text)),
-                )
-              }
-              autoFocus={index === 0}
-              rows={segments.length > 1 ? 3 : 6}
-              required
-            />
-          </label>
-        ))}
-        <div className="actions">
-          <button type="button" className="secondary" onClick={close}>
-            {t('Отмена', 'Cancel')}
-          </button>
-          <button className="primary" disabled={texts.some((text) => !text.trim())}>
-            {t('Готово', 'Done')}
-          </button>
-        </div>
-      </form>
-    </Modal>
-  )
-}
-
-function DictationEditor({
-  segments,
-  close,
-  save,
-}: {
-  segments: Segment[]
-  close: () => void
-  save: (segments: Segment[]) => void
-}) {
-  const original = dictationText(segments)
-  const [text, setText] = useState(original)
-  return (
-    <Modal title={t('Текст диктовки', 'Dictation text')} close={close}>
-      <form
-        className="rd-form"
-        onSubmit={(event) => {
+          event.stopPropagation()
+          if (typing !== undefined) change(original.current)
+          event.currentTarget.blur()
+        } else if (
+          event.key === 'Enter' ||
+          ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's')
+        ) {
           event.preventDefault()
-          const words = text.trim().split(/\s+/)
-          if (!text.trim()) return
-          if (words.join(' ') !== original) {
-            let offset = 0
-            save(
-              segments.map((segment, index) => {
-                const count =
-                  index === segments.length - 1
-                    ? words.length - offset
-                    : (segment.text.trim().match(/\S+/g)?.length ?? 0)
-                const updated = words.slice(offset, offset + count).join(' ')
-                offset += count
-                return { ...segment, text: updated }
-              }),
-            )
-          }
-          close()
-        }}
-      >
-        <label>
-          <textarea
-            aria-label={t('Текст', 'Text')}
-            value={text}
-            onChange={(event) => setText(event.target.value)}
-            autoFocus
-            rows={6}
-            required
-          />
-        </label>
-        <div className="actions">
-          <button type="button" className="secondary" onClick={close}>
-            {t('Отмена', 'Cancel')}
-          </button>
-          <button className="primary" disabled={!text.trim()}>
-            {t('Готово', 'Done')}
-          </button>
-        </div>
-      </form>
-    </Modal>
+          event.currentTarget.blur()
+          if (event.metaKey || event.ctrlKey) save()
+        }
+      }}
+    />
   )
 }
 
@@ -979,29 +918,63 @@ function Rewrite({
   apply: (text: string) => void
 }) {
   const [instruction, setInstruction] = useState('')
+  const [mode, setMode] = useState<'replace' | 'append'>('replace')
+  const append = mode === 'append'
   const [candidate, setCandidate] = useState('')
   const [working, setWorking] = useState(false)
   async function submit(event: FormEvent) {
     event.preventDefault()
     if (!instruction.trim() || working) return
     setWorking(true)
-    const result = await call<string>({ op: 'rewrite', id, notes, instruction: instruction.trim() })
+    const result = await call<string>({
+      op: 'rewrite',
+      id,
+      notes,
+      mode,
+      instruction: instruction.trim(),
+    })
     setWorking(false)
-    if (result) setCandidate(result)
+    if (result?.trim()) setCandidate(result.trim())
   }
   return (
     <Modal title={t('Правка заметки с ИИ', 'Edit note with AI')} close={close}>
       <form className="rd-form" onSubmit={submit}>
+        <Segments
+          label={t('Действие с заметкой', 'Note action')}
+          value={mode}
+          disabled={working}
+          options={[
+            { id: 'replace', label: t('Изменить текст', 'Edit text') },
+            { id: 'append', label: t('Добавить блок', 'Add a block') },
+          ]}
+          onChange={(next) => {
+            if (next !== mode) {
+              setMode(next)
+              setCandidate('')
+            }
+          }}
+        />
         <label>
           <textarea
-            aria-label={t('Что изменить?', 'What should change?')}
+            aria-label={
+              append
+                ? t('Что добавить?', 'What should we add?')
+                : t('Что изменить?', 'What should change?')
+            }
             autoFocus
             value={instruction}
             rows={2}
-            placeholder={t(
-              'Например, выдели решения и следующие шаги',
-              'For example, highlight decisions and next steps',
-            )}
+            placeholder={
+              append
+                ? t(
+                    'Например, составь список следующих шагов по встрече',
+                    'For example, list the next steps from this meeting',
+                  )
+                : t(
+                    'Например, сократи текст и выдели решения',
+                    'For example, shorten the note and highlight decisions',
+                  )
+            }
             onChange={(event) => {
               setInstruction(event.target.value)
               setCandidate('')
@@ -1011,14 +984,18 @@ function Rewrite({
         </label>
         {candidate && (
           <div className="rd-preview">
-            {notes && (
+            {notes && !append && (
               <section>
                 <h3>{t('Текущий текст', 'Current text')}</h3>
                 <div>{notes}</div>
               </section>
             )}
             <section>
-              <h3>{t('Предложение ИИ', 'AI suggestion')}</h3>
+              <h3>
+                {append
+                  ? t('В конце заметки', 'At the end of the note')
+                  : t('Предложение ИИ', 'AI suggestion')}
+              </h3>
               <div>{candidate}</div>
             </section>
           </div>
@@ -1032,11 +1009,18 @@ function Rewrite({
               type="button"
               className="primary"
               onClick={() => {
-                apply(candidate)
+                const separator = notes.endsWith('\n') ? '\n' : '\n\n'
+                apply(
+                  append && notes
+                    ? notes + (notes.endsWith('\n\n') ? '' : separator) + candidate
+                    : candidate,
+                )
                 close()
               }}
             >
-              {t('Применить к черновику', 'Apply to draft')}
+              {append
+                ? t('Добавить в конец', 'Append to note')
+                : t('Применить к черновику', 'Apply to draft')}
             </button>
           ) : (
             <button className="primary" disabled={!instruction.trim() || working}>
@@ -1050,12 +1034,12 @@ function Rewrite({
 }
 
 type Dialog =
-  | { kind: 'date' | 'rewrite' | 'transcribe' | 'delete' }
-  | { kind: 'dictation' }
-  | { kind: 'segment'; row: number; last?: number }
+  | { kind: 'date' | 'rewrite' | 'delete' }
+  | { kind: 'transcribe'; model: MeetingModel }
   | { kind: 'topic'; topic?: Topic; row?: number }
 
 export function Detail({
+  setupModel,
   s,
   e,
   back,
@@ -1074,6 +1058,7 @@ export function Detail({
   review?: boolean
   openSource: (id: string) => void
   channel?: Channel
+  setupModel: () => void
   navigation?: Ref<DetailNavigation>
 }) {
   const [dockHost, setDockHost] = useState<HTMLElement | null>(null)
@@ -1109,7 +1094,10 @@ export function Detail({
   const followedAt = useRef<number | undefined>(undefined)
   const base = saved && saved.updatedAt > e.updatedAt ? saved : e
   const entry = draft ? { ...base, ...draft.patch } : base
-  const transcript = useMemo(() => transcriptGroups(entry.segments), [entry.segments])
+  // Freeze paragraph boundaries while editing, even if a paragraph grows past
+  // the normal reading limit. Reflow only after save or discard.
+  const sourceSegments = draft?.base.segments ?? entry.segments
+  const transcript = useMemo(() => transcriptGroups(sourceSegments), [sourceSegments])
   const { showObjects, showTasks } = s.prefs
   const pending = pendingItems(base, s)
   const topics = entry.objects.filter(
@@ -1294,21 +1282,24 @@ export function Detail({
           </button>
           <div className="rd-heading-actions">
             {(hasAudio || busy(e)) && (
-              <button
-                className={entry.segments.length ? 'secondary' : 'primary'}
+              <TranscribeButton
+                s={s}
+                recording
+                primary={!entry.segments.length}
+                setup={setupModel}
                 disabled={locked || saving || !!draft}
-                onClick={() => {
-                  if (entry.segments.length) setDialog({ kind: 'transcribe' })
-                  else void call({ op: 'transcribe', id: e.id })
+                onRun={(model) => {
+                  if (entry.segments.length) setDialog({ kind: 'transcribe', model })
+                  else void call({ op: 'transcribe', id: e.id, model })
                 }}
-              >
-                <RotateCcw size={14} />
-                {busy(e)
-                  ? t('Обработка…', 'Processing…')
-                  : entry.segments.length
-                    ? t('Расшифровать снова', 'Transcribe again')
-                    : t('Расшифровать', 'Transcribe')}
-              </button>
+                label={
+                  busy(e)
+                    ? t('Обработка…', 'Processing…')
+                    : entry.segments.length
+                      ? t('Расшифровать снова', 'Transcribe again')
+                      : t('Расшифровать', 'Transcribe')
+                }
+              />
             )}
             {!!entry.segments.length && (
               <button
@@ -1392,6 +1383,14 @@ export function Detail({
       {!hasAudio && e.tracks.length > 0 && (
         <p className="rd-muted" role="status">
           {t('Аудио недоступно на этом устройстве.', 'Audio is unavailable on this device.')}
+        </p>
+      )}
+      {e.incompleteAudio === true && (
+        <p className="rd-muted" role="status">
+          {t(
+            'Импортирован весь доступный звук. Проверьте последние секунды записи.',
+            'All available audio was imported. Check the last few seconds of the recording.',
+          )}
         </p>
       )}
       {e.message && (
@@ -1490,26 +1489,7 @@ export function Detail({
 
       {tab === 'transcript' && (
         <section aria-label={t('Расшифровка', 'Transcript')}>
-          {entry.segments.length && entry.kind === 'dictation' ? (
-            <div
-              className="rd-segment"
-              style={{ gridTemplateColumns: 'minmax(0, 1fr) auto' }}
-              ref={target}
-            >
-              <div className="rd-reply">
-                <p>{dictationText(entry.segments)}</p>
-              </div>
-              <div className="rd-row-tools">
-                <IconButton
-                  label={t('Редактировать текст', 'Edit text')}
-                  disabled={saving}
-                  onClick={() => setDialog({ kind: 'dictation' })}
-                >
-                  <Pencil size={14} />
-                </IconButton>
-              </div>
-            </div>
-          ) : entry.segments.length ? (
+          {entry.segments.length ? (
             <div className="rd-segments">
               {transcript.map(({ segment, first: row, last }) => {
                 const LabelIcon = segment.channel === 'mic' ? Mic : Monitor
@@ -1533,16 +1513,18 @@ export function Detail({
                         <LabelIcon size={13} />
                         {speakerName(segment, entry)}
                       </span>
-                      <p>{segment.text}</p>
+                      <TranscriptParagraph
+                        segments={entry.segments.slice(row, last + 1)}
+                        readOnly={saving || locked}
+                        change={(replacement) => {
+                          const segments = entry.segments.slice()
+                          segments.splice(row, replacement.length, ...replacement)
+                          stage({ segments })
+                        }}
+                        save={() => void save()}
+                      />
                     </div>
                     <div className="rd-row-tools">
-                      <IconButton
-                        label={t('Редактировать реплику', 'Edit segment')}
-                        disabled={saving}
-                        onClick={() => setDialog({ kind: 'segment', row, last })}
-                      >
-                        <Pencil size={14} />
-                      </IconButton>
                       {(showObjects || showTasks) && (
                         <IconButton
                           label={
@@ -1596,7 +1578,9 @@ export function Detail({
             <button
               className="secondary"
               disabled={
-                saving || !!draft?.patch.segments || (!entry.notes.trim() && !entry.segments.length)
+                saving ||
+                !!draft?.patch.segments ||
+                (!entry.notes.trim() && !entry.recordingNotes?.trim() && !entry.segments.length)
               }
               data-hint={
                 draft?.patch.segments
@@ -1709,28 +1693,6 @@ export function Detail({
           }}
         />
       )}
-      {dialog?.kind === 'dictation' && (
-        <DictationEditor
-          segments={entry.segments}
-          close={close}
-          save={(segments) => stage({ segments })}
-        />
-      )}
-      {dialog?.kind === 'segment' && entry.segments[dialog.row] && (
-        <SegmentEditor
-          segments={entry.segments.slice(dialog.row, (dialog.last ?? dialog.row) + 1)}
-          close={close}
-          save={(texts) =>
-            stage({
-              segments: entry.segments.map((segment, row) =>
-                row >= dialog.row && row <= (dialog.last ?? dialog.row)
-                  ? { ...segment, text: texts[row - dialog.row] }
-                  : segment,
-              ),
-            })
-          }
-        />
-      )}
       {dialog?.kind === 'topic' && (
         <TopicEditor
           prefs={s.prefs}
@@ -1771,10 +1733,10 @@ export function Detail({
                 className="primary"
                 onClick={() => {
                   close()
-                  void call({ op: 'transcribe', id: e.id })
+                  void call({ op: 'transcribe', id: e.id, model: dialog.model })
                 }}
               >
-                {t('Расшифровать', 'Transcribe')}
+                {t('Расшифровать', 'Transcribe')} · {modelNames[dialog.model]}
               </button>
             </div>
           </div>

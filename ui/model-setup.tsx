@@ -1,20 +1,24 @@
+import { dictationChoices, modelRating, meetingChoices } from './model-accuracy'
 import { useRef, useState } from 'react'
 import { Check, Download } from 'lucide-react'
 import { t } from '../desktop/i18n'
 import type { Model, Preferences, Snapshot } from '../desktop/domain'
+import { meetingModels } from '../speech/types'
 import { Select } from './controls'
 import { Toggle, Wave, call, modelNames, modelSize } from './common'
-import { AppLocation } from './settings'
 import { ModelDownloadProgress } from './model-download-progress'
 
+type Meeting = (typeof meetingModels)[number]
 type Dictation = Preferences['dictation']
 type Batch = { id: Model; complete: number; total: number }
 
 export function ModelSetup({ s }: { s: Snapshot }) {
   const info = (id: Model) => s.models.find((m) => m.id === id)!
   // Finding a file on disk does not opt a user into automatic transcription.
-  const [whisper, chooseWhisper] = useState(
-    s.prefs.meeting === 'whisper' && s.prefs.autoTranscribe && info('whisper').installed,
+  const [meeting, chooseMeeting] = useState<Meeting | ''>(
+    s.prefs.meeting !== 'openai' && s.prefs.autoTranscribe && info(s.prefs.meeting).installed
+      ? s.prefs.meeting
+      : '',
   )
   const [silence, chooseSilence] = useState(s.prefs.silence)
   const [separate, chooseSeparation] = useState(s.prefs.separate && info('sortformer').installed)
@@ -29,7 +33,7 @@ export function ModelSetup({ s }: { s: Snapshot }) {
   const selected: Model[] = []
   if (silence) selected.push('silero')
   if (dictation) selected.push(dictation)
-  if (whisper) selected.push('whisper')
+  if (meeting && meeting !== dictation) selected.push(meeting)
   if (separate) selected.push('sortformer')
   const missing = selected.map(info).filter((m) => !m.installed)
   const total = missing.reduce((sum, m) => sum + m.bytes, 0)
@@ -64,13 +68,12 @@ export function ModelSetup({ s }: { s: Snapshot }) {
         op: 'settings',
         prefs: {
           modelsReviewed: true,
-          ...(!skip && s.prefs.meeting === 'whisper' && { autoTranscribe: whisper }),
+          ...(!skip && s.prefs.meeting !== 'openai' && { autoTranscribe: !!meeting }),
           ...(!skip && {
             silence,
             separate,
-            ...(whisper && { meeting: 'whisper', autoTranscribe: true }),
+            ...(meeting && { meeting, autoTranscribe: true }),
             ...(dictation && { dictation }),
-            ...(dictation === 'gigaam' && s.prefs.language === 'en' && { language: 'auto' }),
           }),
         },
       })
@@ -86,11 +89,11 @@ export function ModelSetup({ s }: { s: Snapshot }) {
     setStopping(true)
     void call({ op: 'cancelInstall', id: batch.id })
   }
-  function label(id: Model) {
+  function label(id: Model, includeName = true) {
     const model = info(id)
     return (
       <small>
-        {modelNames[id]} ·{' '}
+        {includeName && modelNames[id] + ' · '}
         {model.installed ? (
           <span className="on-device">
             <Check size={13} />
@@ -100,6 +103,45 @@ export function ModelSetup({ s }: { s: Snapshot }) {
           modelSize(model.bytes)
         )}
       </small>
+    )
+  }
+  function picker<T extends Meeting | Dictation>(
+    title: string,
+    name: string,
+    choices: readonly T[],
+    value: T | '',
+    change: (id: T | '') => void,
+  ) {
+    return (
+      <div className="row">
+        <span>
+          <strong>{title}</strong>
+          {value ? (
+            label(value, false)
+          ) : (
+            <small>
+              {t('Рекомендуем', 'Recommended')} · {modelNames[choices[0]]}
+            </small>
+          )}
+        </span>
+        <Select
+          disabled={busy}
+          aria-label={name}
+          value={value}
+          optionDetail={(id) => modelRating(id, s.prefs)}
+          onChange={(event) => {
+            setFailed(undefined)
+            change(event.target.value as T | '')
+          }}
+        >
+          <option value="">{t('Выбрать позже', 'Choose later')}</option>
+          {choices.map((id) => (
+            <option value={id} key={id} disabled={id === 'gigaam' && s.prefs.language === 'en'}>
+              {modelNames[id]}
+            </option>
+          ))}
+        </Select>
+      </div>
     )
   }
   function row(id: Model, name: string, value: boolean, update: (next: boolean) => void) {
@@ -132,44 +174,20 @@ export function ModelSetup({ s }: { s: Snapshot }) {
         )}
       </p>
       <div className="group">
-        {s.outsideApplications && <AppLocation disabled={busy} />}
-        {row(
-          'whisper',
+        {picker(
           t('Авторасшифровка встреч и заметок', 'Auto-transcribe meetings and notes'),
-          whisper,
-          chooseWhisper,
+          t('Модель расшифровки', 'Transcription model'),
+          meetingChoices(s.prefs),
+          meeting,
+          chooseMeeting,
         )}
-        <div className="row">
-          <span>
-            <strong>{t('Диктовка', 'Dictation')}</strong>
-            {dictation ? (
-              <small>
-                {info(dictation).installed ? (
-                  <span className="on-device">
-                    <Check size={13} />
-                    {t('Уже на диске', 'Already on disk')} · {modelSize(info(dictation).bytes)}
-                  </span>
-                ) : (
-                  modelSize(info(dictation).bytes)
-                )}
-              </small>
-            ) : null}
-          </span>
-          <Select
-            disabled={busy}
-            aria-label={t('Модель диктовки', 'Dictation model')}
-            value={dictation}
-            onChange={(event) => {
-              setFailed(undefined)
-              chooseDictation(event.target.value as Dictation | '')
-            }}
-          >
-            <option value="parakeet">Parakeet Ultra</option>
-            <option value="gigaam4">GigaAM v4</option>
-            <option value="gigaam">GigaAM v3</option>
-            <option value="">{t('Выбрать позже', 'Choose later')}</option>
-          </Select>
-        </div>
+        {picker(
+          t('Диктовка', 'Dictation'),
+          t('Модель диктовки', 'Dictation model'),
+          dictationChoices(s.prefs),
+          dictation,
+          chooseDictation,
+        )}
         {row('silero', t('Пропускать тишину', 'Skip silence'), silence, chooseSilence)}
         {row(
           'sortformer',

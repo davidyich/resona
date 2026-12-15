@@ -1,6 +1,6 @@
 import { t } from './i18n'
 import { listModels } from '../speech'
-import { byTime, dictationText, transcript, type Settings } from './domain'
+import { byTime, noSpeechMessage, dictationText, transcript, type Settings } from './domain'
 import { cleanupDictation } from './dictation-cleanup'
 import { recognize, type DictationDraft } from './recognize'
 import type { Vault } from './vault'
@@ -8,7 +8,7 @@ import { analysisNotes, analyze } from './analysis'
 import { customTypeNames, topicKey } from './objects'
 import { newSuggestions } from './suggestions'
 import { vocabularyReplacer } from './vocabulary'
-export const noSpeechMessage = 'Речь не распознана. Проверьте уровень звука и язык.'
+export { noSpeechMessage } from './domain'
 export const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err))
 export class Jobs {
   readonly transcribing = new Set<string>()
@@ -93,6 +93,7 @@ export class Jobs {
     id: string,
     signal: AbortSignal,
     stage: (phase: 'transcribing' | 'analyzing') => void,
+    model = this.vault.prefs.meeting,
   ) {
     // Don't retain an imported file behind a long manual job after cancellation.
     while (
@@ -109,9 +110,9 @@ export class Jobs {
         void this.jobs.then(done)
       })
     }
-    if (signal.aborted || this.vault.get(id).status !== 'pending') return
+    if (signal.aborted || !['pending', 'failed'].includes(this.vault.get(id).status)) return
     stage('transcribing')
-    await this.enqueue(id, undefined, undefined, signal)
+    await this.enqueue(id, undefined, undefined, signal, model)
     if (signal.aborted || this.vault.get(id).status !== 'ready' || !this.vault.prefs.autoIndex) return
     stage('analyzing')
     try {
@@ -120,10 +121,16 @@ export class Jobs {
       if (!signal.aborted) this.notice(errorText(error))
     }
   }
-  enqueue(id: string, insert?: (text: string) => void, draft?: DictationDraft, signal?: AbortSignal) {
+  enqueue(
+    id: string,
+    insert?: (text: string) => void,
+    draft?: DictationDraft,
+    signal?: AbortSignal,
+    meeting = this.vault.prefs.meeting,
+  ) {
     if (this.transcribing.has(id)) return
     const kind = this.vault.get(id).kind,
-      p = this.vault.prefs
+      p = { ...this.vault.prefs, meeting }
     if (!this.vault.available(id))
       throw Error('Аудио нет на этом устройстве. Включите синхронизацию звука.')
     this.vault.update(id, { status: 'processing', message: undefined })
@@ -135,10 +142,16 @@ export class Jobs {
         const model = e.kind === 'dictation' ? p.dictation : p.meeting
         const local = (await listModels(this.dir)).find((m) => m.id === model)
         signal?.throwIfAborted()
-        if (!local?.installed || (model === 'openai' && !p.keys.openai)) {
+        if (
+          !local?.installed ||
+          (model === 'openai' && (!p.keys.openai || this.vault.prefs.meeting !== 'openai'))
+        ) {
           const message =
             model === 'openai'
-              ? 'Добавьте ключ OpenAI для расшифровки.'
+              ? t(
+                  'Выберите OpenAI и добавьте ключ для расшифровки.',
+                  'Select OpenAI and add an API key to transcribe.',
+                )
               : 'Скачайте модель в настройках голоса и запустите расшифровку.'
           this.vault.update(id, { status: 'pending', message })
           if (insert) this.notice(message)

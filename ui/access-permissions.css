@@ -25,7 +25,16 @@
   border-radius: 18px;
 }
 .access-permissions .permission-item + .permission-item {
-  margin-top: 12px;
+  margin-top: 16px;
+}
+.access-permissions > .install-notice {
+  text-align: left;
+}
+.access-permissions > .install-notice + .permission-list {
+  margin-block-start: 16px;
+}
+.access-permissions .install-notice .app-location {
+  padding: 0;
 }
 .setup .access-permissions .permission.row {
   padding: 0;

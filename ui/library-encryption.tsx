@@ -268,8 +268,8 @@ export function LibraryEncryption({
                 {dialog === 'encrypt' && (
                   <p className="hint">
                     {t(
-                      'Resona зашифрует записи, аудио, настройки и свои копии Markdown паролем библиотеки. После включения его можно скопировать.',
-                      'Resona will encrypt recordings, audio, settings and its Markdown copies with the library password. You can copy it after enabling encryption.',
+                      'Записи, расшифровки и объекты больше нельзя будет открывать как обычные файлы вне Resona. Приложение также зашифрует настройки. После включения сохраните пароль библиотеки.',
+                      'You will no longer be able to open recordings, transcripts or objects as ordinary files outside Resona. Settings will also be encrypted. Save the library password after enabling encryption.',
                     )}
                   </p>
                 )}

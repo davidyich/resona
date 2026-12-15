@@ -7,12 +7,14 @@ function loadMaterial() {
     'void resona_material(uintptr_t handle, int slot, double x, double y, double w, double h, double radius)',
   )
 }
+// Every dictation creates a fresh window. Keep one native binding for the
+// process instead of loading another library handle for each window.
+let material: ReturnType<typeof loadMaterial> | undefined
 
 export function setupCompactMaterial(win: BrowserWindow) {
   // A full-window vibrancy effect also paints the transparent space reserved
   // for popovers. Clip effects to each recorder, picker and tooltip island.
   const contents = win.webContents
-  let material: ReturnType<typeof loadMaterial> | undefined
   let windowsMaterial = false
   contents.ipc.handle('compact-material', (event, rects: number[][]) => {
     if (win.isDestroyed() || event.senderFrame !== contents.mainFrame) return false

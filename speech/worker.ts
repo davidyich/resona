@@ -109,15 +109,33 @@ async function recognize({ path, pcm, language, model: id, cpu }: LocalRequest):
   } as const
 
   const segments: Segment[] = []
+  // The native decoder may reject one dense or repetitive passage. Retry only
+  // that passage in smaller windows, never publish its partial transcript.
+  const { OutputTruncated } = await import('transcribe-cpp')
+  async function decode(start: number, end: number, depth = 0): Promise<void> {
+    controller.signal.throwIfAborted()
+    const window = samples.subarray(start, end)
+    if (!window.some((sample) => sample !== 0)) return
+    try {
+      const result = await session.run(window, options)
+      if (result.aborted) throw new Error('Local transcription did not complete')
+      if (!result.truncated) {
+        appendResult(segments, result, start, end)
+        return
+      }
+    } catch (error) {
+      if (!(error instanceof OutputTruncated)) throw error
+    }
+    if (depth >= 3 || end - start < 4 * SAMPLE_RATE)
+      throw new Error('Local transcription did not complete')
+    const cut = windowEnd(samples, start, Math.floor((end - start) / 2))
+    await decode(start, cut, depth + 1)
+    await decode(cut, end, depth + 1)
+  }
   let start = 0
   while (start < samples.length) {
     const end = windowEnd(samples, start, limit)
-    const window = samples.subarray(start, end)
-    if (window.some((sample) => sample !== 0)) {
-      const result = await session.run(window, options)
-      if (result.aborted || result.truncated) throw new Error('Local transcription did not complete')
-      appendResult(segments, result, start, end)
-    }
+    await decode(start, end)
     start = end
   }
   return segments
