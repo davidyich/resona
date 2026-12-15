@@ -62,17 +62,6 @@
       transform: translateY(4px) scale(0.985);
     }
   }
-  /* The native blur stays at the final bounds. Only move the content inside it. */
-  :root.mini .audio-sources:popover-open .audio-sources-content {
-    translate: 0 0;
-    transition: translate 140ms var(--ease);
-    @starting-style {
-      translate: 0 var(--source-entry-offset, 4px);
-    }
-  }
-  :root.mini.open-below .audio-sources {
-    --source-entry-offset: -4px;
-  }
 }
 
 .audio-sources h2 {
@@ -133,10 +122,23 @@
 }
 
 .audio-sources-apps {
+  --list-limit: 132px;
   min-height: 0;
-  max-height: 132px;
+  max-height: var(--list-limit);
   overflow: auto;
   overscroll-behavior: contain;
+}
+
+.audio-source-items {
+  display: flow-root;
+}
+:root.mini .audio-sources-apps {
+  height: min(var(--list-height), var(--list-limit));
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root.mini .audio-sources-apps {
+    transition: height 200ms cubic-bezier(0.33, 0, 0.2, 1);
+  }
 }
 
 .audio-source-checkbox {
@@ -238,11 +240,6 @@ aside
   .source-trigger:is(:hover, :focus-visible, [aria-expanded='true']) {
   background: var(--active);
   color: var(--ink);
-}
-
-aside > .aside-recorder .recorder.dock .processing {
-  order: 1;
-  font-variant-numeric: tabular-nums;
 }
 
 .recorder .stop {

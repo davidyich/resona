@@ -22,10 +22,6 @@ import {
 import {
   ArrowUpRight,
   CalendarClock,
-  ListTodo,
-  Folder,
-  FileText,
-  Link2,
   List,
   Monitor,
   Network,
@@ -35,11 +31,8 @@ import {
   Play,
   Plus,
   Sparkles,
-  Tag,
   Trash2,
-  User,
   Mic,
-  Quote,
 } from 'lucide-react'
 import {
   objectLabels,
@@ -89,6 +82,8 @@ import { TaskFields, TaskStatus } from './task-fields'
 import { ObjectRelations } from './object-relations'
 import './objects.css'
 import { saveTopic } from './topic-actions'
+import { TopicTypes } from './topic-types'
+import { TopicSymbol, typeSelectIcons } from './topic-symbol'
 import { ObjectGraph } from './objects-map'
 import { ObjectDelete } from './objects-delete'
 import './detail.css'
@@ -107,16 +102,6 @@ export function pruneDrafts(entries: Entry[]) {
 }
 export type ObjectPath = { entryId: string; topicId: string }[]
 export type DetailNavigation = { back: () => boolean; forward: () => boolean }
-const topicIcons = {
-  file: FileText,
-  link: Link2,
-  person: User,
-  project: Folder,
-  term: Tag,
-  fact: Quote,
-  task: ListTodo,
-  custom: Shapes,
-}
 function trackName(track: AudioTrack) {
   return {
     mix: t('Все дорожки', 'All tracks'),
@@ -406,7 +391,7 @@ export function TopicEditor({
   entry?: Entry
   topic?: Topic
   row?: number
-  initialType?: TopicType
+  initialType?: string
   initialSchedule?: number
   entries: Entry[]
   locked?: boolean
@@ -448,7 +433,7 @@ export function TopicEditor({
   const [created, setCreated] = useState<Topic[]>([])
   const persisted = useRef(new Set<string>())
   const [saving, setSaving] = useState(false)
-  const names = customTypeNames(entries)
+  const names = customTypeNames(entries, prefs.topicStyles)
   if (topic?.customType && !names.includes(topic.customType)) names.push(topic.customType)
   const labels = typeOptions(names)
   const index = useMemo(
@@ -597,6 +582,7 @@ export function TopicEditor({
                   <Select
                     aria-label={t('Тип объекта', 'Object type')}
                     disabled={type === 'file'}
+                    {...typeSelectIcons(prefs.topicStyles, type)}
                     value={type}
                     onChange={(event) => setType(event.target.value)}
                   >
@@ -700,6 +686,7 @@ export function TopicEditor({
                 created={created}
                 value={[...new Set(linked)]}
                 customTypes={names}
+                styles={prefs.topicStyles}
                 disabled={saving}
                 onChange={(ids) => {
                   // Keep the original occurrence IDs for links that did not change.
@@ -784,7 +771,11 @@ export function TopicEditor({
                         className="object-source-occurrence"
                         onClick={() => leave(() => navigation.inspect(group.key, item))}
                       >
-                        <ObjectSymbol topic={item.topic} entryId={item.entry.id} />
+                        <ObjectSymbol
+                          styles={prefs.topicStyles}
+                          topic={item.topic}
+                          entryId={item.entry.id}
+                        />
                         {item.topic.title}
                       </button>
                     )}
@@ -1621,7 +1612,7 @@ export function Detail({
                         onChange={(patch) => putTopic({ ...topic, ...patch })}
                       />
                     ) : (
-                      <ObjectSymbol entryId={entry.id} topic={topic} />
+                      <ObjectSymbol styles={s.prefs.topicStyles} entryId={entry.id} topic={topic} />
                     )}
                     <button
                       className="rd-topic-text rd-topic-open"
@@ -1782,12 +1773,23 @@ function topicSources(group: TopicGroup) {
   return group.occurrences.filter(({ entry }) => !entry.objectRecord)
 }
 
-function ObjectSymbol({ topic, entryId }: { topic: Topic; entryId: string }) {
-  if (topic.file) return <FileThumbnail file={topic.file} entryId={entryId} />
-  const Icon = topicIcons[topic.type]
+function ObjectSymbol({
+  topic,
+  entryId,
+  styles,
+}: {
+  topic: Topic
+  entryId: string
+  styles: Snapshot['prefs']['topicStyles']
+}) {
+  if (
+    topic.file &&
+    (topic.file.mime.startsWith('image/') || !styles.some((item) => item.key === 'file'))
+  )
+    return <FileThumbnail file={topic.file} entryId={entryId} />
   return (
     <span className="rd-topic-symbol" data-type={topic.type}>
-      <Icon aria-hidden="true" size={16} />
+      <TopicSymbol typeKey={topicTypeKey(topic)} styles={styles} />
     </span>
   )
 }
@@ -1802,7 +1804,7 @@ const objectViews = [
   { key: 'graph', Icon: Network, label: () => t('Граф', 'Graph') },
 ] as const
 
-type ObjectDialog = { kind: 'create' } | { kind: 'remove'; occurrence: TopicOccurrence }
+type ObjectDialog = { kind: 'create' | 'types' } | { kind: 'remove'; occurrence: TopicOccurrence }
 
 export function ObjectsView({
   s,
@@ -1831,7 +1833,10 @@ export function ObjectsView({
     () => objectIndex(s.entries, s.prefs),
     [s.entries, s.prefs.showTasks, s.prefs.showObjects],
   )
-  const customTypes = useMemo(() => typeOptions(customTypeNames(s.entries)), [s.entries])
+  const customTypes = useMemo(
+    () => typeOptions(customTypeNames(s.entries, s.prefs.topicStyles)),
+    [s.entries, s.prefs.topicStyles],
+  )
   const validFilter = customTypes.some(({ key }) => key === filter) || !filter.startsWith('custom:')
   const filterKey =
     validFilter && filter !== 'open' && (s.prefs.showTasks || filter !== 'task') ? filter : 'all'
@@ -1926,7 +1931,9 @@ export function ObjectsView({
           />
         )}
         <button className="rd-occurrence" onClick={() => inspect(topicKey(topic), occurrence)}>
-          {topic.type !== 'task' && <ObjectSymbol topic={topic} entryId={entry.id} />}
+          {(topic.type !== 'task' || s.prefs.topicStyles.some((item) => item.key === 'task')) && (
+            <ObjectSymbol styles={s.prefs.topicStyles} topic={topic} entryId={entry.id} />
+          )}
           <span className="rd-topic-text">
             <strong>{topic.title}</strong>
             <span>
@@ -1971,8 +1978,19 @@ export function ObjectsView({
           ))}
         </div>
         <div className="rd-filters" data-filtered={filterKey !== 'all'}>
+          <button
+            type="button"
+            className="type-settings"
+            aria-label={t('Типы объектов', 'Object types')}
+            data-hint={t('Типы объектов', 'Object types')}
+            onClick={() => setDialog({ kind: 'types' })}
+          >
+            <Shapes size={16} aria-hidden />
+            <span>{t('Типы', 'Types')}</span>
+          </button>
           <Select
             className="rd-object-type-filter"
+            {...typeSelectIcons(s.prefs.topicStyles, filterKey)}
             aria-label={t('Тип объекта', 'Object type')}
             title={types.find(({ key }) => key === filterKey)?.name ?? t('Все типы', 'All types')}
             value={filterKey}
@@ -2031,7 +2049,21 @@ export function ObjectsView({
         ))}
 
       {mode === 'graph' && !!groups.length && (
-        <ObjectGraph groups={groups} inspect={inspect} label={topicLabel} icons={topicIcons} />
+        <ObjectGraph
+          groups={groups}
+          inspect={inspect}
+          label={topicLabel}
+          styles={s.prefs.topicStyles}
+        />
+      )}
+      {dialog?.kind === 'types' && (
+        <TopicTypes
+          s={s}
+          close={closeInspector}
+          changed={(from, to) => {
+            if (filterKey === from) setFilter(to)
+          }}
+        />
       )}
       {(dialog?.kind === 'create' || displayed) && (
         <TopicEditor
@@ -2039,6 +2071,7 @@ export function ObjectsView({
           prefs={s.prefs}
           entry={displayed?.entry}
           topic={displayed?.topic}
+          initialType={['all', 'file', 'fact'].includes(filterKey) ? undefined : filterKey}
           entries={s.entries}
           close={closeInspector}
           save={save}

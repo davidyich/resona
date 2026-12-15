@@ -9,6 +9,7 @@
 .recorder.recording-workspace {
   --bar-control: 34px;
   --editor-inset: 8px;
+  --file-preview-size: 38px;
   --file-badge: 16px;
   --file-overhang: 9px;
   flex-direction: column;
@@ -83,10 +84,6 @@ aside > .aside-recorder .recorder.dock.recording-workspace {
   position: relative;
   border-radius: 10px;
 }
-/* Keep the paperclip, scrollbar gutter and draft on a single unmasked surface. */
-.recording-body:where(:has(.recording-content:not([hidden]))) {
-  background: var(--subtle);
-}
 .recording-editor {
   overflow: hidden auto;
   overscroll-behavior: contain;
@@ -144,6 +141,9 @@ aside > .aside-recorder .recorder.dock.recording-workspace {
 .recorder.floating .recording-draft-title {
   font: var(--text-heading-large);
 }
+.recorder.recording-workspace .recording-draft-title {
+  line-height: 23px;
+}
 .recorder.recording-workspace div.recording-draft-title {
   flex: none;
   padding: 5px var(--editor-inset);
@@ -170,8 +170,11 @@ aside > .aside-recorder .recorder.dock.recording-workspace {
 .recording-workspace .recording-notes::placeholder {
   color: var(--muted);
 }
-.recording-body:has(:where(textarea:read-write):focus) {
-  background: var(--control-fill);
+@media (prefers-contrast: more), (forced-colors: active) {
+  .recorder.recording-workspace textarea:read-write:focus-visible {
+    outline: 1px solid currentColor;
+    outline-offset: -1px;
+  }
 }
 .recording-workspace.is-dragging .recording-body {
   background: color-mix(in srgb, var(--accent) 12%, transparent);
@@ -185,8 +188,11 @@ aside > .aside-recorder .recorder.dock.recording-workspace {
   position: absolute;
   inset: auto 0 0;
   pointer-events: none;
-  min-height: var(--bar-control);
-  padding: 0 var(--editor-inset) 3px;
+  /* Reserve the preview row before the first file arrives so the paperclip
+     and the editor's scroll fade keep the same position. */
+  box-sizing: content-box;
+  min-height: var(--file-preview-size);
+  padding: 7px var(--editor-inset) 10px;
   align-items: center;
   gap: 4px;
   color: var(--muted);
@@ -201,7 +207,7 @@ aside > .aside-recorder .recorder.dock.recording-workspace {
 }
 .recording-attachments {
   list-style: none;
-  padding: 7px 4px;
+  padding: 0 4px;
   margin: 0;
   display: flex;
   isolation: isolate;
@@ -212,8 +218,8 @@ aside > .aside-recorder .recorder.dock.recording-workspace {
 .recording-files-panel li {
   position: relative;
   flex: none;
-  width: 38px;
-  height: 38px;
+  width: var(--file-preview-size);
+  height: var(--file-preview-size);
 }
 .recording-attachments li + li {
   margin-left: -9px;
@@ -229,8 +235,8 @@ aside > .aside-recorder .recorder.dock.recording-workspace {
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
   overflow: hidden;
-  width: 38px;
-  height: 38px;
+  width: var(--file-preview-size);
+  height: var(--file-preview-size);
   padding: 2px;
   border-radius: 7px;
   background: light-dark(var(--bg), color-mix(in srgb, var(--panel) 86%, var(--ink)));

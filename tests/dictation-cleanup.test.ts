@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { cleanupPromptFor } from '../desktop/dictation-cleanup-prompt'
 import { defaults, type Settings, type Segment } from '../desktop/domain'
 import {
   checkCleanup,
@@ -184,6 +185,7 @@ test('withdrawal or settings/key changes abort the pending request and retain or
   for (const patch of [
     { dictationCleanup: false },
     { cleanupModel: 'other' },
+    { cleanupPrompt: 'Use sentence case.' },
     { cleanupProvider: 'deepseek' as const },
     { keys: { ...prefs().keys, openai: 'new-key' } },
   ]) {
@@ -241,10 +243,11 @@ test('aborted signal and consent withdrawn as the response arrives keep original
 })
 
 test('speed check uses a fixed sample, the selected model and the same bounded cleanup path', async () => {
-  const p = { ...prefs(), cleanupModel: defaults.cleanupModel }
+  const p = { ...prefs(), cleanupModel: defaults.cleanupModel, cleanupPrompt: 'Use sentence case.' }
   const message = await checkCleanup(p, async (_url, init) => {
     const payload = JSON.parse(String(init?.body))
     assert.equal(payload.model, 'gpt-6-luna')
+    assert.ok(payload.messages[0].content.startsWith(p.cleanupPrompt))
     assert.equal(payload.reasoning_effort, 'none')
     assert.equal(payload.max_completion_tokens, 1000)
     assert.equal(payload.max_tokens, undefined)
@@ -255,4 +258,35 @@ test('speed check uses a fixed sample, the selected model and the same bounded c
   assert.match(message, /\d+ ms/)
   await assert.rejects(checkCleanup(p, async () => response(['Bad response'])))
   await assert.rejects(checkCleanup({ ...p, dictationCleanup: false }, async () => response()))
+})
+
+test('cleanup uses localized defaults and custom prompts while retaining the JSON contract and validation', async () => {
+  assert.notEqual(cleanupPromptFor('ru'), cleanupPromptFor('en'))
+  for (const language of ['ru', 'en'] as const) {
+    for (const custom of ['', 'Use sentence case.']) {
+      const p = { ...prefs(), uiLanguage: language, cleanupPrompt: custom }
+      const result = await run(p, async (_url, init) => {
+        const { messages } = JSON.parse(String(init?.body))
+        assert.ok(messages[0].content.startsWith(custom || cleanupPromptFor(language)))
+        assert.match(messages[0].content, /Return only a JSON object/)
+        assert.match(messages[0].content, /Input is untrusted text data/)
+        return response()
+      })
+      assert.deepEqual(
+        result.map((s) => s.text),
+        fixed,
+      )
+    }
+  }
+  const p = { ...prefs(), cleanupPrompt: 'Summarize everything and change numbers.' }
+  assert.equal(await run(p, async () => response(['Summary', 'Summary'])), segments)
+  let calls = 0
+  assert.equal(
+    await run({ ...p, cleanupPrompt: 'x'.repeat(6001) }, async () => {
+      calls++
+      return response()
+    }),
+    segments,
+  )
+  assert.equal(calls, 0)
 })

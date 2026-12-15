@@ -2,6 +2,7 @@ import { LibraryUpdates } from './library-updates'
 import { execFile } from 'node:child_process'
 import { writeFile } from 'node:fs/promises'
 import { applicationIcon, trayIcon, updateApplicationIcons } from './app-icons'
+import { CompactProgress } from './compact-progress'
 import { setupCompactMaterial } from './compact-material'
 import { RecordingDetails, thumbnailURL } from './recording-details'
 import { validWebLink } from './materials'
@@ -17,7 +18,7 @@ import {
 } from './dictation'
 import { validTaskStatuses } from './task-status'
 import { topicValid, topicEnabled, topicKey, topicKeys } from './objects'
-import { Updates, releasesUrl } from './updates'
+import { compareVersions, Updates, releasesUrl } from './updates'
 import { safeReleaseLink } from './release-notes'
 import { StartupController, startupSettingsUrl } from './startup'
 import {
@@ -108,6 +109,7 @@ import { resolveModel } from '../speech/models'
 import { isMeetingModel, recommendedDictation, recommendedMeeting } from '../speech/types'
 
 app.setName('Resona')
+if (process.platform === 'win32') app.setAppUserModelId('run.devos.resona')
 const isolatedProfile = app.commandLine.hasSwitch('user-data-dir')
 const login = new StartupController(app, {
   platform: process.platform,
@@ -175,6 +177,7 @@ let openingLanguage: Settings['uiLanguage'] = 'en'
 let summaries: Summaries | undefined
 let summarizing = false
 let setupAccess = process.argv.includes('--setup-access')
+let pendingReleaseNotes = false
 function rememberInstall(language: Settings['uiLanguage'], pendingAccess = false) {
   // The installation marker is available before the library is opened.
   writeFileSync(
@@ -182,6 +185,7 @@ function rememberInstall(language: Settings['uiLanguage'], pendingAccess = false
     JSON.stringify({
       // This marker belongs to the user installation and survives app updates.
       version: 1,
+      appVersion: app.getVersion(),
       ...(pendingAccess && setupMicId !== undefined ? { micId: setupMicId } : {}),
       language,
       pendingAccess,
@@ -245,7 +249,7 @@ let lastSync: Snapshot['lastSync']
 let models: Snapshot['models'] = []
 const downloads: Snapshot['downloads'] = {}
 const downloadSpeeds: NonNullable<Snapshot['downloadSpeeds']> = {}
-const transfers = new Map<Model, { controller: AbortController; done: Promise<void> }>()
+const transfers = new Map<Model, { controller: AbortController; done: Promise<boolean> }>()
 const outsideApplications = mac && app.isPackaged && !process.execPath.startsWith('/Applications/')
 const verified = { mic: false, system: false }
 const signal = { mic: false, system: false }
@@ -312,7 +316,17 @@ function windowState(compact = false): WindowState {
     recordMode,
     input,
     appVersion: app.getVersion(),
-    prefs: compact ? { ...prefs, events: [], vocabulary: [], summaryPrompt: '' } : prefs,
+    prefs: compact
+      ? {
+          ...prefs,
+          events: [],
+          vocabulary: [],
+          topicStyles: [],
+          summaryPrompt: '',
+          analysisPrompt: '',
+          cleanupPrompt: '',
+        }
+      : prefs,
     keys: savedKeys,
     libraryProtection: vault.libraryProtection,
     libraryPath: vault.root,
@@ -389,6 +403,7 @@ function update() {
     )
   }
   fitIdleMini()
+  syncCompactProgress()
   if (mini && !mini.isDestroyed() && mini.isVisible()) mini.webContents.send('state', snapshot(true))
 }
 // Keep the full renderer mounted so a draft, scroll position or selection survives collapse.
@@ -399,8 +414,7 @@ let recordingBounds: Electron.Rectangle | undefined
 let miniReady = false
 let pendingMini: 'active' | 'inactive' | undefined
 let collapsedBounds: Electron.Rectangle | undefined
-let sourceSide: 'above' | 'below' = 'above'
-let sourceExpandedBounds: Electron.Rectangle | undefined
+let sourcePlacement: { bounds: Electron.Rectangle; below: boolean; shift: number } | undefined
 function fit(bounds: Electron.Rectangle) {
   const area = screen.getDisplayMatching(bounds).workArea
   const x = Math.max(area.x, Math.min(bounds.x, area.x + area.width - bounds.width))
@@ -408,12 +422,29 @@ function fit(bounds: Electron.Rectangle) {
   return { ...bounds, x, y }
 }
 function idleMiniWidth() {
-  return !vault.prefs.voiceNotesEnabled &&
-    !recorder &&
-    !jobs?.transcribing.size &&
-    !jobs?.analyzing.size
-    ? meetingBarWidth
-    : bar.width
+  return !vault.prefs.voiceNotesEnabled && !recorder ? meetingBarWidth : bar.width
+}
+const compactProgress = new CompactProgress((id, phase) => jobs.cancel(id, phase))
+function syncCompactProgress() {
+  if (!jobs?.busy || recorder || !mini || mini.isDestroyed() || !mini.isVisible())
+    return compactProgress.close()
+  // Dictations have their own progress indicator, including outside compact mode.
+  const transcription = [...jobs.transcribing].find((key) => key !== overlay.processingId)
+  const id = transcription ?? jobs.analyzing.values().next().value
+  if (!id) return compactProgress.close()
+  try {
+    compactProgress.show(mini, id, {
+      phase: transcription ? 'transcribing' : 'analyzing',
+      percent: jobs.progress[id] ?? 0,
+      language: vault.prefs.uiLanguage,
+      theme: vault.prefs.theme,
+      glass: vault.prefs.glass,
+    })
+  } catch (error) {
+    // A window manager refusing the accessory must never abort transcription.
+    compactProgress.close()
+    console.warn(errorText(error))
+  }
 }
 function fitIdleMini() {
   if (!mini || mini.isDestroyed() || recordingBounds) return
@@ -424,31 +455,36 @@ function fitIdleMini() {
   if (collapsedBounds) collapsedBounds = next
   else mini.setBounds(next)
 }
+function planSourceMenu() {
+  if (!mini || mini.isDestroyed() || !mini.isVisible() || recordingBounds) return
+  if (sourcePlacement) return sourcePlacement
+  const dock = mini.getBounds()
+  const area = screen.getDisplayMatching(dock).workArea
+  const height = 368
+  const spaceAbove = dock.y - area.y
+  const spaceBelow = area.height - spaceAbove - bar.height
+  const below = spaceAbove < height - bar.height && spaceBelow > spaceAbove
+  const y = dock.y + (below ? 0 : bar.height - height)
+  const x = dock.x + Math.round((dock.width - bar.width) / 2)
+  const bounds = fit({ x, y, width: bar.width, height })
+  return { bounds, below, shift: x - bounds.x }
+}
 function resizeMini(expanded: boolean) {
   if (!mini || mini.isDestroyed() || recordingBounds) return
   if (expanded) {
-    if (!mini.isVisible()) return
-    if (collapsedBounds) return sourceSide
+    if (collapsedBounds) return true
+    sourcePlacement = planSourceMenu()
+    if (!sourcePlacement) return
     collapsedBounds = mini.getBounds()
-    const area = screen.getDisplayMatching(collapsedBounds).workArea
-    const height = 368
-    const spaceAbove = collapsedBounds.y - area.y
-    const spaceBelow = area.height - spaceAbove - bar.height
-    const below = spaceAbove < height - bar.height && spaceBelow > spaceAbove
-    const y = collapsedBounds.y + (below ? 0 : bar.height - height)
-    const width = bar.width
-    const x = collapsedBounds.x + Math.round((collapsedBounds.width - width) / 2)
-    sourceExpandedBounds = fit({ ...collapsedBounds, width, height, x, y })
-    mini.setBounds(sourceExpandedBounds)
-    sourceSide = below ? 'below' : 'above'
-    return sourceSide
+    mini.setBounds(sourcePlacement.bounds)
+    return true
   } else if (collapsedBounds) {
     const current = mini.getBounds()
-    const dx = sourceExpandedBounds ? current.x - sourceExpandedBounds.x : 0
-    const dy = sourceExpandedBounds ? current.y - sourceExpandedBounds.y : 0
+    const dx = sourcePlacement ? current.x - sourcePlacement.bounds.x : 0
+    const dy = sourcePlacement ? current.y - sourcePlacement.bounds.y : 0
     mini.setBounds(fit({ ...collapsedBounds, x: collapsedBounds.x + dx, y: collapsedBounds.y + dy }))
     collapsedBounds = undefined
-    sourceExpandedBounds = undefined
+    sourcePlacement = undefined
     fitIdleMini()
   }
 }
@@ -475,6 +511,7 @@ function hideMini() {
   pendingMini = undefined
   reminderWindow = false
   if (!mini || mini.isDestroyed()) return
+  compactProgress.close()
   mini.hide()
   resizeMini(false)
 }
@@ -483,6 +520,10 @@ function showLibrary() {
   restoreDock()
   selectedMode = 'library'
   hideMini()
+  // Hidden renderers miss updates. A quick switch can skip both Electron's
+  // show event and the document's visibilitychange, so sync before revealing.
+  if (jobs && !library.isVisible())
+    library.webContents.send('state', libraryUpdates.next(snapshot(), true))
   if (library.isMinimized()) library.restore()
   library.show()
   library.focus()
@@ -495,8 +536,10 @@ function revealMini() {
   fitRecordingWidget()
   fitIdleMini()
   library.hide()
+  mini.webContents.send('state', snapshot(true))
   if (inactive) mini.showInactive()
   else mini.show()
+  syncCompactProgress()
 }
 function showMini(inactive = false, anchor?: { x: number; y: number; width: number; height: number }) {
   if (!jobs || !setupComplete()) {
@@ -512,6 +555,7 @@ function showMini(inactive = false, anchor?: { x: number; y: number; width: numb
   if (!mini || mini.isDestroyed()) {
     miniReady = false
     collapsedBounds = undefined
+    sourcePlacement = undefined
     recordingBounds = undefined
     mini = buildWindow(true)
     const { x, y, width, height } = screen.getDisplayMatching(library.getBounds()).workArea
@@ -636,7 +680,7 @@ function buildWindow(compact: boolean) {
           resizable: false,
           transparent: true,
           alwaysOnTop: vault.prefs.pinned,
-          skipTaskbar: true,
+          skipTaskbar: process.platform !== 'win32' || !recorder,
           hasShadow: false,
           fullscreenable: false,
         }
@@ -652,7 +696,21 @@ function buildWindow(compact: boolean) {
       spellcheck: false,
     },
   })
-  if (compact) setupCompactMaterial(win)
+  if (process.platform === 'win32')
+    updateApplicationIcons({
+      dark: nativeTheme.shouldUseDarkColors,
+      recording: !!recorder,
+      windows: [win],
+    })
+  if (compact) {
+    setupCompactMaterial(win)
+    // macOS moves attached windows after the parent move notification.
+    const alignProgress = () => setImmediate(() => compactProgress.position())
+    win.on('move', alignProgress)
+    win.on('resize', alignProgress)
+    win.on('show', () => setImmediate(syncCompactProgress))
+    win.on('closed', () => compactProgress.close())
+  }
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (
       !compact &&
@@ -663,6 +721,9 @@ function buildWindow(compact: boolean) {
   })
   win.webContents.on('will-navigate', (e) => e.preventDefault())
   if (!compact) {
+    win.on('restore', () => {
+      if (jobs) win.webContents.send('state', libraryUpdates.next(snapshot(), true))
+    })
     const stopEditing = () => {
       keys?.cancelCapture()
       if (editingMeetingKey) {
@@ -678,10 +739,6 @@ function buildWindow(compact: boolean) {
     win.on('blur', stopEditing)
     win.webContents.on('render-process-gone', stopEditing)
   }
-  win.on('show', () => {
-    if (jobs)
-      win.webContents.send('state', compact ? snapshot(true) : libraryUpdates.next(snapshot(), true))
-  })
   win.on('close', (e) => {
     if (!jobs) {
       app.exit()
@@ -807,6 +864,13 @@ const waitForUpdate = () =>
   )
 async function updateCommand(cmd: Extract<Command, { op: 'updates' }>) {
   switch (cmd.action) {
+    case 'whatsNew': {
+      if (!pendingReleaseNotes) return
+      const notes = readFileSync(join(__dirname, 'release-notes.md'), 'utf8')
+      rememberInstall(vault.prefs.uiLanguage)
+      pendingReleaseNotes = false
+      return notes
+    }
     case 'status':
       return updates.state
     case 'forget':
@@ -896,7 +960,14 @@ function trayStatus() {
   const active = recorder?.state
   const iconState = { dark: nativeTheme.shouldUseDarkColors, recording: !!active }
   const icon = trayIcon(iconState)
-  updateApplicationIcons({ ...iconState, windows: BrowserWindow.getAllWindows() })
+  // Only one of these windows is visible. In compact mode the library is
+  // hidden, so the recorder needs its own taskbar button during capture.
+  const windows = [library]
+  if (process.platform === 'win32' && mini && !mini.isDestroyed()) {
+    mini.setSkipTaskbar(!active)
+    windows.push(mini)
+  }
+  updateApplicationIcons({ ...iconState, windows })
   if (!tray) {
     tray = new Tray(icon)
     tray.on('click', toggleWindows)
@@ -1346,6 +1417,38 @@ function meetingChoice(model = vault.prefs.meeting) {
     throw Error(t('GigaAM v3 поддерживает только русский язык.', 'GigaAM v3 only supports Russian.'))
   return model
 }
+async function installSpeechModel(id: Model, controller: AbortController) {
+  try {
+    await installModel(
+      dir,
+      id,
+      (p, bytesPerSecond = 0) => {
+        downloads[id] = p
+        downloadSpeeds[id] = bytesPerSecond
+        // Model downloads publish at most a few updates per second without cloning the library.
+        broadcast('downloads', { downloads, downloadSpeeds })
+      },
+      controller.signal,
+    )
+    models = await listModels(dir)
+    return !controller.signal.aborted && models.some((m) => m.id === id && m.installed)
+  } catch (error) {
+    if (controller.signal.aborted) return false
+    if (/ENOSPC/.test(errorText(error)))
+      throw Error(t('Недостаточно места для модели.', 'Not enough space for the model.'))
+    throw Error(
+      t(
+        'Не удалось скачать модель. Проверьте соединение и повторите попытку.',
+        'Could not download the model. Check your connection and try again.',
+      ),
+    )
+  } finally {
+    transfers.delete(id)
+    delete downloads[id]
+    delete downloadSpeeds[id]
+    update()
+  }
+}
 async function command(cmd: Command) {
   if (changingProtection && cmd.op !== 'snapshot') throw waitForConversion()
   if (updateInstalling && cmd.op !== 'snapshot') throw waitForUpdate()
@@ -1399,6 +1502,8 @@ async function command(cmd: Command) {
       showLibrary()
       if (cmd.access) library.webContents.send('openAccess')
       return
+    case 'sourcePlacement':
+      return planSourceMenu()
     case 'expand':
       return resizeMini(cmd.active)
     case 'recordMode':
@@ -1615,6 +1720,7 @@ async function command(cmd: Command) {
       const p: Settings = {
         ...mergeProviderPreferences(vault.prefs, cmd.prefs),
         uiLanguage: vault.prefs.uiLanguage,
+        topicStyles: vault.prefs.topicStyles,
         keys: { ...vault.prefs.keys, ...cmd.keys },
       }
       if (
@@ -1638,6 +1744,9 @@ async function command(cmd: Command) {
         typeof p.cliEnabled !== 'boolean' ||
         !['review', 'automatic', 'off'].includes(p.objectMode) ||
         !validProviderPreferences(p) ||
+        [p.cleanupPrompt, p.analysisPrompt].some(
+          (prompt) => typeof prompt !== 'string' || prompt.length > 6000,
+        ) ||
         !['day', 'week'].includes(p.calendarView) ||
         !Array.isArray(p.events) ||
         p.events.some((event) => !isCalendarEvent(event)) ||
@@ -1662,7 +1771,7 @@ async function command(cmd: Command) {
         )
       validateSchedules(p)
       if (!p.summaryPrompt.trim() || p.summaryPrompt.length > 6000)
-        throw Error('Заполните промпт выжимки в разделе «ИИ» или верните исходный текст.')
+        throw Error('Заполните промпт выжимки в разделе «Анализ» или верните исходный текст.')
       if (p.language === 'en' && (p.dictation === 'gigaam' || p.meeting === 'gigaam'))
         throw Error(
           t('GigaAM v3 поддерживает только русский язык.', 'GigaAM v3 only supports Russian.'),
@@ -1850,41 +1959,19 @@ async function command(cmd: Command) {
     }
     case 'install': {
       const { id } = cmd
-      if (quitting || !models.some((m) => m.id === id) || transfers.has(id)) return false
+      if (quitting || !models.some((m) => m.id === id)) return false
+      // Dictation and meetings can select the same model while it is downloading.
+      const current = transfers.get(id)
+      if (current) return current.done
       const controller = new AbortController()
-      const done = installModel(
-        dir,
-        id,
-        (p, bytesPerSecond = 0) => {
-          downloads[id] = p
-          downloadSpeeds[id] = bytesPerSecond
-          // Model downloads publish at most a few updates per second without cloning the library.
-          broadcast('downloads', { downloads, downloadSpeeds })
-        },
-        controller.signal,
-      )
+      const done = installSpeechModel(id, controller)
       transfers.set(id, { controller, done })
-      try {
-        await done
-        models = await listModels(dir)
-        return true
-      } catch (error) {
-        if (controller.signal.aborted) return false
-        if (/ENOSPC/.test(errorText(error)))
-          throw Error(t('Недостаточно места для модели.', 'Not enough space for the model.'))
-        throw Error(
-          t(
-            'Не удалось скачать модель. Проверьте соединение и повторите попытку.',
-            'Could not download the model. Check your connection and try again.',
-          ),
-        )
-      } finally {
-        transfers.delete(id)
-        delete downloads[id]
-        delete downloadSpeeds[id]
-        update()
-      }
+      return done
     }
+    case 'cancelJob':
+      if (cmd.phase === 'transcribing' || cmd.phase === 'analyzing')
+        return jobs.cancel(cmd.id, cmd.phase)
+      return false
     case 'transcribe':
       if (['recording', 'importing'].includes(vault.get(cmd.id).status)) return
       jobs.enqueue(cmd.id, undefined, undefined, undefined, meetingChoice(cmd.model))
@@ -1904,6 +1991,12 @@ async function command(cmd: Command) {
         cmd.question,
         cmd.history,
       )
+    case 'changeTopicType': {
+      if (syncing) throw Error(t('Дождитесь окончания синхронизации.', 'Wait for sync to finish.'))
+      vault.changeTopicType(cmd.change, cmd.revision, jobs.analyzing)
+      update()
+      return true
+    }
     case 'reviewObjects': {
       const current = vault.get(cmd.id)
       if (
@@ -2068,6 +2161,13 @@ async function startup() {
     }
     openingLanguage = marker.language === 'ru' ? 'ru' : 'en'
     setUiLanguage(openingLanguage)
+    // Installations through 0.1.20 have a setup marker but no app version.
+    // Wait until the library is unlocked and setup is complete to consume it.
+    pendingReleaseNotes =
+      bootPhase === 'opening' &&
+      !setupAccess &&
+      (typeof marker.appVersion !== 'string' ||
+        compareVersions(app.getVersion(), marker.appVersion) > 0)
   } catch {
     bootPhase = 'setup'
   }
@@ -2267,9 +2367,13 @@ async function startup() {
       if (e.sender !== library.webContents || !setupComplete()) return
       return updateCommand(cmd)
     }
-    if (cmd.op === 'snapshot') return snapshot(mini?.webContents === e.sender)
+    if (cmd.op === 'snapshot') {
+      if (mini?.webContents === e.sender) return snapshot(true)
+      return libraryUpdates.next(snapshot(), true)
+    }
     if (
       (['ask', 'search', 'reviewObjects', 'createObject', 'dropFiles'].includes(cmd.op) ||
+        cmd.op === 'changeTopicType' ||
         cmd.op === 'setStartup' ||
         cmd.op === 'startupSettings' ||
         cmd.op === 'windowsApps' ||
@@ -2381,6 +2485,7 @@ async function openLibrary(root: string, setup?: SetupChoice, password?: string)
   jobs = new Jobs(vault, dir, update, alertUser, (data) => {
     broadcast('progress', data)
     overlay.progress(data)
+    syncCompactProgress()
   })
   imports = new ImportQueue(vault, jobs, refreshImport, alertUser)
   setLibraryMaterial(vault.prefs.glass)

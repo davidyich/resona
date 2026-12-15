@@ -65,8 +65,9 @@ export function topicKey(
   return JSON.stringify([topicTypeKey(topic), title])
 }
 
-export function customTypeNames(entries: Entry[]) {
+export function customTypeNames(entries: Entry[], styles: Preferences['topicStyles'] = []) {
   const names = new Map<string, string>()
+  for (const style of styles) if (style.name) names.set(style.key, style.name)
   for (const entry of entries) {
     if (entry.deleted) continue
     for (const topic of entry.objects) {

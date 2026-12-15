@@ -7,6 +7,9 @@ import { Resvg } from '@resvg/resvg-js'
 import signing from './local-signing.cjs'
 
 const { version } = JSON.parse(readFileSync('package.json', 'utf8'))
+// Finder resolves the background alias by volume name. Older Resona images
+// may still be mounted when the next installer opens.
+const volume = 'Resona ' + version
 const from = resolve(process.argv[2] ?? 'release/mac.noindex/mac-arm64/Resona.app')
 const target = resolve(process.argv[3] ?? join('release', 'Resona-' + version + '-mac-arm64.dmg'))
 if (process.platform !== 'darwin') throw Error('DMG packaging requires macOS')
@@ -15,6 +18,13 @@ const run = (binary, ...args) => execFileSync(binary, args, { stdio: 'inherit' }
 const stage = mkdtempSync(join(tmpdir(), 'resona-dmg-'))
 try {
   signing.verifyMacBundle(from)
+  const bundleVersion = execFileSync(
+    'plutil',
+    ['-extract', 'CFBundleShortVersionString', 'raw', '-o', '-', join(from, 'Contents', 'Info.plist')],
+    { encoding: 'utf8' },
+  ).trim()
+  if (bundleVersion !== version)
+    throw Error(`Expected Resona ${version}, found ${bundleVersion}. Rebuild the app before packaging.`)
   // The source is never altered. Only the staged copy is passed to the packager.
   const app = join(stage, 'Resona.app')
   run('ditto', from, app)
@@ -51,7 +61,7 @@ globals().update(json.loads(${JSON.stringify(
         show_status_bar: false,
         show_tab_view: false,
         show_toolbar: false,
-        show_pathbar: false,
+        show_pathbar: true,
         show_sidebar: false,
         scroll_position: [0, 0],
         arrange_by: null,
@@ -91,13 +101,15 @@ globals().update(json.loads(${JSON.stringify(
         '1664972f9cc2d6e8fce3b63e42cd30078aff602669c5856939c4519921200433',
     },
   })
-  await withToolsetLock(() => run(join(vendor, 'dmgbuild'), '-s', config, 'Resona', target))
+  await withToolsetLock(() => run(join(vendor, 'dmgbuild'), '-s', config, volume, target))
   run('hdiutil', 'verify', target)
   const mount = join(stage, 'mounted')
   mkdirSync(mount)
   run('hdiutil', 'attach', '-nobrowse', '-readonly', '-mountpoint', mount, target)
   try {
     signing.verifyMacBundle(join(mount, 'Resona.app'))
+    if (!readFileSync(join(mount, '.background.tiff')).equals(readFileSync(background)))
+      throw Error('The disk image contains the wrong installer artwork')
   } finally {
     run('hdiutil', 'detach', mount)
   }

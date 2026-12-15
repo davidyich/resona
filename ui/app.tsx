@@ -95,7 +95,7 @@ import { applyAppearance } from './appearance'
 import './appearance.css'
 import './settings-controls.css'
 import './scroll-edges.css'
-import { Support } from './support'
+import { Support, WhatsNew } from './support'
 import { hasSearchableRecordings, recordingFilters, resolveRecordingFilter } from './library-filters'
 
 const screens = () => ({
@@ -249,7 +249,7 @@ function List({
           <p>
             {t(
               'Создайте выжимку дня в календаре или включите расписание в настройках ИИ.',
-              'Create a daily summary in Calendar or set a schedule in AI settings.',
+              'Create a daily summary in Calendar or set a schedule in Analysis settings.',
             )}
           </p>
           {s.prefs.showCalendar && (
@@ -422,21 +422,79 @@ function FrameButtons({ setup = false, quit = false }: { setup?: boolean; quit?:
 }
 function ProcessingStatus({ s }: { s: Snapshot }) {
   const id = s.queue.find((id) => id !== s.imports?.entryId)
-  const analyzing = s.analyzing.filter((id) => id !== s.imports?.entryId).length
+  const analyzing = s.analyzing.filter((id) => id !== s.imports?.entryId)
   const download = Object.values(s.downloads)[0]
-  const text = [
-    id && t('Расшифровка', 'Transcribing') + ' ' + (s.progress[id] ?? 0) + '%',
-    s.summarizing && t('Готовим выжимку', 'Preparing summary'),
-    analyzing > 0 && t('Анализ с ИИ', 'AI analysis') + (analyzing > 1 ? ' · ' + analyzing : ''),
-    download != null && t('Загрузка модели', 'Model download') + ' ' + Math.floor(download * 100) + '%',
+  type Job = { text: string; id?: string; phase?: 'transcribing' | 'analyzing' }
+  const jobs: Job[] = [
+    ...(id
+      ? [
+          {
+            id,
+            phase: 'transcribing' as const,
+            text: t('Расшифровка', 'Transcribing') + ' ' + (s.progress[id] ?? 0) + '%',
+          },
+        ]
+      : []),
+    ...analyzing.map((id) => ({
+      id,
+      phase: 'analyzing' as const,
+      text: t('Анализ с ИИ', 'AI analysis'),
+    })),
+    ...(s.summarizing ? [{ text: t('Готовим выжимку', 'Preparing summary') }] : []),
+    ...(download != null
+      ? [{ text: t('Загрузка модели', 'Model download') + ' ' + Math.floor(download * 100) + '%' }]
+      : []),
   ]
-    .filter(Boolean)
-    .join(' · ')
-  if (!text) return null
+  const title = (job: Job) => s.entries.find((entry) => entry.id === job.id)?.title
+  const hint = jobs.map((job) => [job.text, title(job)].filter(Boolean).join(' · ')).join('\n')
+  if (!jobs.length) return null
   return (
-    <span className="job-progress" role="status" data-hint={text}>
-      <Spinner size={13} />
-      <span>{text}</span>
+    <span className="job-progress">
+      {jobs.slice(0, 2).map((job, index) => {
+        const stopLabel = [
+          job.phase === 'transcribing'
+            ? t('Остановить расшифровку', 'Stop transcription')
+            : t('Остановить анализ', 'Stop analysis'),
+          title(job),
+        ]
+          .filter(Boolean)
+          .join(': ')
+        return (
+          <span className="processing-job" key={job.id ? job.phase + ':' + job.id : index}>
+            {job.id && job.phase ? (
+              <button
+                type="button"
+                className="processing-stop"
+                aria-label={stopLabel}
+                data-hint={stopLabel}
+                onClick={act({ op: 'cancelJob', id: job.id, phase: job.phase })}
+              >
+                <Spinner size={13} />
+                <span className="processing-stop-square" aria-hidden="true" />
+              </button>
+            ) : (
+              <Spinner size={13} />
+            )}
+            <span
+              className="processing-label"
+              role="status"
+              data-hint={[job.text, title(job)].filter(Boolean).join(' · ')}
+            >
+              {job.text}
+            </span>
+          </span>
+        )
+      })}
+      {jobs.length > 2 && (
+        <span className="processing-more processing-more-wide" data-hint={hint}>
+          +{jobs.length - 2}
+        </span>
+      )}
+      {jobs.length > 1 && (
+        <span className="processing-more processing-more-narrow" data-hint={hint}>
+          +{jobs.length - 1}
+        </span>
+      )}
     </span>
   )
 }
@@ -445,10 +503,11 @@ function SyncIndicator({ s }: { s: Snapshot }) {
   const github = !!prefs.repo && s.keys.token
   const localEncrypted = s.libraryProtection !== 'plain'
   const local = t('На устройстве', 'On device')
-  const protection = (encrypted: boolean) =>
-    encrypted ? t('Зашифровано', 'Encrypted') : t('Без шифрования', 'Unencrypted')
-  const LocalLock = localEncrypted ? LockKeyhole : LockKeyholeOpen
-  const ArchiveLock = prefs.encrypted ? LockKeyhole : LockKeyholeOpen
+  const encrypted = github ? prefs.encrypted : localEncrypted
+  const protection = encrypted ? t('Зашифровано', 'Encrypted') : t('Без шифрования', 'Unencrypted')
+  const StorageLock = encrypted ? LockKeyhole : LockKeyholeOpen
+  const progress = t('Синхронизация', 'Syncing')
+  const label = github ? 'GitHub' : syncing ? progress : local
   const fileCount = s.syncText.match(/файлов: (\d+)/)?.[1]
   const time =
     lastSync &&
@@ -467,7 +526,6 @@ function SyncIndicator({ s }: { s: Snapshot }) {
     if (syncing)
       return {
         Icon: Spinner,
-        label: t('Синхронизация', 'Syncing'),
         detail: fileCount
           ? t('Файлов · ', 'Files · ') + fileCount
           : s.syncText.startsWith('Сравниваем')
@@ -476,34 +534,34 @@ function SyncIndicator({ s }: { s: Snapshot }) {
               ? t('Отправляем', 'Uploading')
               : s.syncText.startsWith('Сохраняем изменения на')
                 ? t('Получаем', 'Downloading')
-                : 'GitHub',
+                : github
+                  ? progress
+                  : 'GitHub',
       }
-    if (github && syncFailed)
-      return { Icon: CloudAlert, label: t('Ошибка связи', 'Sync failed'), detail: 'GitHub' }
+    if (github && syncFailed) return { Icon: CloudAlert, detail: t('Ошибка связи', 'Sync failed') }
     if (github && lastSync)
       return {
         Icon: CloudCheck,
-        label: 'GitHub · ' + time,
         detail: '↓ ' + lastSync.pulled + '   ↑ ' + lastSync.pushed,
       }
     if (github)
       return {
         Icon: Cloud,
-        label: 'GitHub',
         detail: prefs.autoSync
           ? prefs.syncMinutes === 1440
             ? t('Ежедневно', 'Daily')
             : t(`Каждые ${prefs.syncMinutes} мин`, `Every ${prefs.syncMinutes} min`)
           : t('Вручную', 'Manual'),
       }
-    return { Icon: HardDrive, label: local, detail: protection(localEncrypted) }
+    return { Icon: HardDrive, detail: protection }
   }
-  const { Icon, label, detail } = status()
-  const details = [local + ' · ' + protection(localEncrypted)]
+  const { Icon, detail } = status()
+  const details = [(github ? 'GitHub · ' + prefs.repo : local) + ' · ' + protection]
   if (github) {
-    details.push('GitHub · ' + prefs.repo + ' · ' + protection(prefs.encrypted))
-    if (s.syncText) details.push(translateMessage(s.syncText))
-    else if (detail) details.push(detail)
+    if (phase === 'done') details.push(t('Последний обмен', 'Last sync') + ' · ' + time)
+    if (s.syncText && phase === 'busy') details.push(progress)
+    if (s.syncText && phase === 'failed') details.push(detail)
+    details.push(s.syncText ? translateMessage(s.syncText) : detail)
   } else if (syncing) {
     details.push(translateMessage(s.syncText) || label)
   } else {
@@ -522,18 +580,13 @@ function SyncIndicator({ s }: { s: Snapshot }) {
   const hint = details.join('\n')
   return (
     <span className={'sync-state ' + phase} role="status" aria-label={hint} data-hint={hint}>
-      {github && (
-        <span className="storage-location" aria-hidden>
-          <LocalLock size={13} />
-          <span>{local}</span>
-        </span>
-      )}
       <span key={phase} className="sync-glyph" aria-hidden>
         <Icon size={16} />
       </span>
       <span className="sync-label" key={label}>
         <span>{label}</span>
-        {github ? <ArchiveLock size={13} aria-hidden /> : <LocalLock size={13} aria-hidden />}
+        <StorageLock size={13} aria-hidden />
+        {phase === 'done' && <span>· {time}</span>}
         {detail && <small>{detail}</small>}
       </span>
     </span>
@@ -567,8 +620,13 @@ function Library({ s }: { s: Snapshot }) {
     if (requestedPage !== 'all' && requestedPage !== page) setPage('all')
   }, [page, requestedPage])
   const [tab, setTab] = useState<SettingsTab>('access')
-  const [support, setSupport] = useState<SupportPage>()
+  const [support, setSupport] = useState<SupportPage | { notes: string }>()
   useEffect(() => window.resona.onSupport(setSupport), [])
+  useEffect(() => {
+    void call<string>({ op: 'updates', action: 'whatsNew' }).then((notes) => {
+      if (notes) setSupport((current) => current ?? { notes })
+    })
+  }, [])
   const [dropping, highlight] = useState(false)
   const dragDepth = useRef(0)
   const [focusRequest, focusSearch] = useState(0)
@@ -805,9 +863,10 @@ function Library({ s }: { s: Snapshot }) {
               <button
                 className="sidebar-version"
                 aria-label={t('Проверить обновления', 'Check for updates')}
+                data-hint={'Resona ' + s.appVersion}
                 onClick={() => setSupport('updates')}
               >
-                {t('Бета', 'Beta')} {s.appVersion}
+                {s.appVersion.replace('-beta.', ' β')}
               </button>
             )}
             <IconButton label={t('Скрыть панель', 'Hide sidebar')} onClick={toolbar}>
@@ -854,7 +913,7 @@ function Library({ s }: { s: Snapshot }) {
           ) : (
             <h1 className="section-title">{titles[section]}</h1>
           )}
-          <div className="spacer" />
+          <div className="toolbar-drag-region" aria-hidden="true" />
           <IconButton
             label={t('Свернуть в панель', 'Collapse to bar')}
             onClick={(event) => {
@@ -957,7 +1016,16 @@ function Library({ s }: { s: Snapshot }) {
             )}
           </div>
         </div>
-        {support && <Support page={support} mac={s.mac} open={setSupport} />}
+        {support &&
+          (typeof support === 'string' ? (
+            <Support page={support} mac={s.mac} open={setSupport} />
+          ) : (
+            <WhatsNew
+              version={s.appVersion}
+              notes={support.notes}
+              close={() => setSupport(undefined)}
+            />
+          ))}
         <div id="detail-dock" />
         <div id="object-action-slot" />
         {!inline && assistant}
@@ -1031,7 +1099,7 @@ function SetupFrame({
             <Mark />
             Resona
           </div>
-          <div className="spacer" />
+          <div className="toolbar-drag-region" aria-hidden="true" />
           <LanguagePicker toolbar onPick={onPick} />
           {!mac && <FrameButtons setup={!!onPick} />}
         </div>

@@ -27,7 +27,9 @@ import './controls.css'
 
 type SelectProps = SelectHTMLAttributes<HTMLSelectElement> & {
   leadingIcon?: ReactNode
+  optionIcon?: (value: string) => ReactNode
   optionDetail?: (value: string) => ReactNode
+  onReselect?: (value: string) => void
 }
 type InputProps = InputHTMLAttributes<HTMLInputElement>
 
@@ -207,7 +209,9 @@ function optionsFrom(nodes: ReactNode, disabled = false): Option[] {
 export function Select({
   children,
   leadingIcon,
+  optionIcon,
   optionDetail,
+  onReselect,
   value,
   defaultValue,
   onChange,
@@ -255,8 +259,8 @@ export function Select({
   function activate(index: number) {
     const option = options[index]
     if (!option || option.disabled) return
-    if (native.current && native.current.value !== option.value)
-      setNativeValue(native.current, option.value)
+    if (index === selected) onReselect?.(option.value)
+    else if (native.current) setNativeValue(native.current, option.value)
     setOpen(false)
     trigger.current?.focus({ preventScroll: true })
   }
@@ -392,6 +396,7 @@ export function Select({
               activate(index)
             }}
           >
+            {open && optionIcon?.(option.value)}
             <span>
               {option.label}
               {open && optionDetail?.(option.value)}

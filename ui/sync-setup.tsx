@@ -420,8 +420,8 @@ export function DataSettings({ s }: { s: Snapshot }) {
               </p>
               <p>
                 {t(
-                  'Для локального агента включите CLI в разделе «ИИ». Для чтения отдельной копии архива передайте агенту эту инструкцию.',
-                  'For a local agent, enable the CLI in AI settings. For a separate copy of the archive, share these instructions with the agent.',
+                  'Для локального агента включите CLI в разделе «Анализ». Для чтения отдельной копии архива передайте агенту эту инструкцию.',
+                  'For a local agent, enable the CLI in Analysis settings. For a separate copy of the archive, share these instructions with the agent.',
                 )}
               </p>
               <p>{prompt}</p>

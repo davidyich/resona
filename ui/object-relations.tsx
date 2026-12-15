@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import { Folder, Link2, Plus, Search, X, ArrowUpRight } from 'lucide-react'
-import type { Topic, TopicType } from '../desktop/domain'
+import { Link2, Plus, Search, X, ArrowUpRight } from 'lucide-react'
+import { TopicSymbol, typeSelectIcons } from './topic-symbol'
+import type { Preferences, Topic, TopicType } from '../desktop/domain'
 import { objectLabels, topicName } from '../desktop/domain'
 import { maxTopicLinks, maxTopicTitle, normalizeTopicText, topicTypeKey } from '../desktop/objects'
 import { t } from '../desktop/i18n'
@@ -17,6 +18,7 @@ export function ObjectRelations({
   onChange,
   onCreate,
   customTypes,
+  styles,
   disabled,
 }: {
   objects: Topic[]
@@ -28,6 +30,7 @@ export function ObjectRelations({
   onChange: (ids: string[]) => void
   onCreate: (title: string, type: TopicType, customType?: string) => void
   customTypes: string[]
+  styles: Preferences['topicStyles']
   disabled?: boolean
 }) {
   const id = useId()
@@ -189,6 +192,7 @@ export function ObjectRelations({
           <Select
             aria-label={t('Тип связанного объекта', 'Related object type')}
             value={type}
+            {...typeSelectIcons(styles, type)}
             disabled={disabled || value.length >= maxTopicLinks}
             onClick={() => expand(false)}
             onChange={(event) => {
@@ -263,12 +267,15 @@ export function ObjectRelations({
         <ul className="object-relation-chips">
           {[...selected].map((key) => {
             const object = objects.find((object) => object.id === key)
-            const isProject = object?.type === 'project'
             const editable = value.includes(key)
             const title = object?.title ?? t('Недоступный объект', 'Unavailable object')
             const content = (
               <>
-                {isProject ? <Folder size={14} /> : <Link2 size={14} />}
+                {object ? (
+                  <TopicSymbol typeKey={topicTypeKey(object)} styles={styles} size={14} />
+                ) : (
+                  <Link2 size={14} />
+                )}
                 <span>{title}</span>
               </>
             )

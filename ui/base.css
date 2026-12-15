@@ -330,6 +330,14 @@ main {
   letter-spacing: var(--text-tracking);
   padding: 0 18px 0 24px;
 }
+.toolbar-drag-region {
+  flex: 1;
+  align-self: stretch;
+  -webkit-app-region: drag;
+}
+.toolbar :is(button, input, select, textarea, a, [role='button'], [contenteditable='true']) {
+  -webkit-app-region: no-drag;
+}
 .setup .wordmark {
   font: var(--text-heading);
   letter-spacing: var(--text-tracking-heading);
@@ -915,15 +923,6 @@ article:is(:hover, :has(:popover-open)) .row-tools {
     0 1px 3px #1515240b,
     0 1px 5px #1a20330b;
 }
-.processing {
-  font: var(--text-caption);
-  letter-spacing: var(--text-tracking);
-  position: absolute;
-  top: -23px;
-  left: 50%;
-  transform: translateX(-50%);
-  color: var(--muted);
-}
 .recorder .segments {
   height: var(--bar-control);
   border-radius: 22px;
@@ -1034,7 +1033,11 @@ article:is(:hover, :has(:popover-open)) .row-tools {
   flex-shrink: 0;
 }
 .floating.meeting-only {
-  width: 204px;
+  --dock-width: 204px;
+  --side-space: calc((100% - var(--dock-width)) / 2);
+  width: var(--dock-width);
+  /* At a screen edge the extra space for the menu is all on one side. */
+  left: clamp(calc(-1 * var(--side-space)), var(--source-shift, 0px), var(--side-space));
   align-self: center;
   justify-content: center;
 }
@@ -1095,25 +1098,6 @@ article:is(:hover, :has(:popover-open)) .row-tools {
   letter-spacing: var(--text-tracking);
   padding-left: 3px;
   white-space: nowrap;
-}
-.floating .processing {
-  font: var(--text-caption);
-  letter-spacing: var(--text-tracking);
-  position: static;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  font-variant-numeric: tabular-nums;
-  transform: none;
-  order: 1;
-}
-.floating.thinking .window-tools {
-  order: 2;
-}
-.floating.thinking .segments > button {
-  font-size: 0;
-  gap: 0;
 }
 .mini dialog::backdrop {
   background: none;

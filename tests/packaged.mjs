@@ -201,6 +201,7 @@ try {
   assert.equal(existsSync(join(profile, 'models')), false)
   await page.getByRole('button', { name: 'Пропустить', exact: true }).click()
   await page.locator('aside').waitFor()
+  assert.equal(await page.locator('.release-notes').count(), 0, 'No changelog during onboarding')
   assert.equal(existsSync(join(profile, 'models')), false)
   console.log('No bundled weights or first-run downloads without confirmation')
   assert.equal(existsSync(master), false)
@@ -329,7 +330,13 @@ try {
   assert.ok(Math.abs(picker.y - done.y) <= 1)
   assert.equal(await microphone.textContent(), 'Не использовать микрофон')
   await microphone.click()
-  await mini.getByRole('option', { name: 'Системный по умолчанию', exact: true }).click()
+  const defaultMic = mini.getByRole('option', { name: 'Системный по умолчанию', exact: true })
+  await defaultMic.waitFor()
+  await mini.keyboard.press('Escape')
+  await defaultMic.waitFor({ state: 'hidden' })
+  assert.equal(await microphone.isVisible(), true, 'Escape must close only the nested microphone list')
+  await microphone.click()
+  await defaultMic.click()
   await mini.getByRole('button', { name: 'Готово' }).click()
   await mini.getByRole('button', { name: 'Заметка' }).click()
   await mini.getByRole('button', { name: 'Развернуть приложение' }).click()
@@ -353,9 +360,25 @@ try {
     (await page.evaluate(() => window.resona.invoke({ op: 'snapshot' }))).prefs.listen,
     false,
   )
+  await settingsTab('Голос').click()
+  // Even a preselected default can be missing after skipping setup.
+  const speechModels = page.locator('.voice-pickers')
+  const confirmation = page.getByRole('dialog', { name: 'Скачать модель?' })
+  for (const name of ['Диктовка', 'Встречи и заметки']) {
+    const picker = speechModels.getByRole('combobox', { name, exact: true })
+    const previous = await picker.innerText()
+    await picker.click()
+    await page.keyboard.press('Enter')
+    await confirmation.waitFor()
+    assert.ok((await confirmation.innerText()).includes(previous))
+    await page.keyboard.press('Escape')
+    await confirmation.waitFor({ state: 'detached' })
+    assert.equal(await picker.innerText(), previous)
+  }
+  assert.deepEqual((await page.evaluate(() => window.resona.invoke({ op: 'snapshot' }))).downloads, {})
+  assert.equal(existsSync(join(profile, 'models')), false)
   // The compact window selected Note before we switched to the library.
   // Turning notes off must reset that choice in both renderers and in the main process.
-  await settingsTab('Голос').click()
   const voiceNotes = page.getByRole('switch', { name: 'Голосовые заметки' })
   await voiceNotes.click()
   await page.getByRole('button', { name: 'Записать встречу' }).waitFor()
@@ -365,10 +388,18 @@ try {
   assert.equal(await mini.locator('.recorder .segments').count(), 0)
   await mini.waitForFunction((width) => innerWidth < width, fullBarWidth)
   const narrowWidth = await mini.evaluate(() => innerWidth)
+  const barPosition = () =>
+    mini.locator('.floating').evaluate((bar) => {
+      const { x, y, width } = bar.getBoundingClientRect()
+      return [window.screenX + x, window.screenY + y, width].map(Math.round)
+    })
+  const beforeMenu = await barPosition()
   await mini.getByRole('button', { name: 'Настроить звук встречи' }).click()
   await mini.getByRole('dialog', { name: 'Источники звука' }).waitFor()
+  assert.deepEqual(await barPosition(), beforeMenu, 'The menu must not move the compact bar')
   await mini.keyboard.press('Escape')
   await mini.waitForFunction((width) => innerWidth === width, narrowWidth)
+  assert.deepEqual(await barPosition(), beforeMenu, 'Closing the menu must preserve the bar position')
   await mini.evaluate(() => window.resona.invoke({ op: 'recordMode', value: 'note' }))
   await mini.getByRole('button', { name: 'Развернуть приложение' }).click()
   await page.waitForFunction(() => !document.hidden)
@@ -429,6 +460,13 @@ try {
   await again.locator('.list-item').waitFor()
   await again.locator('aside').getByText('All recordings', { exact: true }).waitFor()
   const reopened = await again.evaluate(() => window.resona.invoke({ op: 'snapshot' }))
+  const changes = again.getByRole('dialog', { name: 'What’s new in Resona ' + reopened.appVersion })
+  await changes.getByRole('region', { name: 'What’s new' }).waitFor()
+  assert.ok((await changes.locator('li strong').count()) > 0)
+  assert.doesNotMatch(await changes.innerText(), /\*\*|## English|## Русский|\]\(https:/)
+  assert.equal(JSON.parse(readFileSync(installation, 'utf8')).appVersion, reopened.appVersion)
+  await again.keyboard.press('Escape')
+  await changes.waitFor({ state: 'detached' })
   // net.fetch alone misses a protocol registered after the first navigation.
   await again.locator('.list-item .play').first().click()
   await again
@@ -579,6 +617,7 @@ try {
   await again.locator('.list-item').waitFor()
   assert.equal(await again.locator('.library-unlock').count(), 0)
   const unprotected = await again.evaluate(() => window.resona.invoke({ op: 'snapshot' }))
+  assert.equal(await again.locator('.release-notes').count(), 0, 'No repeat on ordinary restart')
   assert.equal(unprotected.libraryProtection, 'plain')
   assert.equal(unprotected.entries.find((entry) => entry.id === item.id)?.duration, item.duration)
   const plainAgain = await app.evaluate(async ({ net }, id) => {

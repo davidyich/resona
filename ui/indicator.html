@@ -10,6 +10,12 @@
     <link rel="stylesheet" href="./indicator.css" />
   </head>
   <body>
+    <div id="progress" hidden>
+      <button id="cancel-job" type="button">
+        <span class="processing-indicator" aria-hidden="true"></span>
+      </button>
+      <span id="progress-text" role="status"></span>
+    </div>
     <div id="pill" hidden>
       <div id="surface">
         <div id="capture">
@@ -32,7 +38,7 @@
           </button>
         </div>
         <span id="message" role="status">
-          <span id="processing-indicator" aria-hidden="true"></span>
+          <span class="processing-indicator" aria-hidden="true"></span>
           <span id="message-text"></span>
         </span>
       </div>

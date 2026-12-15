@@ -1,7 +1,6 @@
 import { BrowserWindow, ipcMain, screen } from 'electron'
-import { join } from 'node:path'
 import { uiLanguage } from './i18n'
-import { setupCompactMaterial } from './compact-material'
+import { createIndicatorWindow } from './indicator-window'
 import type { CaptureState } from './domain'
 
 export type Indicator = {
@@ -46,47 +45,14 @@ export class DictationOverlay {
     })
   }
   private open() {
-    const win = new BrowserWindow({
-      width,
-      height,
-      show: false,
-      frame: false,
-      resizable: false,
-      movable: false,
-      focusable: false,
-      ...(process.platform === 'darwin' ? { type: 'panel' } : {}),
-      skipTaskbar: true,
-      fullscreenable: false,
-      minimizable: false,
-      maximizable: false,
-      transparent: true,
-      hasShadow: false,
-      backgroundColor: '#00000000',
-      autoHideMenuBar: true,
-      webPreferences: {
-        sandbox: true,
-        contextIsolation: true,
-        nodeIntegration: false,
-        preload: join(__dirname, 'indicator-preload.cjs'),
-      },
-    })
-    setupCompactMaterial(win)
+    const win = createIndicatorWindow(width, height)
     this.win = win
     this.loaded = false
     win.setAlwaysOnTop(true, 'screen-saver')
-    win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })
-    win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
-    win.webContents.on('will-navigate', (e) => e.preventDefault())
     win.once('ready-to-show', () => {
       if (win !== this.win) return
       this.loaded = true
       this.send()
-    })
-    win.webContents.on('render-process-gone', () => {
-      if (!win.isDestroyed()) win.destroy()
-    })
-    void win.loadFile(join(__dirname, 'ui', 'indicator.html')).catch(() => {
-      if (!win.isDestroyed()) win.destroy()
     })
     return win
   }

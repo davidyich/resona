@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Hand, Maximize, Minus, Plus } from 'lucide-react'
-import type { Topic, TopicType } from '../desktop/domain'
-import type { TopicGroup } from '../desktop/objects'
+import type { Topic, Preferences } from '../desktop/domain'
+import { TopicSymbol } from './topic-symbol'
+import { topicTypeKey, type TopicGroup } from '../desktop/objects'
 import { t } from '../desktop/i18n'
 import { IconButton } from './common'
 import './objects-map.css'
@@ -121,9 +122,9 @@ export function ObjectGraph({
   groups,
   inspect,
   label,
-  icons,
+  styles,
 }: MapProps & {
-  icons: Record<TopicType, typeof Plus>
+  styles: Preferences['topicStyles']
 }) {
   const graph = useMemo(() => layout(groups), [groups])
   const viewport = useRef<HTMLDivElement>(null)
@@ -327,7 +328,6 @@ export function ObjectGraph({
           </svg>
           {graph.nodes.map(({ group, x, y }) => {
             const { topic } = group.primary
-            const Icon = icons[topic.type]
             return (
               <button
                 key={group.key}
@@ -343,7 +343,7 @@ export function ObjectGraph({
                 onClick={() => inspect(group.key)}
               >
                 <span>
-                  <Icon size={14} />
+                  <TopicSymbol typeKey={topicTypeKey(topic)} styles={styles} size={14} />
                   {label(topic)}
                 </span>
                 <strong>{topic.title}</strong>

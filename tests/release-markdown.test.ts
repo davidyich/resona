@@ -13,7 +13,7 @@ const render = (text: string) =>
   )
 
 test('release notes render lists, emphasis and installation links in both languages', async () => {
-  for (const version of ['0.1.16', '0.1.17', '0.1.18', '0.1.19', '0.1.20']) {
+  for (const version of ['0.1.16', '0.1.17', '0.1.18', '0.1.19', '0.1.20', '0.1.21']) {
     const body = await readFile(new URL('../releases/v' + version + '.md', import.meta.url), 'utf8')
     for (const language of ['en', 'ru'] as const) {
       const html = render(releaseNotes(body, language))

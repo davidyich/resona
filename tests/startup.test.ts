@@ -23,7 +23,20 @@ function fixture(platform: NodeJS.Platform = 'darwin', packaged = true, argv: st
       writes.push(settings)
       item = {
         ...item,
-        openAtLogin: !!settings.openAtLogin,
+        // Electron reads openAtLogin under AppUserModelID, not custom name.
+        openAtLogin: platform === 'win32' ? false : !!settings.openAtLogin,
+        launchItems:
+          platform === 'win32' && settings.openAtLogin
+            ? [
+                {
+                  name: 'Resona',
+                  path: settings.path!,
+                  args: settings.args!,
+                  scope: 'user',
+                  enabled: !!settings.enabled,
+                },
+              ]
+            : [],
         executableWillLaunchAtLogin: !!settings.openAtLogin,
         status: settings.openAtLogin ? 'enabled' : 'not-registered',
       }
@@ -93,7 +106,19 @@ test('Windows uses the same executable and arguments for set and read', () => {
 
 test('Windows Startup Apps denial survives read even when the registry entry exists', () => {
   const { controller, update, writes } = fixture('win32')
-  update({ openAtLogin: true, executableWillLaunchAtLogin: false })
+  update({
+    openAtLogin: false,
+    executableWillLaunchAtLogin: false,
+    launchItems: [
+      {
+        name: 'Resona',
+        path: 'C:\\Program Files\\Resona\\Resona.exe',
+        args: [],
+        scope: 'user',
+        enabled: false,
+      },
+    ],
+  })
   assert.deepEqual(controller.read(), {
     available: true,
     registered: true,
@@ -118,6 +143,21 @@ test('Windows Startup Apps denial survives read even when the registry entry exi
     'blocked',
     'Another enabled entry must not hide our disabled entry',
   )
+})
+
+test('Windows ignores other launch entries and stale AppUserModelID registration', () => {
+  const { controller, update } = fixture('win32')
+  update({
+    openAtLogin: true,
+    executableWillLaunchAtLogin: true,
+    launchItems: [
+      { name: 'Other', path: 'Resona.exe', args: [], scope: 'user', enabled: true },
+      { name: 'Resona', path: 'Resona.exe', args: [], scope: 'machine', enabled: true },
+      { name: 'Resona', path: 'Resona.exe', args: ['--other-profile'], scope: 'user', enabled: true },
+    ],
+  })
+  assert.equal(controller.read().registered, false)
+  assert.equal(controller.read().status, 'disabled')
 })
 
 test('development, unsupported systems and isolated profiles never touch system login items', () => {

@@ -11,6 +11,7 @@ const bytes = Buffer.from('test package')
 test('a local test build only upgrades to the same or a newer release', () => {
   assert.ok(compareVersions('0.1.17', '0.1.18-beta.1') < 0)
   assert.ok(compareVersions('0.1.18', '0.1.18-beta.1') > 0)
+  assert.ok(compareVersions('0.1.21-beta.10', '0.1.21-beta.2') > 0)
 })
 const names = [
   'Resona-0.1.12-mac-arm64.dmg',
@@ -121,4 +122,15 @@ test('Update stream drops damaged files and rechecks the verified bytes before h
   const newer = new Updates('0.1.13', 'zip', () => {})
   await newer.check()
   assert.equal(newer.state.phase, 'current')
+})
+
+test('a current build never shows the notes for an older public release', async (t) => {
+  const body = '## English\n- **New feature**'
+  t.mock.method(globalThis, 'fetch', async () => Response.json([{ ...release, body }]))
+  const current = new Updates('0.1.12', 'dmg', () => {})
+  const preview = new Updates('0.1.13-beta.1', 'dmg', () => {})
+  await current.check()
+  await preview.check()
+  assert.equal(current.state.notes, body)
+  assert.equal(preview.state.notes, undefined)
 })

@@ -209,12 +209,15 @@ export const defaults = {
   markdownObjects: false,
   showVocabulary: true,
   showTasks: true,
+  topicStyles: [] as import('./topic-types').TopicStyle[],
   taskStatuses: [] as { id: string; name: string }[],
   showCalendar: true,
   showDictations: true,
   calendarView: 'day' as 'day' | 'week',
   events: [] as CalendarEvent[],
   summaryPrompt: defaultPrompt,
+  analysisPrompt: '',
+  cleanupPrompt: '',
   schedules: { daily: schedule(), weekly: schedule() },
   effort: { openai: 'auto', openrouter: 'auto', deepseek: 'auto', polza: 'auto' } as Record<
     Provider,
@@ -395,6 +398,7 @@ export type Command =
   | { op: 'removeAttachment' | 'attachmentPreview' | 'exportAttachment'; id: string; fileId: string }
   | { op: 'openLink'; id: string; topicId: string }
   | { op: 'openReleaseLink'; url: string }
+  | { op: 'changeTopicType'; revision: number; change: import('./topic-types').TopicTypeChange }
   | { op: 'setStartup'; enabled: boolean }
   | { op: 'startupSettings' | 'openLibraryFolder' | 'chooseLibraryFolder' | 'windowsApps' }
   | { op: 'moveLibrary'; destination: string }
@@ -402,7 +406,7 @@ export type Command =
   | { op: 'guide'; doc: 'GUIDE' | 'INSTALL' }
   | {
       op: 'updates'
-      action: 'status' | 'check' | 'download' | 'cancel' | 'open' | 'releases' | 'forget'
+      action: 'status' | 'whatsNew' | 'check' | 'download' | 'cancel' | 'open' | 'releases' | 'forget'
     }
   | { op: 'setupAccess'; language: UiLanguage }
   | { op: 'microphone'; id: string }
@@ -456,6 +460,7 @@ export type Command =
   | { op: 'access'; what: 'mic' | 'system' | 'keys' }
   | { op: 'summary'; day: string; ai: boolean }
   | { op: 'captureKeys'; active: boolean }
+  | { op: 'sourcePlacement' }
   | { op: 'expand'; active: boolean }
   | { op: 'library'; access?: boolean }
   | { op: 'recordMode'; value: 'meeting' | 'note' }
@@ -490,6 +495,7 @@ export type Command =
       revision: number
     }
   | { op: 'delete'; id: string; revision?: number }
+  | { op: 'cancelJob'; id: string; phase: 'transcribing' | 'analyzing' }
   | { op: 'transcribe'; id: string; model?: Preferences['meeting'] }
   | { op: 'index'; id: string }
   | { op: 'rewrite'; id: string; notes: string; instruction: string; mode?: 'append' | 'replace' }

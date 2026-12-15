@@ -132,6 +132,14 @@ dialog:has(.support) .modal {
   letter-spacing: var(--text-tracking);
   font-variant-numeric: tabular-nums;
 }
+.update-view {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.update-view > :not(.release-notes) {
+  flex: none;
+}
 .update-view .actions {
   margin-top: 0;
   justify-content: space-between;
@@ -155,6 +163,9 @@ dialog:has(.support) .modal {
   transition: transform 120ms linear;
 }
 .release-notes {
+  display: flex;
+  flex-direction: column;
+  min-height: 72px;
   overflow: hidden;
   border-radius: 12px;
   background: color-mix(in srgb, var(--ink) 4%, transparent);
@@ -163,11 +174,14 @@ dialog:has(.support) .modal {
   animation: none;
 }
 dialog:has(.update-view) > .modal {
+  /* Let long notes give way to the actions on short windows. */
+  display: flex;
+  flex-direction: column;
   mask-image: none;
   animation: none;
 }
 .release-notes-scroll {
-  max-height: min(230px, 36vh);
+  max-height: min(320px, 50vh);
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;

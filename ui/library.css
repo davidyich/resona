@@ -30,12 +30,6 @@
 .aside-recorder .dock .record {
   flex: 1;
 }
-.aside-recorder .dock .processing {
-  position: static;
-  transform: none;
-  width: 100%;
-  text-align: center;
-}
 .aside-recorder .dock.live .current {
   width: 100%;
   min-width: 0;

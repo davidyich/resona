@@ -86,6 +86,15 @@
   min-height: 34px;
   padding-block: 0;
 }
+.settings .secret input {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.settings .secret button {
+  flex: 0 0 auto;
+  height: var(--settings-control);
+  min-height: var(--settings-control);
+}
 .settings-scroll.settings-layout {
   --settings-control: 34px;
   --settings-inset: 12px;
@@ -403,6 +412,9 @@
 .settings .settings-title h2 {
   margin: 0;
 }
+.settings > dialog .modal header h2 {
+  margin: 0;
+}
 .settings .settings-title .icon {
   color: var(--muted);
 }
@@ -434,7 +446,7 @@
     .key-entry,
     .group .rs-trigger,
     .group .field input
-  ):not(.toggle, .rs-option, .segments button, .rs-popover *) {
+  ):not(.toggle, .rs-option, .segments button, .rs-popover *, .model-download button) {
   font: var(--text-label);
   letter-spacing: var(--text-tracking);
   height: var(--settings-control);
@@ -442,7 +454,7 @@
   padding-block: 0;
   border-radius: var(--settings-control-radius);
 }
-.settings .settings-scroll .group .icon {
+.settings .settings-scroll .group .icon:not(.model-download .icon) {
   width: var(--settings-control);
 }
 .settings .settings-scroll button.toggle {
@@ -516,7 +528,7 @@
 .settings .group .row:has(.toggle):not(.section-choice) {
   padding-right: 5px;
 }
-.settings .group .row:has(.voice-model-controls .icon) {
+.settings .group .row:has(.voice-model-controls > .icon) {
   padding-right: 0;
 }
 .settings .settings-scroll .group .toggle {
@@ -603,4 +615,8 @@
     flex-direction: column;
     align-items: flex-start;
   }
+}
+
+.settings-scroll.settings-layout > .group > .unfold + .prompt-field {
+  margin-top: var(--settings-gap);
 }

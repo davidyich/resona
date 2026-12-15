@@ -4,7 +4,7 @@ import { nativeLibrary } from './native-library'
 
 function loadMaterial() {
   return nativeLibrary('libresona_window.dylib').func(
-    'void resona_material(uintptr_t handle, int slot, double x, double y, double w, double h, double radius)',
+    'void resona_material(uintptr_t handle, int slot, double x, double y, double w, double h, double radius, double opacity)',
   )
 }
 // Every dictation creates a fresh window. Keep one native binding for the
@@ -24,14 +24,15 @@ export function setupCompactMaterial(win: BrowserWindow) {
       rects.some(
         (rect) =>
           !Array.isArray(rect) ||
-          rect.length !== 5 ||
+          rect.length !== 6 ||
+          rect[5] > 1 ||
           rect.slice(2).some((n) => n < 0) ||
           rect.some((n) => !Number.isFinite(n) || Math.abs(n) > 2048),
       )
     )
       return false
     const zoom = contents.getZoomFactor()
-    if (nativeTheme.prefersReducedTransparency) rects = rects.map(() => [0, 0, 0, 0, 0])
+    if (nativeTheme.prefersReducedTransparency) rects = rects.map(() => [0, 0, 0, 0, 0, 0])
     const enabled = rects.some((rect) => rect[2] > 0 && rect[3] > 0)
     if (process.platform === 'win32') {
       if (Number(release().split('.')[2]) < 22621) return false
@@ -61,7 +62,9 @@ export function setupCompactMaterial(win: BrowserWindow) {
     try {
       const paint = (material ??= loadMaterial())
       const handle = win.getNativeWindowHandle().readBigUInt64LE()
-      rects.forEach((rect, slot) => paint(handle, slot, ...rect.map((n) => n * zoom)))
+      rects.forEach(([x, y, width, height, radius, opacity], slot) =>
+        paint(handle, slot, x * zoom, y * zoom, width * zoom, height * zoom, radius * zoom, opacity),
+      )
       return rects.some((rect) => rect[2])
     } catch {
       // Older local builds can still use the higher-contrast CSS surface.

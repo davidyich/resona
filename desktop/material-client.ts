@@ -17,13 +17,19 @@ export function observeMaterialSurfaces(selectors: string) {
       const elements = [...document.querySelectorAll<HTMLElement>(selectors)].slice(0, 16)
       const rects = Array.from({ length: 16 }, (_, slot) => {
         const el = elements[slot]
-        if (!el || reduce.matches || root.dataset.glass !== 'true') return [0, 0, 0, 0, 0]
-        const rect = el.getBoundingClientRect()
-        const radius = Math.min(
-          parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0,
-          rect.height / 2,
+        if (!el || reduce.matches || root.dataset.glass !== 'true') return [0, 0, 0, 0, 0, 0]
+        const menu = el.matches('.audio-sources, .rs-popover')
+        // Transforms do not notify ResizeObserver. Follow the moving surface
+        // only for the lifetime of the menu's enter/exit transition.
+        if (
+          menu &&
+          el.getAnimations().some((a) => a instanceof CSSTransition && a.playState === 'running')
         )
-        return [rect.x, rect.y, rect.width, rect.height, radius]
+          schedule()
+        const style = getComputedStyle(el)
+        const rect = el.getBoundingClientRect()
+        const radius = Math.min(parseFloat(style.borderTopLeftRadius) || 0, rect.height / 2)
+        return [rect.x, rect.y, rect.width, rect.height, radius, menu ? Number(style.opacity) : 1]
       })
       const key = JSON.stringify(rects)
       if (
@@ -39,9 +45,10 @@ export function observeMaterialSurfaces(selectors: string) {
         .invoke('compact-material', rects)
         .then((enabled: boolean) => {
           if (current !== revision) return
-          marked.forEach((el) => el.removeAttribute('data-material'))
-          marked = enabled ? elements : []
-          marked.forEach((el) => el.setAttribute('data-material', ''))
+          const next = enabled ? elements : []
+          for (const el of marked) if (!next.includes(el)) el.removeAttribute('data-material')
+          for (const el of next) if (!marked.includes(el)) el.setAttribute('data-material', '')
+          marked = next
         })
         .catch(() => {
           if (current !== revision) return

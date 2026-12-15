@@ -13,7 +13,7 @@ const messages = new Map<string, string>([
   ['Речь и пауза распознаны.', 'Speech and a pause detected.'],
   ['Модель ', 'Model '],
   [' ответила на тестовый запрос.', ' responded to the test request.'],
-  ['Выберите модель и укажите ключ в разделе «ИИ»', 'Choose a model and enter your key under AI.'],
+  ['Выберите модель и укажите ключ в разделе «Анализ»', 'Choose a model and enter your key under Analysis.'],
   [
     'Провайдер отклонил API-ключ. Проверьте ключ и доступ к модели.',
     'The provider rejected your API key. Check your key and model access.',
@@ -75,8 +75,8 @@ const messages = new Map<string, string>([
   ],
   ['Проверьте выбранные настройки', 'Check your settings'],
   [
-    'Заполните промпт выжимки в разделе «ИИ» или верните исходный текст.',
-    'Enter a summary prompt under AI or restore the default.',
+    'Заполните промпт выжимки в разделе «Анализ» или верните исходный текст.',
+    'Enter a summary prompt under Analysis or restore the default.',
   ],
   ['Для английского языка выберите Parakeet Ultra', 'Choose Parakeet Ultra for English'],
   ['Заполните настройки GitHub', 'Complete your GitHub settings'],

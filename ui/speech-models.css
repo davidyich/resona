@@ -1,4 +1,8 @@
 .model-download {
+  --download-inset: 6px;
+  --download-radius: 12px;
+  --download-height: 44px;
+  --cancel-size: calc(var(--download-height) - 2 * var(--download-inset));
   font: var(--text-body-small);
   letter-spacing: var(--text-tracking);
   position: relative;
@@ -8,10 +12,10 @@
   gap: 8px;
   width: 100%;
   min-width: 0;
-  min-height: 44px;
-  padding: 5px 6px 5px 13px;
+  min-height: var(--download-height);
+  padding: var(--download-inset) var(--download-inset) var(--download-inset) 13px;
   overflow: hidden;
-  border-radius: 12px;
+  border-radius: var(--download-radius);
   color: var(--ink);
   background: color-mix(in srgb, var(--ink) 9%, var(--bg));
   font-variant-numeric: tabular-nums;
@@ -46,13 +50,13 @@
   margin-inline-start: auto;
   white-space: nowrap;
 }
-.model-download .icon {
+.model-download button.icon {
   flex: none;
-  width: 30px;
-  min-width: 30px;
-  height: 30px;
-  min-height: 30px;
-  border-radius: 7px;
+  width: var(--cancel-size);
+  min-width: var(--cancel-size);
+  height: var(--cancel-size);
+  min-height: var(--cancel-size);
+  border-radius: calc(var(--download-radius) - var(--download-inset));
   color: var(--ink);
   background: color-mix(in srgb, var(--bg) 70%, transparent);
 }
@@ -63,13 +67,13 @@
 .model-download-compact {
   width: max-content;
   max-width: 100%;
-  min-height: 34px;
-  padding: 2px 3px 2px 8px;
-  border-radius: 9px;
+  --download-height: var(--settings-control, 34px);
+  --download-radius: var(--settings-control-radius, 9px);
+  --download-inset: 4px;
+  padding-inline-start: 9px;
 }
 .model-download-compact .model-download-reading {
-  flex-wrap: wrap;
-  gap: 3px 7px;
+  gap: 6px;
 }
 .model-download-compact .model-download-speed {
   margin-inline-start: 0;
@@ -131,6 +135,16 @@
   .model-setup .row {
     gap: 12px;
   }
+}
+.model-option-download {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-inline-start: 10px;
+  vertical-align: middle;
+  color: var(--muted);
+  font: var(--text-caption);
+  white-space: nowrap;
 }
 .model-score {
   display: block;

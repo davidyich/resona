@@ -16,7 +16,7 @@ export type Request =
   | LocalRequest
   | { op: 'open'; dir: string; silence: boolean; separate: boolean }
   | { op: 'detect'; samples: Float32Array; offset: number }
-  | { op: 'separate'; samples: Float32Array; offset: number; voice: Region[]; retainFrom: number }
+  | { op: 'separate'; samples: Float32Array; offset: number; voice: Region[]; boundary: number }
 
 const live = new Set<SpeechProcess>()
 export class ProcessLost extends Error {
@@ -149,12 +149,12 @@ export class SpeechActivity {
     samples: Float32Array,
     offset: number,
     voice: Region[],
-    retainFrom: number,
+    boundary: number,
     signal?: AbortSignal,
   ) {
     signal?.throwIfAborted()
     if (!this.process || !this.separateSpeakers || !voice.length) return voice
-    return this.process.run<Region[]>({ op: 'separate', samples, offset, voice, retainFrom }, signal)
+    return this.process.run<Region[]>({ op: 'separate', samples, offset, voice, boundary }, signal)
   }
   close() {
     void this.process?.close()

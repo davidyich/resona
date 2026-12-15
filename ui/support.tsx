@@ -1,15 +1,24 @@
 import { Spinner } from './spinner'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ArrowUpRight, CheckCircle2, ChevronDown, Download, Github, RefreshCw } from 'lucide-react'
+import { ArrowUpRight, CheckCircle2, ChevronDown, Download, RefreshCw } from 'lucide-react'
 import type { Command, SupportPage, UpdateState } from '../desktop/domain'
 import { t, uiLanguage } from '../desktop/i18n'
 import { releaseNotes } from '../desktop/release-notes'
 import { Modal, call, modelSize } from './common'
 import { ReleaseMarkdown } from './release-markdown'
+import { GitHubIcon } from './github-icon'
 import './support.css'
 
 type Action = Extract<Command, { op: 'updates' }>['action']
 type Props = { page: SupportPage; mac: boolean; open: (page?: SupportPage) => void }
+
+function GitHubButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button className="quiet" onClick={onClick}>
+      <GitHubIcon size={16} /> GitHub
+    </button>
+  )
+}
 
 function ReleaseNotes({ text, openLink }: { text: string; openLink: (url: string) => void }) {
   const scroll = useRef<HTMLDivElement>(null)
@@ -50,6 +59,36 @@ function ReleaseNotes({ text, openLink }: { text: string; openLink: (url: string
         </div>
       </div>
     </div>
+  )
+}
+
+export function WhatsNew({
+  version,
+  notes,
+  close,
+}: {
+  version: string
+  notes: string
+  close: () => void
+}) {
+  const [error, fail] = useState('')
+  const openLink = (url: string) => void call({ op: 'openReleaseLink', url }, fail)
+  const releases = 'https://github.com/davidyich/resona/releases'
+  return (
+    <Modal title={t('Что нового в Resona ', 'What’s new in Resona ') + version} close={close}>
+      <div className="support update-view">
+        <ReleaseNotes text={releaseNotes(notes, uiLanguage())} openLink={openLink} />
+        {error && <p role="alert">{error}</p>}
+        <div className="actions">
+          <GitHubButton
+            onClick={() => openLink(version.includes('-') ? releases : releases + '/tag/v' + version)}
+          />
+          <button className="secondary" onClick={close}>
+            {t('Закрыть', 'Close')}
+          </button>
+        </div>
+      </div>
+    </Modal>
   )
 }
 
@@ -252,7 +291,7 @@ export function Support({ page, mac, open }: Props) {
             <i style={{ transform: 'scaleX(' + percent / 100 + ')' }} />
           </div>
         )}
-        {['available', 'downloading', 'ready'].includes(phase) && localizedNotes && (
+        {['current', 'available', 'downloading', 'ready'].includes(phase) && localizedNotes && (
           <ReleaseNotes
             text={localizedNotes}
             openLink={(url) => void call({ op: 'openReleaseLink', url }, fail)}
@@ -268,7 +307,7 @@ export function Support({ page, mac, open }: Props) {
               : instruction}
           </p>
         )}
-        {['available', 'ready'].includes(phase) && !restart && (
+        {phase === 'available' && !restart && (
           <p className="update-installation-note">
             {t(
               'Сборки без доверенной подписи обновляются вручную. На Mac автоматический перезапуск доступен для проверенных Apple выпусков того же издателя. Записи, настройки и модели сохраняются.',
@@ -283,9 +322,7 @@ export function Support({ page, mac, open }: Props) {
           </p>
         )}
         <div className="actions">
-          <button className="quiet" onClick={() => run('releases')}>
-            GitHub <Github size={14} />
-          </button>
+          <GitHubButton onClick={() => run('releases')} />
           {working ? (
             phase !== 'verifying' &&
             phase !== 'installing' && (

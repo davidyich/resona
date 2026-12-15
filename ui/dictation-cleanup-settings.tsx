@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react'
+import { PromptField } from './prompt-field'
 import { defaults, type Preferences, type Provider } from '../desktop/domain'
 import { t } from '../desktop/i18n'
+import { cleanupPromptFor } from '../desktop/dictation-cleanup-prompt'
 import { Toggle, providers } from './common'
 import { Select } from './controls'
 
@@ -15,7 +17,7 @@ export function DictationCleanupSettings({
   report: ReactNode
   draft: Preferences
   patch: (changes: Partial<Preferences>) => void
-  secret: (id: Provider, label: string) => ReactNode
+  secret: (id: Provider, label: string, action: ReactNode) => ReactNode
 }) {
   const label = t('Подправлять диктовку с ИИ', 'Polish dictation with AI')
   return (
@@ -80,10 +82,20 @@ export function DictationCleanupSettings({
               {secret(
                 draft.cleanupProvider,
                 t('Ключ ', 'API key for ') + providers[draft.cleanupProvider],
+                probe,
               )}
-              {probe}
             </div>
             {report}
+            <PromptField
+              label={t('Промпт диктовки', 'Dictation prompt')}
+              hint={t(
+                'Resona проверяет, что правка сохраняет слова, их порядок и числа. Если проверка не прошла, вставляется исходный текст.',
+                'Resona checks the words, their order and numbers. If the check fails, the original text is inserted.',
+              )}
+              value={draft.cleanupPrompt}
+              standard={cleanupPromptFor()}
+              change={(cleanupPrompt) => patch({ cleanupPrompt })}
+            />
             {!draft.cleanupModel.trim() && (
               <p className="hint">
                 {t(

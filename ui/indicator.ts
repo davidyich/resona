@@ -1,9 +1,11 @@
+import type { CompactStatus } from '../desktop/compact-progress'
 import type { Indicator, OverlayCommand } from '../desktop/dictation-overlay'
 
 declare global {
   interface Window {
     indicator: {
-      subscribe: (fn: (s: Indicator) => void) => void
+      subscribe: (fn: (s: Indicator | CompactStatus) => void) => void
+      cancel: (session: number) => void
       control: (session: number, cmd: OverlayCommand) => void
     }
   }
@@ -27,6 +29,28 @@ pause.onclick = () => window.indicator.control(session, 'pause')
 stop.onclick = () => window.indicator.control(session, 'stop')
 window.indicator.subscribe((s) => {
   const en = s.language === 'en'
+  if (!('mic' in s)) {
+    document.documentElement.lang = s.language
+    const progress = el('progress')
+    const cancel = el('cancel-job')
+    const transcribing = s.phase === 'transcribing'
+    const label = transcribing ? (en ? 'Transcribing' : 'Расшифровка') : en ? 'Analysis' : 'Анализ'
+    const text = transcribing ? s.percent + '%' : label
+    progress.style.colorScheme = s.theme === 'system' ? 'light dark' : s.theme
+    progress.hidden = false
+    progress.dataset.phase = s.phase
+    el('progress-text').textContent = text
+    el('progress-text').ariaLabel = transcribing ? label + ' ' + text : label
+    cancel.ariaLabel = cancel.title = transcribing
+      ? en
+        ? 'Stop transcription'
+        : 'Остановить расшифровку'
+      : en
+        ? 'Stop analysis'
+        : 'Остановить анализ'
+    cancel.onclick = () => window.indicator.cancel(s.session)
+    return
+  }
   if (session !== s.session) {
     session = s.session
     document.documentElement.lang = s.language

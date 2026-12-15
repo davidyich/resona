@@ -172,9 +172,14 @@
   flex: none;
   color: var(--muted);
 }
-.settings .sync-guide {
-  grid-template-columns: 1fr;
-  justify-items: start;
+dialog:has(.sync-guide) .modal header h2 {
+  min-width: 0;
+  margin: 0;
+  font: var(--text-heading);
+  letter-spacing: var(--text-tracking-heading);
+}
+dialog:has(.sync-guide) .modal header .icon {
+  flex: none;
 }
 .sync-guide p {
   font: var(--text-body-small);
@@ -185,9 +190,16 @@
 .sync-guide {
   display: grid;
   gap: var(--settings-gap);
+  margin-top: 12px;
+  min-width: 0;
 }
 .sync-guide .actions {
   flex-wrap: wrap;
+  justify-content: space-between;
+  margin-top: 0;
+}
+.sync-guide .actions > button:last-child {
+  margin-inline-start: auto;
 }
 @container sync (width < 610px) {
   .settings .sync-block:not(.sync-connection) {

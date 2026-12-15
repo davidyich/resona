@@ -100,6 +100,7 @@ function shortSpeech(regions: Region[], samples: Float32Array, origin: number): 
 const phraseWindow = 21 * SAMPLE_RATE
 type Prefix = { through: number; segments: Segment[] }
 export class DictationDraft {
+  private controller = new AbortController()
   private prefix: Prefix = { through: 0, segments: [] }
   private current?: Promise<void>
   private failed = false
@@ -118,7 +119,16 @@ export class DictationDraft {
       return
     // At most one background read, with no pending audio queue. A missed window
     // is picked up on the next save or when recording stops.
-    this.current = recognizeAudio(this.vault, item, this.prefs, this.dir, undefined, this.prefix, true)
+    this.current = recognizeAudio(
+      this.vault,
+      item,
+      this.prefs,
+      this.dir,
+      undefined,
+      this.prefix,
+      true,
+      this.controller.signal,
+    )
       .then(
         () => {},
         () => {
@@ -128,6 +138,9 @@ export class DictationDraft {
       .finally(() => {
         this.current = undefined
       })
+  }
+  cancel() {
+    this.controller.abort()
   }
   async finish(prefs: Settings) {
     await this.current
@@ -201,12 +214,11 @@ async function recognizeAudio(
         signal?.throwIfAborted()
         const coreEnd = voice.length ? boundary(voice, first, target, end, samples) : target
         const attributed =
-          channel === 'system'
-            ? await activity.separate(samples, first, voice, coreEnd - context, signal)
-            : voice
+          channel === 'system' ? await activity.separate(samples, first, voice, coreEnd, signal) : voice
         signal?.throwIfAborted()
         const regions = dictating ? attributed : shortSpeech(attributed, samples, first)
 
+        let previousRegion: Region | undefined
         for (let i = 0; i < regions.length; i++) {
           const region = regions[i]
           const ownedStart = Math.max(coreFirst, region.first)
@@ -250,12 +262,13 @@ async function recognizeAudio(
               channel,
               ...(firstInTurn &&
               region.speaker !== undefined &&
-              (i === 0 || regions[i - 1].speaker !== region.speaker)
+              (previousRegion ? previousRegion.speaker !== region.speaker : !region.continuesPrevious)
                 ? { turnStart: true }
                 : {}),
             })
             firstInTurn = false
           }
+          if (!firstInTurn) previousRegion = region
         }
         signal?.throwIfAborted()
         completed += coreEnd - coreFirst

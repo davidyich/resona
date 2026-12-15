@@ -10,6 +10,17 @@
     <title>Resona</title>
   </head>
   <body>
+    <!-- In a translucent native window Chromium blends the blurred sample back
+         over the sharp page. Keep its blurred color, but cover the original. -->
+    <svg aria-hidden="true" width="0" height="0" style="position: absolute">
+      <defs>
+        <filter id="opaque-blur" color-interpolation-filters="sRGB">
+          <feComponentTransfer>
+            <feFuncA type="linear" slope="0" intercept="1" />
+          </feComponentTransfer>
+        </filter>
+      </defs>
+    </svg>
     <div id="root"></div>
     <script type="module" src="./app.tsx"></script>
   </body>

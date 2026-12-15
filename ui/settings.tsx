@@ -9,9 +9,12 @@ import { AccessGuide, type AccessKind } from './access-guide'
 import { keyPrivacyLabel } from '../desktop/key-access'
 import './access-permissions.css'
 import { Appearance } from './appearance'
+import { PromptField } from './prompt-field'
+import { TopicTypes } from './topic-types'
 import { SectionOrder } from './section-order'
 import {
   isDefaultSummaryPrompt,
+  analysisPromptFor,
   t,
   uiLanguage,
   locale,
@@ -31,7 +34,6 @@ import {
   Download,
   RefreshCw,
   Trash2,
-  RotateCcw,
   CircleAlert,
   CircleHelp,
   AudioLines,
@@ -57,13 +59,50 @@ export const settingsTabs = {
     return t('Голос', 'Voice')
   },
   get ai() {
-    return t('ИИ', 'AI')
+    return t('Анализ', 'Analysis')
   },
   get storage() {
     return t('Данные', 'Data')
   },
 }
 export type SettingsTab = keyof typeof settingsTabs
+type SpeechKind = 'dictation' | 'meeting'
+type ModelChoice = { kind: SpeechKind; id: Preferences[SpeechKind] }
+function localModels(): [Model, string][] {
+  return [
+    [
+      'gigaam4',
+      t(
+        'Встречи и диктовка на русском и английском · Q8',
+        'Meetings and dictation in Russian and English · Q8',
+      ),
+    ],
+    ['gigaam', t('Встречи и диктовка на русском · Q8', 'Russian meetings and dictation · Q8')],
+    [
+      'whisperTurbo',
+      t(
+        'Large v3 Turbo · Быстрая расшифровка встреч · Q5',
+        'Large v3 Turbo · Fast meeting transcription · Q5',
+      ),
+    ],
+    [
+      'whisperSmall',
+      t(
+        'Для встреч на компьютерах с небольшим объёмом памяти · Q8',
+        'Meetings on low-memory devices · Q8',
+      ),
+    ],
+    ['whisper', t('Для многоязычных встреч · Q8', 'Multilingual meetings · Q8')],
+    [
+      'parakeet',
+      t(
+        'Диктовка на русском, английском и других языках · Q8',
+        'Dictation in Russian, English and other languages · Q8',
+      ),
+    ],
+  ]
+}
+
 function Row({ title, sub, children }: { title: string; sub?: ReactNode; children: ReactNode }) {
   return (
     <div className="row">
@@ -440,7 +479,11 @@ export function Settings({
   const [draft, set] = useState(s.prefs),
     [keys, change] = useState<Partial<Secrets>>({})
   const [testing, test] = useState<Probe>()
+  const [managingTypes, manageTypes] = useState(false)
   const [removing, askRemoval] = useState<Model>()
+  const [download, askDownload] = useState<ModelChoice & { bytes: number }>()
+  const [waiting, setWaiting] = useState<Partial<Pick<Preferences, SpeechKind>>>({})
+  const resetVersion = useRef(0)
   useEffect(() => {
     // A microphone choice from the recorder applies immediately, even with other edits pending.
     set((draft) => (draft.micId === s.prefs.micId ? draft : { ...draft, micId: s.prefs.micId }))
@@ -483,12 +526,14 @@ export function Settings({
     strip.addEventListener('wheel', scrollTabs, { passive: false })
     return () => strip.removeEventListener('wheel', scrollTabs)
   }, [])
+  const defaultAnalysisPrompt = analysisPromptFor(uiLanguage())
   const defaultPrompt = summaryPromptFor(uiLanguage())
   const standardPrompt = isDefaultSummaryPrompt
   const prompt = standardPrompt(draft.summaryPrompt) ? defaultPrompt : draft.summaryPrompt
   function editable(prefs: Preferences) {
     const {
       uiLanguage: language,
+      topicStyles,
       hotkey,
       handsFreeHotkey,
       listen,
@@ -602,7 +647,7 @@ export function Settings({
   }, [tab])
   const patch = (p: Partial<Preferences>) => {
     invalidate()
-    set({ ...draft, ...p })
+    set((current) => ({ ...current, ...p }))
   }
   const changed =
     Object.keys(keys).length > 0 ||
@@ -616,10 +661,10 @@ export function Settings({
     }
     setSaving(false)
   }
-  function secret(id: keyof Secrets, label: string) {
+  function secret(id: keyof Secrets, label: string, action: ReactNode) {
     const exists = s.keys[id] && keys[id] === undefined
     return (
-      <label className="field">
+      <div className="field">
         {label}
         <span className="secret">
           <input
@@ -634,6 +679,7 @@ export function Settings({
             aria-label={label}
             onChange={(e) => changeKey(id, e.target.value)}
           />
+          {action}
           {s.keys[id] && (
             <IconButton
               label={t('Удалить при сохранении', 'Remove on save')}
@@ -643,41 +689,84 @@ export function Settings({
             </IconButton>
           )}
         </span>
-      </label>
+      </div>
     )
   }
-  function modelPicker(kind: 'dictation' | 'meeting') {
+  async function downloadAndChoose({ kind, id }: ModelChoice) {
+    askDownload(undefined)
+    const version = resetVersion.current
+    setWaiting((current) => ({ ...current, [kind]: id }))
+    const installed = await call<boolean>({ op: 'install', id })
+    setWaiting((current) => ({ ...current, [kind]: undefined }))
+    if (!installed || version !== resetVersion.current) return
+    // Keep edits made while downloading, including a change of speech language.
+    invalidate()
+    set((current) =>
+      id === 'gigaam' && current.language === 'en' ? current : { ...current, [kind]: id },
+    )
+  }
+  const installed = new Set(s.models.filter((model) => model.installed).map((model) => model.id))
+  function modelPicker(kind: SpeechKind) {
     const title =
       kind === 'dictation' ? t('Диктовка', 'Dictation') : t('Встречи и заметки', 'Meetings and notes')
     const selected = draft[kind]
     const choice = { language: draft.language, uiLanguage: language }
     const options =
       kind === 'dictation' ? dictationChoices(choice) : ([...meetingChoices(choice), 'openai'] as const)
-    const installed = (id: Model) => s.models.some((m) => m.id === id && m.installed)
+    const pending = waiting[kind]
+    if (pending)
+      return (
+        <Row title={title} sub={modelNames[pending]}>
+          <ModelDownloadProgress
+            compact
+            fraction={s.downloads[pending] ?? 0}
+            label={modelNames[pending]}
+            cancel={act({ op: 'cancelInstall', id: pending })}
+          />
+        </Row>
+      )
+    const missing = (id: string) => s.models.find((m) => m.id === id && id !== 'openai' && !m.installed)
+    const incompatible = (id: string) => id === 'gigaam' && draft.language === 'en'
+    function choose(value: string) {
+      const id = options.find((option) => option === value)
+      if (!id || incompatible(id)) return
+      const info = missing(id)
+      if (info) {
+        if (s.downloads[id] != null) void downloadAndChoose({ kind, id })
+        else askDownload({ kind, id, bytes: info.bytes })
+      } else if (selected !== id) patch({ [kind]: id })
+    }
     const description =
       selected === 'openai'
         ? t('Аудио отправляется в OpenAI', 'Audio is sent to OpenAI')
-        : installed(selected)
-          ? t('На устройстве', 'On device')
-          : t('Скачайте модель ниже', 'Download the model below')
+        : missing(selected)
+          ? t('Выберите модель, чтобы скачать', 'Select a model to download it')
+          : t('На устройстве', 'On device')
     return (
       <Row title={title} sub={description}>
         <Select
           aria-label={title}
-          optionDetail={(id) => modelRating(id, choice)}
-          value={selected}
-          onChange={(event) => {
-            const id = event.target.value
-            if (kind === 'dictation') patch({ dictation: id as Preferences['dictation'] })
-            else patch({ meeting: id as Preferences['meeting'] })
+          optionDetail={(id) => {
+            const info = missing(id)
+            const progress = info && s.downloads[info.id]
+            return (
+              <>
+                {info && !incompatible(id) && (
+                  <span className="model-option-download">
+                    <Download size={13} aria-label={t('Скачать', 'Download')} />
+                    {progress == null ? modelSize(info.bytes) : Math.floor(progress * 100) + '%'}
+                  </span>
+                )}
+                {modelRating(id, choice)}
+              </>
+            )
           }}
+          value={selected}
+          onChange={(event) => choose(event.target.value)}
+          onReselect={choose}
         >
           {options.map((id) => (
-            <option
-              value={id}
-              key={id}
-              disabled={!installed(id) || (id === 'gigaam' && draft.language === 'en')}
-            >
+            <option value={id} key={id} disabled={incompatible(id)}>
               {modelNames[id]}
             </option>
           ))}
@@ -690,7 +779,7 @@ export function Settings({
       progress = s.downloads[id]
     const selected = draft.meeting === id || draft.dictation === id
     return (
-      <div className="model-entry">
+      <div className="model-entry" key={id}>
         <Row
           title={modelNames[id]}
           sub={description + (info?.bytes ? ' · ' + modelSize(info.bytes) : '')}
@@ -795,6 +884,33 @@ export function Settings({
 
   return (
     <div className="settings">
+      {download && (
+        <Modal title={t('Скачать модель?', 'Download model?')} close={() => askDownload(undefined)}>
+          <p>
+            <strong>{modelNames[download.id]}</strong> · {modelSize(download.bytes)}
+          </p>
+          <p className="hint">
+            {download.kind === 'dictation'
+              ? t(
+                  'После загрузки Resona выберет эту модель для диктовки.',
+                  'Resona will select this model for dictation after it downloads.',
+                )
+              : t(
+                  'После загрузки Resona выберет эту модель для встреч и заметок.',
+                  'Resona will select this model for meetings and notes after it downloads.',
+                )}
+          </p>
+          <div className="actions">
+            <button className="secondary" onClick={() => askDownload(undefined)}>
+              {t('Отменить', 'Cancel')}
+            </button>
+            <button className="primary" onClick={() => void downloadAndChoose(download)}>
+              <Download size={15} aria-hidden />
+              {t('Скачать', 'Download')}
+            </button>
+          </div>
+        </Modal>
+      )}
       {removing && (
         <Modal
           title={t('Переместить модель в корзину?', 'Move model to trash?')}
@@ -842,6 +958,14 @@ export function Settings({
         {tab === 'sections' && (
           <>
             <SectionOrder prefs={draft} patch={patch} />
+            <div className="group">
+              <Row title={t('Типы объектов', 'Object types')}>
+                <button className="secondary" onClick={() => manageTypes(true)}>
+                  {t('Настроить', 'Customize')}
+                </button>
+              </Row>
+            </div>
+            {managingTypes && <TopicTypes s={s} close={() => manageTypes(false)} />}
             <div className="sections-actions">
               <p className="hint">
                 {t(
@@ -1040,49 +1164,16 @@ export function Settings({
                       <option value="gpt-transcribe">gpt-transcribe</option>
                     </Select>
                   </Row>
-                  {secret('openai', t('Ключ OpenAI', 'OpenAI API key'))}
-                  <Row title={t('Проверка распознавания', 'Transcription test')}>
-                    {probeButton('openai')}
-                  </Row>
+                  {secret('openai', t('Ключ OpenAI', 'OpenAI API key'), probeButton('openai'))}
                   {report('openai')}
                 </>
               )}
             </div>
             <h2>{t('Локальные модели', 'Local models')}</h2>
             <div className="group local-models">
-              {model(
-                'gigaam4',
-                t(
-                  'Встречи и диктовка на русском и английском · Q8',
-                  'Meetings and dictation in Russian and English · Q8',
-                ),
-              )}
-              {model(
-                'gigaam',
-                t('Встречи и диктовка на русском · Q8', 'Russian meetings and dictation · Q8'),
-              )}
-              {model(
-                'whisperTurbo',
-                t(
-                  'Large v3 Turbo · Быстрая расшифровка встреч · Q5',
-                  'Large v3 Turbo · Fast meeting transcription · Q5',
-                ),
-              )}
-              {model(
-                'whisperSmall',
-                t(
-                  'Для встреч на компьютерах с небольшим объёмом памяти · Q8',
-                  'Meetings on low-memory devices · Q8',
-                ),
-              )}
-              {model('whisper', t('Для многоязычных встреч · Q8', 'Multilingual meetings · Q8'))}
-              {model(
-                'parakeet',
-                t(
-                  'Диктовка на русском, английском и других языках · Q8',
-                  'Dictation in Russian, English and other languages · Q8',
-                ),
-              )}
+              {localModels()
+                .sort(([a], [b]) => Number(installed.has(b)) - Number(installed.has(a)))
+                .map(([id, description]) => model(id, description))}
             </div>
             <h2>{t('Голоса участников', 'Speaker separation')}</h2>
             <div className="group">
@@ -1146,8 +1237,11 @@ export function Settings({
               </div>
               {modelHint(draft.provider)}
               <div className="ai-auth">
-                {secret(draft.provider, t('Ключ ', 'API key for ') + providers[draft.provider])}
-                {probeButton('provider')}
+                {secret(
+                  draft.provider,
+                  t('Ключ ', 'API key for ') + providers[draft.provider],
+                  probeButton('provider'),
+                )}
               </div>
               {report('provider')}
             </div>
@@ -1230,8 +1324,8 @@ export function Settings({
                       {secret(
                         draft.assistantProvider,
                         t('Ключ ', 'API key for ') + providers[draft.assistantProvider],
+                        probeButton('assistant'),
                       )}
-                      {probeButton('assistant')}
                     </div>
                   ) : (
                     <div className="ai-auth">
@@ -1288,35 +1382,30 @@ export function Settings({
                 </Select>
               </Row>
             </div>
+            <div className="group">
+              <PromptField
+                label={t('Базовый промпт анализа', 'Base analysis prompt')}
+                hint={t(
+                  'Пожелания из заметок и устные просьбы дополняют анализ встречи. Формат ответа и выбранные разделы сохраняются.',
+                  'Notes and spoken requests add to the meeting analysis. The response format and enabled sections still apply.',
+                )}
+                standard={defaultAnalysisPrompt}
+                value={draft.analysisPrompt}
+                change={(analysisPrompt) => patch({ analysisPrompt })}
+              />
+            </div>
             <h2>{t('Выжимка с ИИ', 'AI summary')}</h2>
             <div className="group">
-              <label className="field">
-                {t('Системный промпт', 'System prompt')}
-                <textarea
-                  className="prompt"
-                  rows={5}
-                  maxLength={6000}
-                  spellCheck={false}
-                  value={prompt}
-                  onChange={(e) => patch({ summaryPrompt: e.target.value })}
-                />
-              </label>
-              <div className="check-inline">
-                <small>
-                  {t(
-                    'Для встреч, заметок и ручных выжимок с ИИ в календаре. Они используют модель и уровень рассуждений для анализа.',
-                    'Meetings, notes and on-demand AI summaries in Calendar use the analysis model and its reasoning level.',
-                  )}
-                </small>
-                <button
-                  className="secondary"
-                  disabled={prompt === defaultPrompt}
-                  onClick={() => patch({ summaryPrompt: defaultPrompt })}
-                >
-                  <RotateCcw size={15} />
-                  {t('Вернуть исходный', 'Restore default')}
-                </button>
-              </div>
+              <PromptField
+                label={t('Промпт выжимки', 'Summary prompt')}
+                hint={t(
+                  'Задаёт текст выжимки записи и выжимок с ИИ в календаре. Не меняет извлечение задач и объектов.',
+                  'Controls recording summaries and AI summaries in Calendar. Does not change task and object extraction.',
+                )}
+                standard={defaultPrompt}
+                value={prompt === defaultPrompt ? '' : prompt}
+                change={(value) => patch({ summaryPrompt: value || defaultPrompt })}
+              />
             </div>
             <SummarySettings prefs={draft} patch={patch} />
             <h2>{t('Локальные агенты', 'Local agents')}</h2>
@@ -1349,6 +1438,7 @@ export function Settings({
         <div className="actions save">
           <button
             onClick={() => {
+              resetVersion.current++
               invalidate()
               change({})
               set(s.prefs)

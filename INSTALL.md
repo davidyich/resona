@@ -1,4 +1,4 @@
-# Install Resona 0.1.20
+# Install Resona 0.1.21
 
 [Русский](INSTALL.ru.md) · [Guide](GUIDE.md) · [Руководство](GUIDE.ru.md)
 
@@ -19,16 +19,16 @@ Resona runs on Windows 11 x64 and Apple Silicon Macs with macOS 13 or later. Rec
 
 ## Download and build origin
 
-Open the public [Resona releases](https://github.com/davidyich/resona/releases) page and expand **Assets** for version **0.1.20**. Downloading, installing, and checking for updates do not require a GitHub account, a token, Git, or GitHub CLI. Use the **Source code** archives to build the application yourself.
+Open the public [Resona releases](https://github.com/davidyich/resona/releases) page and expand **Assets** for version **0.1.21**. Downloading, installing, and checking for updates do not require a GitHub account, a token, Git, or GitHub CLI. Use the **Source code** archives to build the application yourself.
 
 Choose the package for your computer.
 
 | Computer                      | Package                           |
 | ----------------------------- | --------------------------------- |
-| Windows x64, installer        | `Resona-Setup-0.1.20-win-x64.exe` |
-| Windows x64, portable copy    | `Resona-0.1.20-win-x64.zip`       |
-| Apple Silicon Mac, disk image | `Resona-0.1.20-mac-arm64.dmg`     |
-| Apple Silicon Mac, archive    | `Resona-0.1.20-mac-arm64.zip`     |
+| Windows x64, installer        | `Resona-Setup-0.1.21-win-x64.exe` |
+| Windows x64, portable copy    | `Resona-0.1.21-win-x64.zip`       |
+| Apple Silicon Mac, disk image | `Resona-0.1.21-mac-arm64.dmg`     |
+| Apple Silicon Mac, archive    | `Resona-0.1.21-mac-arm64.zip`     |
 
 Use the release's [GitHub attestations](https://github.com/davidyich/resona/attestations) to check the build origin of a package. They identify the workflow that built the package. Publisher certificates are separate.
 
@@ -52,9 +52,9 @@ Use a Mac with an **M-series processor** and **macOS 13 or later**. Open the **D
 
 ### Gatekeeper
 
-If Resona opens, continue to permissions below. Version 0.1.20 uses a persistent self-signed certificate. Apple has not notarized the app, so macOS may say it cannot verify Resona when you first open it.
+If Resona opens, continue to permissions below. Version 0.1.21 uses a persistent self-signed certificate. Apple has not notarized the app, so macOS may say it cannot verify Resona when you first open it.
 
-1. Make sure the package came from the [0.1.20 release](https://github.com/davidyich/resona/releases/tag/v0.1.20). In the warning that Apple cannot verify the app, click **Done**.
+1. Make sure the package came from the [0.1.21 release](https://github.com/davidyich/resona/releases/tag/v0.1.21). In the warning that Apple cannot verify the app, click **Done**.
 2. Open **Apple menu → System Settings → Privacy & Security**. Scroll down to **Security** and find the message about **Resona** being blocked.
 3. Click **Open Anyway**. Use Touch ID or your Mac password if prompted. When the warning appears again, click **Open**.
 4. If the button is missing, try opening **Resona** from **Applications** again and return to this settings pane right away.
@@ -114,11 +114,11 @@ You can manage these options later in **Settings → Voice**.
 
 Choose a microphone in **Settings → Voice**. For Russian speech with English words, start with automatic language detection. **Test** beside a model runs a built-in synthetic sample and shows the recognized text. Local models do not need API keys. The OpenAI API test sends its sample to OpenAI.
 
-You can record without a speech model and transcribe the recording later. Removing a model through its trash button requires confirmation and leaves recordings and transcripts intact. For cloud transcription, select **OpenAI API**, enter an API key, and save. AI analysis and chat have their own options in **Settings → AI**. See the [Guide](GUIDE.md) for recording, dictation, search, and AI features.
+You can record without a speech model and transcribe the recording later. Removing a model through its trash button requires confirmation and leaves recordings and transcripts intact. For cloud transcription, select **OpenAI API**, enter an API key, and save. AI analysis and chat have their own options in **Settings → Analysis**. See the [Guide](GUIDE.md) for recording, dictation, search, and AI features.
 
-In **Settings → AI → Dictation cleanup**, enable **Polish dictation with AI** to correct punctuation and small recognition errors. Cleanup is off by default. Choose a provider and a fast model, enter your API key and click **Test** to measure response time on a sample phrase. Save the settings to use it for dictation.
+In **Settings → Analysis → Dictation cleanup**, enable **Polish dictation with AI** to correct punctuation and small recognition errors. Cleanup is off by default. Choose a provider and a fast model, enter your API key and click **Test** to measure response time on a sample phrase. Save the settings to use it for dictation.
 
-Only the dictated text goes to the provider. The original stays in **Dictations**. Resona waits up to one second and inserts the uncorrected text if the response is slow, fails or does not pass validation. Dictations longer than 2,000 characters or 300 words skip cleanup. Provider charges apply.
+Use **Dictation prompt** to customize corrections. The provider receives the prompt and the dictated text. The original stays in **Dictations**. Resona waits up to one second and inserts the uncorrected text if the response is slow, fails or does not pass validation. Dictations longer than 2,000 characters or 300 words skip cleanup. Provider charges apply.
 
 ## Optional GitHub sync
 

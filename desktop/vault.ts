@@ -24,6 +24,7 @@ import {
 } from './domain'
 import { normalizeProviderPreferences } from './provider-settings'
 import { topicValid } from './objects'
+import { planTopicTypeChange, validTopicStyles, type TopicTypeChange } from './topic-types'
 import { statusPatch, validTaskStatuses } from './task-status'
 import { updateObjectFiles } from './object-markdown'
 import { managedTranscriptFile, readableTranscript, transcriptFilename } from './readable-transcript'
@@ -173,6 +174,7 @@ export class Vault {
       markdownObjects:
         saved.markdownObjects ??
         (!ids.length && !storage.encrypted && !existsSync(storage.path('settings'))),
+      topicStyles: validTopicStyles(saved.topicStyles) ? saved.topicStyles : [],
       taskStatuses: validTaskStatuses(saved.taskStatuses) ? saved.taskStatuses : [],
       sectionOrder: validSectionOrder(order) ? order : [...sections],
     }
@@ -203,7 +205,13 @@ export class Vault {
     if (this.storage.encrypted) return
     for (const item of entry ? [entry] : this.all()) {
       this.#transcriptErrors.delete(item.id)
-      if (item.deleted || item.objectRecord || item.status === 'recording' || item.status === 'importing') continue
+      if (
+        item.deleted ||
+        item.objectRecord ||
+        item.status === 'recording' ||
+        item.status === 'importing'
+      )
+        continue
       try {
         this.storage.assertWritable()
         const directory = join(this.root, item.id)
@@ -251,6 +259,42 @@ export class Vault {
   }
   completeDigest(period: 'daily' | 'weekly', key: string) {
     this.storage.write('digest-' + period, Buffer.from(JSON.stringify({ key })))
+  }
+  changeTopicType(change: TopicTypeChange, revision: number, analyzing: ReadonlySet<string>) {
+    const plan = planTopicTypeChange(this.all(), this.prefs.topicStyles, change)
+    if (plan.changes.length && revision !== this.revision)
+      throw Error(
+        t(
+          'Библиотека изменилась. Выберите тип ещё раз.',
+          'The library changed. Select the type again.',
+        ),
+      )
+    for (const { before, after } of plan.changes) {
+      if (analyzing.has(before.id) || ['recording', 'importing', 'processing'].includes(before.status))
+        throw Error(
+          t('Дождитесь окончания обработки записи.', 'Wait for the recording to finish processing.'),
+        )
+      validate(after)
+    }
+    // A type change preserves every object ID, file, relation and transcript.
+    // Publish the in-memory batch and rebuild derived files only once.
+    const written: Entry[] = []
+    try {
+      for (const { before, after } of plan.changes) {
+        this.storage.write(after.id, Buffer.from(JSON.stringify(after)))
+        written.push(before)
+      }
+      this.settings({ ...this.prefs, topicStyles: plan.styles })
+    } catch (error) {
+      for (const previous of written)
+        this.storage.write(previous.id, Buffer.from(JSON.stringify(previous)))
+      throw error
+    }
+    if (written.length) {
+      for (const { after } of plan.changes) this.#index.set(after.id, after)
+      this.#revision++
+      if (this.prefs.markdownObjects) this.refreshMarkdown()
+    }
   }
   settings(next: Settings) {
     if (this.libraryProtection !== 'plain' && next.markdownObjects && !this.prefs.markdownObjects)

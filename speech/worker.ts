@@ -149,7 +149,7 @@ async function handle(request: Request) {
     case 'detect':
       return activity.detect(request.samples, request.offset)
     case 'separate':
-      return activity.separate(request.samples, request.offset, request.voice, request.retainFrom)
+      return activity.separate(request.samples, request.offset, request.voice, request.boundary)
     case 'warm':
       await sessionFor(request.path, request.cpu)
       return

@@ -8,7 +8,7 @@ const profile =
   process.env.RESONA_PROFILE ||
   join(process.env.APPDATA || join(homedir(), 'Library', 'Application Support'), 'Resona')
 function fail() {
-  console.error('Open Resona and enable local CLI access under Settings → AI & keys.')
+  console.error('Open Resona and enable local CLI access under Settings → Analysis.')
   process.exitCode = 1
 }
 if (!['search', 'get'].includes(op) || !value || (count && !/^\d+$/.test(count))) {

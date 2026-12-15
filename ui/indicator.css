@@ -151,7 +151,7 @@ button:disabled {
   opacity: 1;
   transform: none;
 }
-#processing-indicator {
+.processing-indicator {
   display: none;
   flex: none;
   width: 13px;
@@ -161,7 +161,8 @@ button:disabled {
   border-top-color: currentColor;
   border-right-color: currentColor;
 }
-#pill[data-phase='processing'] #processing-indicator {
+#progress .processing-indicator,
+#pill[data-phase='processing'] .processing-indicator {
   display: block;
   animation: spin 800ms linear infinite;
 }
@@ -212,4 +213,51 @@ button:disabled {
 :root[data-glass='true'] #pill {
   animation: none;
   transition: none;
+}
+
+#progress:not([hidden]) {
+  display: flex;
+  align-items: center;
+  height: 26px;
+  padding: 1px 9px 1px 2px;
+  font: var(--text-caption-strong);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  border-radius: 20px;
+  color: light-dark(#202022, #f8f8fa);
+  background: light-dark(#fff, #252525);
+  box-shadow: 0 2px 6px light-dark(rgb(0 0 0 / 0.16), rgb(0 0 0 / 0.32));
+}
+#progress[data-phase='transcribing'] #progress-text {
+  width: 38px;
+  text-align: center;
+}
+#cancel-job {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  background: none;
+  color: inherit;
+}
+#cancel-job:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, currentColor 9%, transparent);
+}
+#progress:is(:hover, :focus-within) #cancel-job::after {
+  content: '';
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  background: currentColor;
+}
+#progress:is(:hover, :focus-within) .processing-indicator {
+  display: none;
+}
+#progress .processing-indicator {
+  border-left-color: color-mix(in srgb, currentColor 20%, transparent);
+  border-bottom-color: color-mix(in srgb, currentColor 20%, transparent);
+}
+@media (prefers-reduced-transparency: no-preference) {
+  :root[data-glass='true'] #progress[data-material] {
+    background: light-dark(rgb(255 255 255 / 0.34), rgb(24 24 24 / 0.44));
+  }
 }

@@ -6,12 +6,12 @@ Record meetings without a bot, save voice notes and dictate into other apps. Res
 
 ## Download
 
-[![Download for macOS, Apple silicon](assets/download-macos.svg)](https://github.com/davidyich/resona/releases/download/v0.1.20/Resona-0.1.20-mac-arm64.dmg)
-[![Download for Windows x64](assets/download-windows.svg)](https://github.com/davidyich/resona/releases/download/v0.1.20/Resona-Setup-0.1.20-win-x64.exe)
+[<img src="assets/download-macos.png" alt="Download for macOS, Apple silicon" width="230" height="52">](https://github.com/davidyich/resona/releases/download/v0.1.21/Resona-0.1.21-mac-arm64.dmg)
+[<img src="assets/download-windows.png" alt="Download for Windows x64" width="230" height="52">](https://github.com/davidyich/resona/releases/download/v0.1.21/Resona-Setup-0.1.21-win-x64.exe)
 
-**Version 0.1.20** — macOS 13 or later on Apple silicon, or Windows 11 x64. Windows local recognition also requires the [Microsoft Visual C++ Redistributable x64](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170).
+**Version 0.1.21** — macOS 13 or later on Apple silicon, or Windows 11 x64. Windows local recognition also requires the [Microsoft Visual C++ Redistributable x64](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170).
 
-[macOS ZIP](https://github.com/davidyich/resona/releases/download/v0.1.20/Resona-0.1.20-mac-arm64.zip) · [Windows portable ZIP](https://github.com/davidyich/resona/releases/download/v0.1.20/Resona-0.1.20-win-x64.zip) · [SHA-256 checksums](https://github.com/davidyich/resona/releases/download/v0.1.20/SHA256SUMS.txt) · [Release notes](https://github.com/davidyich/resona/releases/tag/v0.1.20) · [All releases](https://github.com/davidyich/resona/releases)
+[macOS ZIP](https://github.com/davidyich/resona/releases/download/v0.1.21/Resona-0.1.21-mac-arm64.zip) · [Windows portable ZIP](https://github.com/davidyich/resona/releases/download/v0.1.21/Resona-0.1.21-win-x64.zip) · [SHA-256 checksums](https://github.com/davidyich/resona/releases/download/v0.1.21/SHA256SUMS.txt) · [Release notes](https://github.com/davidyich/resona/releases/tag/v0.1.21) · [All releases](https://github.com/davidyich/resona/releases)
 
 The Mac app is self-signed and has not been notarized by Apple. [How to open Resona with Gatekeeper](INSTALL.md#gatekeeper). [Windows packages](INSTALL.md#windows-x64) are unsigned.
 

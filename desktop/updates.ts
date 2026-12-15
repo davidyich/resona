@@ -35,7 +35,11 @@ export function compareVersions(a: string, b: string) {
   // A local test build must still offer the corresponding public X.Y.Z release.
   const x = a.split('-')[0].split('.').map(Number)
   const y = b.split('-')[0].split('.').map(Number)
-  return x[0] - y[0] || x[1] - y[1] || x[2] - y[2] || Number(b.includes('-')) - Number(a.includes('-'))
+  const difference = x[0] - y[0] || x[1] - y[1] || x[2] - y[2]
+  if (difference) return difference
+  if (a.includes('-beta.') && b.includes('-beta.'))
+    return Number(a.split('-beta.')[1]) - Number(b.split('-beta.')[1])
+  return Number(b.includes('-')) - Number(a.includes('-'))
 }
 
 // The public channel publishes its test builds as prereleases, with ordinary vX.Y.Z tags.
@@ -314,7 +318,11 @@ export class Updates {
         else await this.cache?.remove(entry).catch(() => {})
       }
       if (compareVersions(release.version, this.state.installed) <= 0) {
-        this.set({ phase: 'current', latest: release.version })
+        this.set({
+          phase: 'current',
+          latest: release.version,
+          notes: release.version === this.state.installed ? release.notes : undefined,
+        })
         return
       }
       this.asset = release.asset

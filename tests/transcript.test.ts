@@ -108,3 +108,53 @@ test('Inline paragraph edits keep phrase times and the words outside the edited 
   }
   assert.equal(source[1].text, 'исправить это')
 })
+
+test('overlapping windows continue a voice despite native slot renumbering', async () => {
+  const { Activity } = await import('../speech/activity')
+  const activity = new Activity()
+  let slot = 0
+  Object.assign(activity, {
+    diar: {
+      run: async (samples: Float32Array) => [{ t0Ms: 0, t1Ms: samples.length / 16, speakerId: slot++ }],
+    },
+  })
+  const samples = new Float32Array(160_000)
+  const first = await activity.separate(samples, 0, [{ first: 0, end: 160_000 }], 128_000)
+  const second = await activity.separate(samples, 96_000, [{ first: 96_000, end: 256_000 }], 224_000)
+  assert.equal(first[0].continuesPrevious, undefined)
+  assert.equal(second[0].continuesPrevious, true)
+  assert.equal(second[0].speaker, 1)
+  const disconnected = await activity.separate(
+    samples,
+    400_000,
+    [{ first: 400_000, end: 560_000 }],
+    528_000,
+  )
+  assert.equal(disconnected[0].continuesPrevious, undefined)
+})
+
+test('a real boundary change and empty results do not carry a voice forward', async () => {
+  const { Activity } = await import('../speech/activity')
+  const activity = new Activity()
+  let run = 0
+  Object.assign(activity, {
+    diar: {
+      run: async () => {
+        run++
+        if (run === 1) return [{ t0Ms: 0, t1Ms: 10_000, speakerId: 0 }]
+        if (run === 2)
+          return [
+            { t0Ms: 0, t1Ms: 2000, speakerId: 1 },
+            { t0Ms: 2000, t1Ms: 10_000, speakerId: 0 },
+          ]
+        return []
+      },
+    },
+  })
+  const samples = new Float32Array(160_000)
+  await activity.separate(samples, 0, [{ first: 0, end: 160_000 }], 128_000)
+  const changed = await activity.separate(samples, 96_000, [{ first: 96_000, end: 256_000 }], 224_000)
+  assert.equal(changed.find((region) => region.end > 128_000)?.continuesPrevious, undefined)
+  const empty = await activity.separate(samples, 192_000, [{ first: 192_000, end: 352_000 }], 320_000)
+  assert.deepEqual(empty, [{ first: 192_000, end: 352_000 }])
+})

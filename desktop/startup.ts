@@ -84,11 +84,14 @@ export class StartupController {
           status: enabled ? 'enabled' : 'disabled',
         }
       }
-      const registered = item.openAtLogin
       const ownItem = item.launchItems?.find(
-        (entry) => entry.name === 'Resona' && entry.scope === 'user',
+        (entry) => entry.name === 'Resona' && entry.scope === 'user' && entry.args.length === 0,
       )
-      const enabled = registered && item.executableWillLaunchAtLogin && ownItem?.enabled !== false
+      // Electron's openAtLogin reads only the AppUserModelID registry value,
+      // even when setLoginItemSettings writes a custom name. launchItems reads
+      // the actual Run entries; use our named entry for registration and consent.
+      const registered = ownItem !== undefined
+      const enabled = registered && ownItem.enabled
       return {
         available: true,
         enabled,

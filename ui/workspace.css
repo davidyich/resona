@@ -181,6 +181,7 @@ aside .aside-end {
 }
 .shell:not(.setup) main {
   --status-height: 30px;
+  --status-control-height: 24px;
 }
 .status-bar {
   font: var(--text-caption);
@@ -206,9 +207,61 @@ aside .aside-end {
 .status-bar .job-state {
   flex: 1;
 }
-.status-bar .job-progress span {
+.status-bar .job-progress {
+  flex: 0 1 auto;
+  gap: 8px;
+}
+.status-bar .processing-job {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+}
+.status-bar .processing-label {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.status-bar button.processing-stop {
+  position: relative;
+  flex: none;
+  width: var(--status-control-height);
+  height: var(--status-control-height);
+  min-height: var(--status-control-height);
+  padding: 0;
+  border-radius: 7px;
+  color: var(--accent-ink);
+}
+.status-bar .processing-stop-square {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  background: currentColor;
+  opacity: 0;
+}
+.status-bar .processing-job:is(:hover, :focus-within) .processing-stop > svg {
+  opacity: 0;
+}
+.status-bar .processing-job:is(:hover, :focus-within) .processing-stop-square {
+  opacity: 1;
+}
+.status-bar button.processing-stop:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--accent-ink);
+}
+.status-bar .processing-more {
+  flex: none;
+}
+.status-bar .processing-more-narrow {
+  display: none;
+}
+@media (hover: none) {
+  .status-bar .processing-stop > svg {
+    opacity: 0;
+  }
+  .status-bar .processing-stop-square {
+    opacity: 1;
+  }
 }
 .status-bar .job-progress svg {
   flex: none;
@@ -234,16 +287,16 @@ aside .aside-end {
   min-width: 0;
 }
 .status-bar :is(button.icon, button.secondary, button.sync-open) {
-  height: 24px;
-  min-height: 24px;
-  min-width: 24px;
+  height: var(--status-control-height);
+  min-height: var(--status-control-height);
+  min-width: var(--status-control-height);
   border-radius: 7px;
   font: inherit;
   padding: 0 6px;
   color: inherit;
 }
 .status-bar button.icon {
-  width: 24px;
+  width: var(--status-control-height);
   padding: 0;
 }
 .status-bar button.icon svg {
@@ -256,14 +309,6 @@ aside .aside-end {
 }
 .status-bar .sync-state {
   gap: 6px;
-}
-.status-bar .storage-location {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding-inline-end: 10px;
-  border-inline-end: 1px solid var(--line);
-  margin-inline-end: 4px;
 }
 .status-bar .sync-label > svg {
   flex: none;
@@ -278,7 +323,13 @@ aside .aside-end {
   flex: none;
 }
 @container main (width < 700px) {
-  .status-bar .sync-state:has(.storage-location) .sync-label small,
+  .status-bar .processing-job:nth-child(n + 2),
+  .status-bar .processing-more-wide {
+    display: none;
+  }
+  .status-bar .processing-more-narrow {
+    display: inline;
+  }
   .status-bar .import-summary span {
     display: none;
   }
@@ -290,9 +341,7 @@ aside .aside-end {
   }
 }
 @container main (width < 600px) {
-  .status-bar .storage-location span,
-  .status-bar .sync-label small,
-  .status-bar:has(.import-queue) .sync-label > span {
+  .status-bar .sync-state:not(.failed) .sync-label small {
     display: none;
   }
 }

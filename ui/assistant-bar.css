@@ -145,7 +145,7 @@ main {
 @media (prefers-reduced-transparency: no-preference) {
   .library-input {
     background: var(--frost);
-    backdrop-filter: blur(20px);
+    backdrop-filter: blur(20px) url(#opaque-blur);
     --muted: color-mix(in srgb, var(--ink) 84%, var(--bg));
   }
   .library-input:is(:hover, :focus-within) {

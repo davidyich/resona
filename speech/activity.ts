@@ -2,7 +2,7 @@ import type { DiarizeSession, TranscribeModel, VadSession } from 'transcribe-cpp
 import { resolveModel } from './models'
 import { SAMPLE_RATE } from './types'
 
-export type Region = { first: number; end: number; speaker?: number }
+export type Region = { first: number; end: number; speaker?: number; continuesPrevious?: boolean }
 type Turn = Region & { speaker: number }
 const samplesPerMs = SAMPLE_RATE / 1000
 
@@ -117,6 +117,7 @@ function identify(earlier: Turn[], later: Turn[], allocate: () => number): Turn[
 }
 
 export class Activity {
+  private previous?: { turns: Turn[]; boundary: number }
   private vadModel?: TranscribeModel
   private vad?: VadSession
   private diarModel?: TranscribeModel
@@ -156,17 +157,66 @@ export class Activity {
     samples: Float32Array,
     offset: number,
     voice: Region[],
-    _retainFrom: number,
+    boundary: number,
   ): Promise<Region[]> {
     if (!this.diar) return voice
-    if (!voice.length) return voice
+    if (!voice.length) {
+      this.previous = undefined
+      return voice
+    }
     const pad = SAMPLE_RATE / 2
     const first = Math.max(0, voice[0].first - offset - pad)
     const end = Math.min(samples.length, voice[voice.length - 1].end - offset + pad)
     const nativeTurns = await this.runTurns(samples.subarray(first, end), offset + first)
-    // Sortformer slots identify turns within this window. Overlap matching cannot
-    // establish identities for an entire meeting; keep these local to partitioning.
-    return partition(voice, nativeTurns)
+    const regions = partition(voice, nativeTurns)
+    // Compare local labels only where both windows observed actual speech.
+    // Keep a single bounded window; these numbers never become meeting identities.
+    const turns = nativeTurns.flatMap((turn) =>
+      voice.flatMap((region) => {
+        const first = Math.max(turn.first, region.first)
+        const end = Math.min(turn.end, region.end)
+        return end > first ? [{ first, end, speaker: turn.speaker }] : []
+      }),
+    )
+    const previous = this.previous
+    if (previous && offset < previous.boundary && boundary > previous.boundary) {
+      const last = previous.turns
+        .filter((turn) => turn.first < previous.boundary)
+        .sort((a, b) => b.end - a.end)[0]
+      if (last) {
+        const evidence = new Map<number, number>()
+        for (const turn of turns)
+          for (const before of previous.turns) {
+            if (before.speaker !== last.speaker) continue
+            const shared = overlap(turn, { ...before, end: Math.min(before.end, previous.boundary) })
+            evidence.set(turn.speaker, (evidence.get(turn.speaker) ?? 0) + shared)
+          }
+        const ranked = [...evidence].sort((a, b) => b[1] - a[1])
+        const best = ranked[0]
+        if (best && best[1] >= 1600 && (!ranked[1] || best[1] > ranked[1][1] * 2)) {
+          // Reject a slot that also covers another previous voice in the overlap.
+          let other = 0
+          for (const turn of turns)
+            if (turn.speaker === best[0]) {
+              for (const before of previous.turns)
+                if (before.speaker !== last.speaker) {
+                  other += overlap(turn, { ...before, end: Math.min(before.end, previous.boundary) })
+                }
+            }
+          const first = regions.find((region) => region.end > previous.boundary)
+          if (
+            first &&
+            first.speaker === best[0] &&
+            best[1] > other * 2 &&
+            first.first - Math.min(last.end, previous.boundary) <= SAMPLE_RATE * 1.5
+          ) {
+            first.continuesPrevious = true
+          }
+        }
+      }
+    }
+    this.previous = turns.length ? { turns, boundary } : undefined
+    return regions
   }
 
   // Streaming feed/flush returns the complete history and has an internal length

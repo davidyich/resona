@@ -45,10 +45,16 @@ try {
       ico.icons.map((i) => i.data),
     )
   }
+  // PE version fields are four integers. Retain the prerelease name in
+  // Explorer's product version while keeping the numeric patch intact.
+  const numericVersion = version.replace(/-beta\.(\d+)$/, '.$1')
   for (const v of PE.Resource.VersionInfo.fromEntries(resources.entries)) {
+    v.setProductVersion(numericVersion)
+    v.setFileVersion(numericVersion)
     for (const language of v.getAllLanguagesForStringValues()) {
       v.setStringValues(language, {
         ProductName: productName,
+        ...(version !== numericVersion ? { ProductVersion: version } : {}),
         InternalName: productName,
         FileDescription: productName,
         OriginalFilename: productName + '.exe',
@@ -56,8 +62,6 @@ try {
         LegalCopyright: productName,
       })
     }
-    v.setProductVersion(version)
-    v.setFileVersion(version)
     v.outputToResourceEntries(resources.entries)
   }
   resources.outputResource(exe)

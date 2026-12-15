@@ -105,22 +105,39 @@
   transition: none;
 }
 
-/* Shaped compact windows need stable geometry while their popovers fade. */
+/* Compact menus grow from the control, in the direction they open. Native
+   material tracks the same surface until the top layer has finished closing. */
 @media (prefers-reduced-motion: no-preference) {
   :root.mini :is(.audio-sources, .rs-popover) {
+    --menu-offset: 8px;
+    --menu-origin: bottom;
+    --menu-duration: 155ms;
+    --menu-from: translateY(var(--menu-offset)) scale(0.96);
     translate: none;
     opacity: 0;
+    transform: var(--menu-from);
+    transform-origin: var(--menu-anchor, center) var(--menu-origin);
+    pointer-events: none;
     transition:
-      opacity 140ms var(--ease),
-      display 140ms allow-discrete,
-      overlay 140ms allow-discrete;
+      opacity var(--menu-duration) ease,
+      transform var(--menu-duration) var(--ease),
+      display var(--menu-duration) allow-discrete,
+      overlay var(--menu-duration) allow-discrete;
+  }
+  :root.mini.open-below .audio-sources,
+  :root.mini .rs-popover[data-direction='down'] {
+    --menu-offset: -8px;
+    --menu-origin: top;
   }
   :root.mini :is(.audio-sources, .rs-popover):popover-open {
+    --menu-duration: 215ms;
     translate: none;
     opacity: 1;
+    transform: none;
+    pointer-events: auto;
     @starting-style {
-      translate: none;
       opacity: 0;
+      transform: var(--menu-from);
     }
   }
 }

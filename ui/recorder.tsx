@@ -12,7 +12,6 @@ import {
 import {
   Mic,
   MicOff,
-  Video,
   Square,
   Pause,
   Play,
@@ -70,8 +69,6 @@ export function RecorderBar({ s, access }: { s: Snapshot; access: () => void }) 
       apps: choice === 'meeting' ? apps : undefined,
     })
   }
-  const workId = s.queue[0] ?? s.analyzing[0]
-  const processing = compact && !state && !!workId
   const box = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const el = box.current
@@ -99,7 +96,6 @@ export function RecorderBar({ s, access }: { s: Snapshot; access: () => void }) 
     return () => resize.disconnect()
   }, [!!state?.quiet, !!activeEntry])
   const Type = icons[state?.kind ?? choice]
-  const percent = s.progress[s.queue[0]]
   const expand = compact && (
     <IconButton label={t('Развернуть приложение', 'Expand app')} onClick={act({ op: 'library' })}>
       <Maximize2 size={16} />
@@ -181,10 +177,6 @@ export function RecorderBar({ s, access }: { s: Snapshot; access: () => void }) 
       {!compact && t('Записать', 'Record')}
     </button>
   )
-  const progressLabel = s.queue.length
-    ? t('Расшифровка', 'Transcribing') + (percent != null ? ' ' + percent + '%' : '')
-    : t('Анализ', 'Analyzing')
-  const showIcons = compact && processing
   return (
     <>
       <div
@@ -192,27 +184,11 @@ export function RecorderBar({ s, access }: { s: Snapshot; access: () => void }) 
         className={
           'recorder ' +
           (compact ? 'floating' : 'dock') +
-          (processing ? ' thinking' : '') +
           (state ? ' live' : '') +
-          (!s.prefs.voiceNotesEnabled && !state && !processing ? ' meeting-only' : '')
+          (!s.prefs.voiceNotesEnabled && !state ? ' meeting-only' : '')
         }
       >
         <span className="surface" aria-hidden="true" />
-        {processing && (
-          <span
-            className="processing"
-            role="status"
-            aria-label={progressLabel}
-            data-hint={compact ? progressLabel : undefined}
-          >
-            {compact && <Spinner size={14} />}
-            {compact && s.queue.length
-              ? percent == null
-                ? t('Текст', 'Text')
-                : percent + '%'
-              : progressLabel}
-          </span>
-        )}
         {state ? (
           <>
             <div className="current appear">
@@ -259,18 +235,8 @@ export function RecorderBar({ s, access }: { s: Snapshot; access: () => void }) 
                 label={t('Режим записи', 'Recording mode')}
                 value={choice}
                 options={[
-                  {
-                    id: 'meeting',
-                    label: singular.meeting,
-                    icon: showIcons && <Video />,
-                    hint: compact && processing ? singular.meeting : undefined,
-                  },
-                  {
-                    id: 'note',
-                    label: singular.note,
-                    icon: showIcons && <Mic />,
-                    hint: compact && processing ? singular.note : undefined,
-                  },
+                  { id: 'meeting', label: singular.meeting },
+                  { id: 'note', label: singular.note },
                 ]}
                 onChange={(value) => void call({ op: 'recordMode', value })}
               />
@@ -912,7 +878,7 @@ function SourcePopover({
   const [open, setOpen] = useState(false)
   const [mounted, setMounted] = useState(false)
   const [contentKey, setContentKey] = useState(0)
-  const closingTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const closing = useRef<AbortController | null>(null)
   function close() {
     setOpen(false)
     trigger.current?.focus({ preventScroll: true })
@@ -926,17 +892,19 @@ function SourcePopover({
       const anchor = trigger.current!.getBoundingClientRect()
       const bounds = dock.getBoundingClientRect()
       const below = compact && document.documentElement.classList.contains('open-below')
-      popup.style.left = Math.max(9, Math.min(anchor.left, innerWidth - popup.offsetWidth - 9)) + 'px'
+      const left = Math.max(9, Math.min(anchor.left, innerWidth - popup.offsetWidth - 9))
+      popup.style.left = left + 'px'
+      popup.style.setProperty('--menu-anchor', anchor.left + anchor.width / 2 - left + 'px')
       popup.style.top = below ? bounds.bottom + 5 + 'px' : 'auto'
       popup.style.bottom = below ? 'auto' : innerHeight - bounds.top + 5 + 'px'
-      popup.style.maxHeight =
-        Math.max(0, (below ? innerHeight - bounds.bottom : bounds.top) - 14) + 'px'
+      const space = Math.max(0, (below ? innerHeight - bounds.bottom : bounds.top) - 14)
+      popup.style.maxHeight = space + 'px'
     }
     const hide = () => {
       if (document.hidden) setOpen(false)
     }
     const escape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return
+      if (event.key !== 'Escape' || popup.querySelector('.rs-popover:popover-open')) return
       event.preventDefault()
       event.stopImmediatePropagation()
       close()
@@ -955,15 +923,26 @@ function SourcePopover({
       document.removeEventListener('visibilitychange', hide)
       document.removeEventListener('keydown', escape, true)
       if (popup.matches(':popover-open')) popup.hidePopover()
-      const delay = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 140
-      closingTimer.current = setTimeout(() => {
-        closingTimer.current = null
+      // Preserve the closing top layer and its native window for exactly as
+      // long as it remains visible. Reopening reverses the active transition.
+      const exit = (closing.current = new AbortController())
+      const animations = popup
+        .getAnimations()
+        .filter((animation) => animation instanceof CSSTransition)
+        .map((animation) => animation.finished)
+      void Promise.allSettled(animations).then(() => {
+        if (exit.signal.aborted) return
+        closing.current = null
         setMounted(false)
-        if (compact) {
-          document.documentElement.classList.remove('open-below')
-          void call({ op: 'expand', active: false })
+        if (compact && !document.querySelector('.audio-sources:popover-open')) {
+          void call({ op: 'expand', active: false }).then(() => {
+            if (!document.querySelector('.audio-sources:popover-open')) {
+              document.documentElement.classList.remove('open-below')
+              document.documentElement.style.removeProperty('--source-shift')
+            }
+          })
         }
-      }, delay)
+      })
     }
   }, [open])
 
@@ -972,21 +951,28 @@ function SourcePopover({
       close()
       return
     }
-    if (closingTimer.current) {
-      clearTimeout(closingTimer.current)
-      closingTimer.current = null
-    }
+    closing.current?.abort()
+    closing.current = null
     if (compact) {
       if (expanding.current) return
       expanding.current = true
-      const side = await call<string>({ op: 'expand', active: true })
+      // Anchor the bar before the first frame with the larger native bounds.
+      const placement = await call<{ below: boolean; shift: number }>({ op: 'sourcePlacement' })
+      if (!placement || !trigger.current || document.hidden) {
+        expanding.current = false
+        return
+      }
+      const root = document.documentElement
+      root.classList.toggle('open-below', placement.below)
+      root.style.setProperty('--source-shift', placement.shift + 'px')
+      const expanded = await call<boolean>({ op: 'expand', active: true })
       expanding.current = false
-      if (!side) return
-      if (!trigger.current || document.hidden) {
+      if (!expanded || !trigger.current || document.hidden) {
+        root.classList.remove('open-below')
+        root.style.removeProperty('--source-shift')
         void call({ op: 'expand', active: false })
         return
       }
-      document.documentElement.classList.toggle('open-below', side === 'below')
     }
     setContentKey((key) => key + 1)
     setMounted(true)
@@ -1027,6 +1013,31 @@ function SourcePopover({
         )}
       </div>
     </>
+  )
+}
+
+// Grow only the scrollable list as devices arrive. The header and the
+// microphone / Done row stay visible throughout the resize.
+function SourceList({ children, labelledBy }: { children: ReactNode; labelledBy?: string }) {
+  const list = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    if (!compact || !list.current) return
+    const viewport = list.current
+    const items = viewport.firstElementChild as HTMLElement
+    const size = () => viewport.style.setProperty('--list-height', items.offsetHeight + 'px')
+    const observer = new ResizeObserver(size)
+    observer.observe(items)
+    return () => observer.disconnect()
+  }, [])
+  return (
+    <div
+      ref={list}
+      className="audio-sources-apps"
+      role={labelledBy ? 'group' : undefined}
+      aria-labelledby={labelledBy}
+    >
+      <div className="audio-source-items">{children}</div>
+    </div>
   )
 }
 
@@ -1127,7 +1138,7 @@ function MeetingSources({
         <div className="audio-sources-heading" id={titleId + '-apps'}>
           {t('Приложения', 'Apps')}
         </div>
-        <div className="audio-sources-apps" role="group" aria-labelledby={titleId + '-apps'}>
+        <SourceList labelledBy={titleId + '-apps'}>
           {apps.map((app) => {
             const checked = selected.some((item) => sameApp(item, app))
             const missing = available && !available.some((item) => sameApp(item, app))
@@ -1166,7 +1177,7 @@ function MeetingSources({
                   : t('Нет открытых приложений', 'No open apps')}
             </p>
           )}
-        </div>
+        </SourceList>
       </div>
       <div className="audio-sources-footer">
         <Select
@@ -1250,7 +1261,7 @@ function MicrophoneOptions({
   return (
     <>
       <h2 id={titleId}>{t('Выбрать микрофон', 'Choose microphone')}</h2>
-      <div className="audio-sources-apps">
+      <SourceList>
         {options.map(({ id, name }) => (
           <button
             key={id}
@@ -1273,16 +1284,16 @@ function MicrophoneOptions({
             <Check size={15} />
           </button>
         )}
-      </div>
-      {(devices == null || failed) && (
-        <p className="audio-sources-status" role="status">
-          {failed
-            ? t('Не удалось сохранить выбор', 'Could not save your selection')
-            : devices === null
-              ? t('Не удалось получить список', 'Could not load devices')
-              : t('Загрузка…', 'Loading…')}
-        </p>
-      )}
+        {(devices == null || failed) && (
+          <p className="audio-sources-status" role="status">
+            {failed
+              ? t('Не удалось сохранить выбор', 'Could not save your selection')
+              : devices === null
+                ? t('Не удалось получить список', 'Could not load devices')
+                : t('Загрузка…', 'Loading…')}
+          </p>
+        )}
+      </SourceList>
     </>
   )
 }

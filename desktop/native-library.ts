@@ -6,8 +6,12 @@ export function nativeLibrary(name: string) {
     process.versions.electron && !process.defaultApp
       ? join(process.resourcesPath, 'bin')
       : join(process.cwd(), 'native', 'bin')
-  // Configure the codec workers before the first load, even if a window opens first.
+  return loadLibrary(join(bin, name))
+}
+
+export function loadLibrary(path: string) {
+  // Configure the codec workers before the first load, including system DLLs.
   const stack = 2 * 1024 * 1024
   if ((koffi.config().async_stack_size ?? 0) < stack) koffi.config({ async_stack_size: stack })
-  return koffi.load(join(bin, name))
+  return koffi.load(path)
 }

@@ -32,8 +32,8 @@ export function validateSchedules(p: Settings) {
     if (s.enabled && !(s.model.trim() && p.keys[s.provider]?.trim()))
       throw Error(
         t(
-          'Для выжимок укажите модель и сохраните ключ провайдера на вкладке «ИИ».',
-          'For scheduled summaries, enter a model and save its provider key under AI.',
+          'Для выжимок укажите модель и сохраните ключ провайдера на вкладке «Анализ».',
+          'For scheduled summaries, enter a model and save its provider key under Analysis.',
         ),
       )
   }
