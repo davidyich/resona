@@ -19,7 +19,7 @@
 }
 @keyframes reveal-end {
   from {
-    --fade-end: 14px;
+    --fade-end: var(--fade-depth, 14px);
   }
   to {
     --fade-end: 0px;
@@ -46,7 +46,8 @@
     textarea
   ) {
     --sticky: 0px;
-    mask-image: linear-gradient(
+    --fade-depth: 14px;
+    --edge-mask: linear-gradient(
       to bottom,
       black 0 var(--sticky),
       transparent var(--sticky),
@@ -54,18 +55,31 @@
       black calc(100% - var(--fade-end)),
       transparent 100%
     );
+    mask-image: var(--edge-mask);
     animation:
       reveal-start linear both,
       reveal-end linear both;
     animation-timeline: scroll(self block);
     animation-range:
       0px 14px,
-      calc(100% - 14px) 100%;
+      calc(100% - var(--fade-depth)) 100%;
+  }
+  /* The search bar floats above the page, outside its scrollable content.
+     Preserve the scrollbar in the right gutter while fading the page. */
+  main > .scroll:not(:has(.calendar-view, .settings)) {
+    --fade-depth: max(14px, var(--library-fade));
+    mask-image: var(--edge-mask), linear-gradient(black, black);
+    mask-size:
+      100% 100%,
+      10px 100%;
+    mask-position: center, right;
+    mask-repeat: no-repeat;
   }
   .calendar-grid-scroll[data-view='week'] {
     --sticky: 43px;
   }
   .settings .tabs {
+    --fade-depth: 14px;
     mask-image: linear-gradient(
       to right,
       transparent,

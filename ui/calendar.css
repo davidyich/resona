@@ -617,7 +617,7 @@
 }
 /* Fade the scrollbar and its gutter together with the calendar field. */
 .calendar-view .calendar-grid-scroll {
-  mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - max(28px, var(--library-fade))), transparent);
 }
 
 @container (max-width: 390px) {

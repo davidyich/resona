@@ -1015,7 +1015,7 @@
 }
 .rd-dock {
   position: absolute;
-  bottom: calc(var(--status-height, 0px) + 12px);
+  bottom: calc(var(--status-height, 0px) + var(--library-gap));
   inset-inline: 0;
   display: flex;
   align-items: center;

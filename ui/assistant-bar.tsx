@@ -54,6 +54,24 @@ export function AssistantBar({
   const popup = active && (mode ? !emptyChat || !hintDismissed : !!needle)
   const handledFocus = useRef(focusRequest)
   useLayoutEffect(() => {
+    const node = bar.current
+    const main = node?.closest('main')
+    if (!node || !main || !visible) return
+    let height = 0
+    const observer = new ResizeObserver(([entry]) => {
+      const next = entry.borderBoxSize[0].blockSize
+      if (next === height) return
+      height = next
+      if (height) main.style.setProperty('--library-half-height', height / 2 + 'px')
+      else main.style.removeProperty('--library-half-height')
+    })
+    observer.observe(node, { box: 'border-box' })
+    return () => {
+      observer.disconnect()
+      main.style.removeProperty('--library-half-height')
+    }
+  }, [visible, inline])
+  useLayoutEffect(() => {
     if (!visible || handledFocus.current === focusRequest) return
     saveMode(false)
     setChat(false)

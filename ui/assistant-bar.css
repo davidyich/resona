@@ -1,7 +1,11 @@
+main {
+  --library-gap: 12px;
+  --library-fade: calc(var(--library-gap) + var(--library-half-height, 0px));
+}
 .library-bar {
   --query-height: min(calc(6 * 22px + 10px), 24dvh);
   position: absolute;
-  bottom: calc(var(--status-height, 0px) + 12px);
+  bottom: calc(var(--status-height, 0px) + var(--library-gap));
   inset-inline: 0;
   margin-inline: auto;
   width: calc(100% - 32px);
@@ -252,8 +256,8 @@
   }
 }
 @media (max-height: 490px) {
-  .library-bar {
-    bottom: calc(var(--status-height, 0px) + 8px);
+  main {
+    --library-gap: 8px;
   }
 }
 .assistant-turn {
