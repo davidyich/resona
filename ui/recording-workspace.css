@@ -306,9 +306,15 @@ aside > .aside-recorder .recorder.dock.recording-workspace {
 .recording-files-more > span {
   display: grid;
   place-items: center;
-  font: 600 9px/1 var(--font-sans);
+  /* Center the visible numerals in Medeo Sans, including the plus sign. */
+  padding-top: 2px;
+  font: 600 10px/1 var(--font-sans);
   letter-spacing: -0.3px;
   background: var(--ink);
+}
+.recording-files-more > span[data-wide='true'] {
+  width: 24px;
+  border-radius: var(--file-badge);
 }
 .recording-files-more:is(:hover, :focus-visible) > span {
   background: var(--accent-ink);

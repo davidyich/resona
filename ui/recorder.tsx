@@ -342,6 +342,7 @@ function RecordingWorkspace({
   const capacity = Math.max(1, Math.floor(available / 29))
   const previewCount =
     files.length > capacity ? Math.max(1, Math.floor((available - 5) / 29)) : capacity
+  const hiddenCount = Math.max(0, files.length - previewCount)
   const editor = useRef<HTMLDivElement>(null)
   const fileActions = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
@@ -606,7 +607,7 @@ function RecordingWorkspace({
               {files.slice(0, previewCount).map(renderFile)}
             </ul>
           )}
-          {files.length > previewCount && (
+          {hiddenCount > 0 && (
             <button
               ref={moreFiles}
               type="button"
@@ -618,7 +619,7 @@ function RecordingWorkspace({
               aria-haspopup="dialog"
               onClick={() => (allFiles ? closeFiles() : setFileView('open'))}
             >
-              <span>+{files.length - previewCount}</span>
+              <span data-wide={hiddenCount >= 10}>+{hiddenCount}</span>
             </button>
           )}
           <IconButton
