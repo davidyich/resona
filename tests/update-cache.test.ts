@@ -2,7 +2,7 @@ import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto'
 import { lstat, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { Updates } from '../desktop/updates'
 import { UpdateCache, offlineCacheAge, type CacheProtection } from '../desktop/update-cache'
@@ -83,7 +83,9 @@ test('a verified private installer survives a closed installer and an offline ap
   await updates.open(async (file) => {
     original = file
   })
-  assert.ok(original.startsWith(options.root + '/'))
+  assert.equal(dirname(dirname(original)), options.root)
+  assert.match(basename(dirname(original)), /^package-[a-zA-Z0-9]{6}$/)
+  assert.equal(basename(original), asset.name)
   await assert.rejects(
     updates.open(async () => {
       throw Error('installer closed')

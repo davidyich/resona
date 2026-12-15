@@ -17,11 +17,6 @@
 }
 .library-input {
   --bar-control: 32px;
-  --bar-fill: light-dark(#fff, #252525);
-  --bar-ink: light-dark(#161616, #fff);
-  --bar-muted: light-dark(#5c5c5c, #ccc);
-  --bar-tint: color-mix(in srgb, var(--bar-ink) 9%, transparent);
-  --bar-hover: color-mix(in srgb, var(--bar-ink) 14%, transparent);
   display: flex;
   align-items: flex-end;
   gap: 8px;
@@ -29,12 +24,10 @@
   border-radius: 22px;
   padding: 6px 6px 6px 14px;
   cursor: text;
-  background: var(--bar-fill);
-  color: var(--bar-muted);
-  box-shadow:
-    inset 0 0 0 1px light-dark(rgb(0 0 0 / 0.14), rgb(255 255 255 / 0.2)),
-    0 2px 6px rgb(0 0 0 / 0.08),
-    0 6px 20px rgb(0 0 0 / 0.11);
+  background: light-dark(#fff, #252525);
+  color: var(--muted);
+  box-shadow: var(--hairline), var(--surface-edge);
+  transition: background-color 140ms var(--ease);
 }
 .library-input > svg {
   flex: none;
@@ -50,7 +43,7 @@
   border: none;
   border-radius: 0;
   font: var(--text-body);
-  color: var(--bar-ink);
+  color: var(--ink);
   caret-color: currentColor;
   background: transparent;
   white-space: pre-wrap;
@@ -65,7 +58,7 @@
   overflow: hidden;
 }
 .library-input > textarea::placeholder {
-  color: var(--bar-muted);
+  color: var(--muted);
   opacity: 1;
 }
 .library-input:has(> kbd) {
@@ -81,8 +74,8 @@
   height: 22px;
   margin-bottom: 5px;
   border-radius: 6px;
-  color: var(--bar-muted);
-  background: var(--bar-tint);
+  color: var(--muted);
+  background: var(--control-hover);
   min-width: 32px;
   padding: 0 7px;
   text-align: center;
@@ -105,16 +98,16 @@
   text-underline-offset: 3px;
 }
 .library-input > .icon:not(.send):is(:hover, :focus-visible) {
-  color: var(--bar-ink);
-  background: var(--bar-hover);
+  color: var(--ink);
+  background: var(--control-hover);
 }
 .library-input .send {
-  background: var(--bar-ink);
-  color: var(--bar-fill);
+  background: var(--ink);
+  color: var(--bg);
 }
 .library-input .send:disabled {
-  color: var(--bar-muted);
-  background: var(--bar-tint);
+  color: var(--muted);
+  background: var(--control-hover);
 }
 .library-input .send:enabled:is(:hover, :focus-visible) {
   background: var(--accent);
@@ -146,11 +139,13 @@
   transition-delay: 0s;
 }
 @media (prefers-reduced-transparency: no-preference) {
-  .shell.glass .library-input {
-    --bar-fill: light-dark(rgb(22 22 24 / 0.84), rgb(248 248 250 / 0.86));
-    --bar-ink: light-dark(#fff, #121212);
-    --bar-muted: light-dark(#e2e2e2, #444);
-    backdrop-filter: blur(24px) saturate(1.2);
+  .library-input {
+    background: var(--frost);
+    backdrop-filter: blur(20px);
+    --muted: color-mix(in srgb, var(--ink) 84%, var(--bg));
+  }
+  .library-input:is(:hover, :focus-within) {
+    background: var(--frost-hover);
   }
 }
 .library-matches {
@@ -292,7 +287,7 @@
   gap: var(--mode-gap);
   padding: 2px;
   border-radius: 999px;
-  background: var(--bar-tint);
+  background: var(--control-fill);
 }
 .library-modes::before {
   content: '';
@@ -300,7 +295,7 @@
   width: var(--bar-control);
   height: var(--bar-control);
   border-radius: 50%;
-  background: var(--bar-ink);
+  background: white;
   box-shadow: 0 1px 3px rgb(0 0 0 / 0.1);
   transition: transform 180ms var(--ease);
 }
@@ -309,18 +304,18 @@
 }
 .library-input .library-modes .icon {
   position: relative;
-  color: var(--bar-muted);
+  color: var(--muted);
   transition:
     color 140ms ease,
     transform 100ms ease-out;
 }
 .library-input .library-modes .icon[aria-pressed='true'] {
-  color: var(--bar-fill);
+  color: #111;
   background: transparent;
 }
 .library-input .library-modes .icon[aria-pressed='false']:is(:hover, :focus-visible) {
-  color: var(--bar-ink);
-  background: var(--bar-hover);
+  color: var(--ink);
+  background: var(--control-hover);
 }
 .library-input .library-modes .icon:focus-visible {
   box-shadow: inset 0 0 0 2px var(--accent-ink);

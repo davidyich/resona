@@ -69,6 +69,10 @@
 }
 
 @media (prefers-reduced-transparency: no-preference) {
+  :root {
+    --frost: light-dark(rgb(255 255 255 / 0.76), rgb(255 255 255 / 0.13));
+    --frost-hover: light-dark(rgb(255 255 255 / 0.94), rgb(255 255 255 / 0.19));
+  }
   :root[data-glass='true'] {
     /* macOS vibrancy and Windows acrylic already provide a tinted, blurred backing. */
     --surface-main: light-dark(
@@ -79,8 +83,6 @@
     --glass-field: light-dark(rgb(0 0 0 / 0.065), rgb(255 255 255 / 0.095));
     --glass-hover: light-dark(rgb(0 0 0 / 0.105), rgb(255 255 255 / 0.15));
     --field-surface: var(--glass-field);
-    --frost: light-dark(rgb(255 255 255 / 0.76), rgb(255 255 255 / 0.13));
-    --frost-hover: light-dark(rgb(255 255 255 / 0.94), rgb(255 255 255 / 0.19));
     --selected-fill: light-dark(rgb(255 255 255 / 0.91), rgb(255 255 255 / 0.16));
     --tab-selected: light-dark(var(--control-hover), var(--frost));
     --tab-hover: light-dark(var(--control-fill), rgb(255 255 255 / 0.07));
