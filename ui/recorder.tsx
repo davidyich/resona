@@ -347,12 +347,16 @@ function RecordingWorkspace({
     const node = fileActions.current
     const viewport = editor.current
     if (!node || !viewport) return
-    const observer = new ResizeObserver(() => {
+    const observer = new ResizeObserver((entries) => {
+      const strip = entries.find((entry) => entry.target === node)?.borderBoxSize[0]
+      if (strip) {
+        viewport.style.setProperty('--attachment-height', strip.blockSize + 'px')
+        if (strip.inlineSize) setStripWidth(strip.inlineSize)
+      }
       // Chromium can retain the last scroll mask when a long draft is shortened.
       viewport.toggleAttribute('data-scrollable', viewport.scrollHeight > viewport.clientHeight)
-      if (node.clientWidth) setStripWidth(node.clientWidth)
     })
-    observer.observe(node)
+    observer.observe(node, { box: 'border-box' })
     observer.observe(viewport)
     for (const child of viewport.children) observer.observe(child)
     return () => observer.disconnect()
@@ -404,11 +408,16 @@ function RecordingWorkspace({
   const closeLabel = allFiles
     ? t('Свернуть вложения', 'Collapse attachments')
     : t('Отменить запись', 'Discard recording')
-  function renderFile(file: RecordingFile) {
+  const stackSeed = previewSeed(entry.id)
+  function renderFile(file: RecordingFile, index: number) {
+    // Each pair leans both ways. The recording picks the order, the file the amount.
+    const left = (stackSeed >>> Math.floor(index / 2)) & 1
+    const tilt = (160 + (previewSeed(file.id, stackSeed) % 391)) / 100
     return (
       <RecordingAttachment
         key={file.id}
         file={file}
+        angle={index % 2 === left ? -tilt : tilt}
         remove={() => void call({ op: 'removeAttachment', id: entry.id, fileId: file.id }, setError)}
       />
     )
@@ -780,17 +789,29 @@ function animateFiles(panel: HTMLElement, opening: boolean) {
   return motion
 }
 
-function RecordingAttachment({ file, remove }: { file: RecordingFile; remove: () => void }) {
+// Stable across audio updates and across the compact and sidebar recorders.
+function previewSeed(value: string, seed = 0x811c9dc5) {
+  for (let i = 0; i < value.length; i++) seed = Math.imul(seed ^ value.charCodeAt(i), 0x01000193)
+  return (seed ^ (seed >>> 16)) >>> 0
+}
+
+function RecordingAttachment({
+  file,
+  angle,
+  remove,
+}: {
+  file: RecordingFile
+  angle: number
+  remove: () => void
+}) {
   const [failed, setFailed] = useState(false)
-  // File identity gives each card a stable, irregular angle across audio packets.
-  const angle = Array.from(file.id).reduce((hash, char) => (hash * 31 + char.charCodeAt(0)) | 0, 0)
   const extension =
     file.name
       .match(/\.([^.]+)$/u)?.[1]
       .toUpperCase()
       .slice(0, 7) || t('ФАЙЛ', 'FILE')
   return (
-    <li style={{ '--attachment-angle': `${((Math.abs(angle) % 120) - 60) / 10}deg` } as CSSProperties}>
+    <li style={{ '--attachment-angle': `${angle}deg` } as CSSProperties}>
       <span
         className="recording-preview"
         tabIndex={0}

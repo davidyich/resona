@@ -88,7 +88,10 @@ aside > .aside-recorder .recorder.dock.recording-workspace {
 .recording-editor {
   overflow: hidden auto;
   overscroll-behavior: contain;
-  border-radius: 10px 10px 0 0;
+  border-radius: inherit;
+  /* Let text pass behind the controls, with enough room to reveal the final line. */
+  padding-bottom: var(--attachment-height, 0px);
+  scroll-padding-bottom: calc(var(--attachment-height, 0px) + var(--editor-inset));
 }
 .recorder.floating.recording-workspace .recording-kind {
   position: absolute;
@@ -177,11 +180,18 @@ aside > .aside-recorder .recorder.dock.recording-workspace {
   color: var(--ink);
 }
 .recording-attachment-actions {
+  position: absolute;
+  inset: auto 0 0;
+  pointer-events: none;
   min-height: var(--bar-control);
   padding: 0 var(--editor-inset) 3px;
   align-items: center;
   gap: 4px;
   color: var(--muted);
+}
+.recording-attachment-actions > button,
+.recording-attachments li {
+  pointer-events: auto;
 }
 .recording-attachment-actions .recording-attach {
   margin-left: auto;
@@ -282,6 +292,7 @@ aside > .aside-recorder .recorder.dock.recording-workspace {
   border-radius: 8px;
   font: var(--text-caption-strong);
   background: var(--control-fill);
+  backdrop-filter: blur(8px);
   color: var(--ink);
   flex: none;
 }

@@ -67,6 +67,19 @@
   main > .scroll:not(:has(.calendar-view, .settings)) {
     --fade-depth: max(14px, var(--library-fade));
   }
+  /* The draft extends under the pinned attachments. At the end of the
+     scroll, only the editor's empty bottom padding sits under this mask. */
+  .recording-editor[data-scrollable] {
+    animation-name: reveal-start;
+    --fade-end: var(--attachment-height, 0px);
+    --edge-mask: linear-gradient(
+      transparent,
+      black var(--fade-start),
+      black calc(100% - var(--fade-end)),
+      rgb(0 0 0 / 0.12) calc(100% - var(--fade-end) / 2),
+      transparent
+    );
+  }
   /* Keep the scrollbar visible while the content fades. */
   main > .scroll:not(:has(.calendar-view, .settings)),
   .recording-editor[data-scrollable] {
