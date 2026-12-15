@@ -199,7 +199,7 @@ aside > .aside-recorder .recorder.dock.recording-workspace {
 }
 .recording-attachments {
   list-style: none;
-  padding: 8px 4px 5px;
+  padding: 7px 4px;
   margin: 0;
   display: flex;
   isolation: isolate;
@@ -284,17 +284,42 @@ aside > .aside-recorder .recorder.dock.recording-workspace {
 .recording-file-remove:is(:hover, :focus-visible) svg {
   background: var(--ink);
 }
+.recording-attachments:has(+ .recording-files-more) li:last-child {
+  .recording-file-format {
+    translate: -7px;
+  }
+  .recording-file-remove {
+    left: -5px;
+    right: auto;
+  }
+}
 .recording-workspace .recording-files-more {
+  --hover: transparent;
+  /* Cancel the stack padding and flex gap, then straddle the last card's edge. */
+  margin-left: calc(-8px - var(--bar-control) / 2);
+  z-index: 1;
+  flex: 0 0 var(--bar-control);
   height: var(--bar-control);
   min-height: var(--bar-control);
-  min-width: var(--bar-control);
-  padding: 0 6px;
-  border-radius: 8px;
+  padding: 0;
+  border-radius: 50%;
+  background: transparent;
+}
+.recording-files-more > span {
+  display: grid;
+  place-items: center;
+  min-width: 24px;
+  height: 24px;
+  padding-inline: 5px;
+  border-radius: 99px;
   font: var(--text-caption-strong);
-  background: var(--control-fill);
-  backdrop-filter: blur(8px);
-  color: var(--ink);
-  flex: none;
+  font-variant-numeric: tabular-nums;
+  background: var(--ink);
+  color: var(--bg);
+  box-shadow: 0 0 0 1.5px var(--bg);
+}
+.recording-files-more:is(:hover, :focus-visible) > span {
+  background: var(--accent-ink);
 }
 .recording-files-panel {
   position: absolute;

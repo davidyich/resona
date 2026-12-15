@@ -337,10 +337,12 @@ function RecordingWorkspace({
   const filePanel = useRef<HTMLDivElement>(null)
   const filePanelId = useId()
   const [stripWidth, setStripWidth] = useState(compact ? 324 : 196)
-  // Cards overlap by 9 px. Only reserve space for the counter when needed.
-  const capacity = Math.max(1, Math.floor((stripWidth - 71) / 29))
+  // Cards advance by 29 px. The counter extends 17 px past the last card,
+  // including the 4 px already reserved at the end of the stack.
+  const available = stripWidth - 71
+  const capacity = Math.max(1, Math.floor(available / 29))
   const previewCount =
-    files.length > capacity ? Math.max(1, Math.floor((stripWidth - 109) / 29)) : capacity
+    files.length > capacity ? Math.max(1, Math.floor((available - 13) / 29)) : capacity
   const editor = useRef<HTMLDivElement>(null)
   const fileActions = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
@@ -617,7 +619,7 @@ function RecordingWorkspace({
               aria-haspopup="dialog"
               onClick={() => (allFiles ? closeFiles() : setFileView('open'))}
             >
-              +{files.length - previewCount}
+              <span>+{files.length - previewCount}</span>
             </button>
           )}
           <IconButton
