@@ -12,8 +12,8 @@
 @supports (backdrop-filter: blur(1px)) {
   @media (prefers-reduced-transparency: no-preference) {
     :root[data-glass='true'] {
-      --floating-fill: light-dark(rgb(255 255 255 / 0.84), rgb(32 32 32 / 0.86));
-      --floating-filter: blur(24px) saturate(1.15);
+      --floating-fill: light-dark(rgb(255 255 255 / 0.53), rgb(32 32 35 / 0.48));
+      --floating-filter: blur(28px) saturate(1.25);
     }
     :root[data-glass='true'] .toast {
       background: color-mix(in srgb, var(--ink) 78%, transparent);
@@ -26,6 +26,7 @@
 :root
   :is(
     .rs-control .rs-popover,
+    .recording-object-picker-panel,
     .audio-sources,
     .recording-files-panel,
     .calendar-view .calendar-picker,
@@ -39,6 +40,18 @@
   /* A mask on the scroller also masks the surface and its shadow. */
   mask-image: none;
   animation: none;
+}
+:root[data-glass='true']
+  :is(
+    .rs-control .rs-popover,
+    .recording-object-picker-panel,
+    .audio-sources,
+    .calendar-picker,
+    dialog:modal,
+    .assistant-mentions
+  ) {
+  --control-hover: light-dark(rgb(0 0 0 / 0.08), rgb(255 255 255 / 0.12));
+  --hover: var(--control-hover);
 }
 
 :root :is(.rs-popover, .audio-sources, .hint-bubble)::backdrop {
@@ -56,10 +69,38 @@
 }
 
 @media (prefers-reduced-transparency: no-preference) {
-  /* A modal belongs to the top layer. Blur the original pixels once, behind
-     that layer, instead of drawing a blurred copy over the sharp window. */
-  :root[data-glass='true']:not(.mini) #root:has(dialog:modal) {
+  /* The graph is positioned against main so it can extend under the toolbar.
+     Applying a filter to its scroll wrapper would change that containing block. */
+  :root[data-glass='true'] [data-search-blur]:not(:has(.object-graph)) {
+    filter: var(--dock-blur, blur(0px)) url(#search-blur);
+  }
+  :root[data-glass='true'] [data-menu-blur]:has(:popover-open) {
+    filter: var(--menu-blur);
+  }
+  :root[data-glass='true']:not(.mini, [data-platform='win32']) #root:has(dialog:modal) {
     filter: blur(8px);
+  }
+  :root[data-glass='true']:not(.mini) dialog:modal::backdrop {
+    background: light-dark(rgb(0 0 0 / 0.12), rgb(0 0 0 / 0.24));
+  }
+  /* Acrylic composites a translucent backdrop over a second, sharp copy.
+     Blur the actual library pixels once. The bounded filter compensates for
+     lost coverage along the window edges, preserving the native material.
+     Top-layer dialogs keep their own surface blur, as do nested popovers. */
+  :root[data-glass='true'][data-platform='win32']:not(.mini) #root:has(dialog:modal) {
+    filter: url(#window-blur);
+  }
+  :root[data-glass='true'] .object-graph-viewport[data-graph-blur] {
+    filter: url(#graph-blur);
+  }
+  /* Keep the confirmation in its measured blur region during entrance. */
+  :root[data-glass='true'] #root:has(.object-graph) > .toast {
+    animation-name: graph-notice;
+  }
+}
+@keyframes graph-notice {
+  from {
+    opacity: 0;
   }
 }
 

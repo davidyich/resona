@@ -4,9 +4,10 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 
 const [op, value, count] = process.argv.slice(2)
+const { productName } = JSON.parse(readFileSync(join(__dirname, '../package.json'), 'utf8'))
 const profile =
   process.env.RESONA_PROFILE ||
-  join(process.env.APPDATA || join(homedir(), 'Library', 'Application Support'), 'Resona')
+  join(process.env.APPDATA || join(homedir(), 'Library', 'Application Support'), productName)
 function fail() {
   console.error('Open Resona and enable local CLI access under Settings → Analysis.')
   process.exitCode = 1

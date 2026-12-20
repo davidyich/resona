@@ -8,10 +8,40 @@
   border-end-end-radius: 3px;
 }
 .transcription-actions > .rs-control > button.icon {
-  background: var(--control-fill);
+  background: var(--hover);
   border-start-start-radius: 3px;
   border-end-start-radius: 3px;
 }
 .transcription-actions > .rs-control > button.icon:hover {
-  background: var(--control-hover);
+  background: color-mix(in srgb, var(--ink) 14%, var(--bg));
+}
+.transcription-actions:has(> button.primary) > .rs-control > button.icon {
+  color: var(--bg);
+  background: var(--ink);
+}
+.transcription-actions:has(> button.primary) > .rs-control > button.icon:hover {
+  background: color-mix(in srgb, var(--ink) 88%, var(--bg));
+}
+:root[data-glass='true'] .transcription-actions:has(> button.secondary) > .rs-control > button.icon {
+  background: var(--glass-field);
+}
+:root[data-glass='true']
+  .transcription-actions:has(> button.secondary)
+  > .rs-control
+  > button.icon:is(:hover, :focus-visible, [aria-expanded='true']) {
+  background: var(--glass-hover);
+}
+
+@container main (width < 720px) {
+  .rd-heading-actions .transcription-main,
+  .rd-heading-actions .rd-analysis-action {
+    width: var(--heading-control);
+    min-width: var(--heading-control);
+    padding-inline: 0;
+    justify-content: center;
+  }
+  .rd-heading-actions .transcription-label,
+  .rd-heading-actions .rd-analysis-action > span {
+    display: none;
+  }
 }

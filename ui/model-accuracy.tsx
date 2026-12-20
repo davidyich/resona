@@ -5,6 +5,7 @@ import {
   meetingModels,
   recommendedDictation,
   recommendedMeeting,
+  speechModelLanguage,
   type TranscriptionModelId,
 } from '../speech/types'
 
@@ -24,7 +25,6 @@ const results: Record<Language, Benchmark> = {
     seconds: 1208.46,
     runs: {
       gigaam4: { errors: 73, elapsed: 10.413 },
-      gigaam: { errors: 84, elapsed: 10.208 },
       parakeet: { errors: 86, elapsed: 27.533 },
       whisper: { errors: 71, elapsed: 238.537 },
       whisperTurbo: { errors: 75, elapsed: 109.628 },
@@ -44,16 +44,13 @@ const results: Record<Language, Benchmark> = {
   },
 }
 
-const benchmarkLanguage = (prefs: Choice) =>
-  prefs.language === 'auto' ? prefs.uiLanguage : prefs.language
-
 export function meetingChoices(prefs: Choice): (typeof meetingModels)[number][] {
-  const preferred = recommendedMeeting(benchmarkLanguage(prefs))
+  const preferred = recommendedMeeting(speechModelLanguage(prefs))
   return [preferred, ...meetingModels.filter((id) => id !== preferred)]
 }
 
 export function dictationChoices(prefs: Choice): (typeof dictationModels)[number][] {
-  const preferred = recommendedDictation(benchmarkLanguage(prefs))
+  const preferred = recommendedDictation(speechModelLanguage(prefs))
   return [preferred, ...dictationModels.filter((id) => id !== preferred)]
 }
 
@@ -65,11 +62,9 @@ function grade(rate: number) {
 
 export function modelRating(id: string, prefs: Choice) {
   if (!id) return null
-  const language = benchmarkLanguage(prefs)
+  const language = speechModelLanguage(prefs)
   const { words, seconds, runs } = results[language]
   const label = language === 'ru' ? t('Русский', 'Russian') : t('Английский', 'English')
-  if (id === 'gigaam' && language === 'en')
-    return <span className="model-score">{t('Только русский', 'Russian only')}</span>
   const run = runs[id as TranscriptionModelId]
   if (!run)
     return (

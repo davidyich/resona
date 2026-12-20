@@ -64,6 +64,22 @@ aside > .aside-recorder .recorder.dock.recording-workspace {
   flex: none;
   color: var(--muted);
 }
+.recorder.recording-workspace .recording-heading > button.icon {
+  width: var(--bar-control);
+  min-width: var(--bar-control);
+  height: var(--bar-control);
+  min-height: var(--bar-control);
+  flex-shrink: 0;
+}
+.recording-heading .recording-kind {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.recording-heading .source-trigger:not(:hover, :focus-visible, [aria-expanded='true']) {
+  background: transparent;
+  color: var(--muted);
+}
 .recording-heading .recording-cancel:enabled:is(:hover, :focus-visible) {
   color: var(--red);
   background: color-mix(in srgb, var(--red) 12%, transparent);
@@ -89,13 +105,14 @@ aside > .aside-recorder .recorder.dock.recording-workspace {
   overscroll-behavior: contain;
   border-radius: inherit;
   /* Let text pass behind the controls, with enough room to reveal the final line. */
-  padding-bottom: var(--attachment-height, 0px);
+  padding-bottom: calc(var(--attachment-height, 0px) + 16px);
   scroll-padding-bottom: calc(var(--attachment-height, 0px) + var(--editor-inset));
 }
 .recorder.floating.recording-workspace .recording-kind {
   position: absolute;
   left: 80px;
   right: 80px;
+  overflow: hidden;
   justify-content: center;
   pointer-events: none;
   white-space: nowrap;
@@ -159,16 +176,30 @@ aside > .aside-recorder .recorder.dock.recording-workspace {
   flex: 1 0 auto;
   min-height: 48px;
 }
+.recording-content :is(.rd-note-editor, .note-visual) {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  padding: 0;
+}
 .recorder.recording-workspace .recording-notes {
   flex: 1;
-  field-sizing: content;
+  min-width: 0;
+  padding: 5px var(--editor-inset);
   min-height: 48px;
-  height: auto;
-  overflow: hidden;
   font: var(--text-body-small);
 }
-.recording-workspace .recording-notes::placeholder {
+.recording-notes > p {
+  white-space: pre-wrap;
+}
+.recording-content[data-empty] .recording-notes::before {
+  position: absolute;
+  pointer-events: none;
+  content: attr(data-placeholder);
   color: var(--muted);
+}
+.recording-workspace .note-reference-menu {
+  -webkit-app-region: no-drag;
 }
 @media (prefers-contrast: more), (forced-colors: active) {
   .recorder.recording-workspace textarea:read-write:focus-visible {
@@ -340,6 +371,11 @@ aside > .aside-recorder .recorder.dock.recording-workspace {
 .recording-files-panel ul {
   list-style: none;
   display: grid;
+  /* Transformed previews start at the bottom of the editor. Give them the
+     whole viewport so their entrance never creates temporary overflow. */
+  flex: 1;
+  min-height: 0;
+  align-content: start;
   grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
   gap: 14px 8px;
   padding: 16px 12px 12px;
@@ -482,4 +518,37 @@ aside > .aside-recorder .recorder.dock.recording-workspace {
 
 :root .recorder.recording-workspace .recording-footer button.icon {
   border-radius: calc(var(--footer-radius) - var(--footer-inset));
+}
+
+@media (prefers-reduced-transparency: no-preference) {
+  /* The editor and its attachment strip share the same bounds as the panel.
+     Blur both sources so sharp letters can't bleed through the alpha canvas. */
+  :root[data-glass='true']
+    .recording-body:has(> .recording-files-panel)
+    > :is(.recording-editor, .recording-attachment-actions) {
+    filter: blur(12px);
+    opacity: 0.45;
+  }
+  :root[data-glass='true'] .recording-preview {
+    background: var(--glass-field);
+    box-shadow: var(--hairline);
+  }
+  :root[data-glass='true'] .recording-attachments .recording-preview {
+    backdrop-filter: blur(10px) saturate(1.15);
+  }
+  /* Taper the covered edge instead of stacking two tints and two borders. */
+  :root[data-glass='true']
+    .recording-attachments
+    li:not(:last-child, :hover, :focus-within)
+    .recording-preview {
+    mask-image: linear-gradient(to right, black calc(100% - 12px), transparent calc(100% - 3px));
+  }
+  :root.mini[data-glass='true'] .recorder.floating .surface {
+    box-shadow:
+      var(--hairline),
+      0 2px 6px light-dark(rgb(0 0 0 / 0.16), rgb(0 0 0 / 0.32));
+  }
+  :root[data-glass='true'] .recorder .recording-attach:enabled:is(:hover, :focus-visible) {
+    background: var(--glass-hover);
+  }
 }

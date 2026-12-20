@@ -107,5 +107,20 @@ module.exports = () => {
       signtoolOptions: { signingHashAlgorithms: ['sha256'] },
     }
   }
+  const channel = require('./build-channel.cjs')()
+  if (channel.test) {
+    const { name, productName, appId, icon } = channel
+    Object.assign(config, {
+      productName,
+      appId,
+      extraMetadata: { name, productName, version: channel.version },
+      directories: { output: channel.output },
+      mac: { ...config.mac, icon: icon + '.png' },
+      win: { ...config.win, icon: icon + '.ico', appId: 'run.devos.resona.test.app' },
+      // Keep the original Test uninstall key and update directory when the
+      // Windows shell ID changes. This is the GUID used through 0.2.1-beta.3.
+      nsis: { guid: '048ff94c-6dd2-5e0a-b716-76e78b2fd169' },
+    })
+  }
   return config
 }

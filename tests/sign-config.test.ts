@@ -7,6 +7,8 @@ const config = require('../scripts/sign-config.cjs')
 const { shouldSignLocally } = require('../scripts/local-signing.cjs')
 
 const keys = [
+  'RESONA_TEST_BUILD',
+  'RESONA_TEST_VERSION',
   'RESONA_SIGN_MAC',
   'RESONA_SIGN_MAC_LOCAL',
   'RESONA_SIGN_WIN',
@@ -24,6 +26,28 @@ const keys = [
   'APPLE_API_ISSUER',
   'APPLE_KEYCHAIN_PROFILE',
 ]
+
+test('test packages have a distinct installer identity and launch icon, including prerelease versions', async () => {
+  const channel = require('../scripts/build-channel.cjs')
+  assert.equal(channel({}, '0.1.21').test, false)
+  assert.equal(channel({}, '0.1.22-beta.1').test, true)
+  assert.throws(() => channel({ RESONA_TEST_VERSION: '0.1.22' }))
+  await withEnv({ RESONA_TEST_VERSION: '0.1.22-beta.1', RESONA_SIGN_MAC_LOCAL: '0' }, () => {
+    const app = config()
+    assert.equal(app.extraMetadata.version, '0.1.22-beta.1')
+    assert.equal(app.appId, 'run.devos.resona.test')
+  })
+  await withEnv({ RESONA_TEST_BUILD: '1', RESONA_SIGN_MAC_LOCAL: '0' }, () => {
+    const app = config()
+    assert.equal(app.appId, 'run.devos.resona.test')
+    assert.equal(app.extraMetadata.productName, 'Resona Test')
+    assert.equal(app.extraMetadata.name, 'resona-test')
+    assert.equal(app.mac.icon, 'dist/icon-test.png')
+    assert.equal(app.win.icon, 'dist/icon-test.ico')
+    assert.equal(app.win.appId, 'run.devos.resona.test.app')
+    assert.equal(app.nsis.guid, '048ff94c-6dd2-5e0a-b716-76e78b2fd169')
+  })
+})
 
 async function withEnv(values: Record<string, string>, run: () => void) {
   const saved = new Map(keys.map((key) => [key, process.env[key]]))

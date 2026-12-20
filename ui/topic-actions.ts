@@ -3,13 +3,27 @@ import type { TopicOccurrence } from '../desktop/objects'
 import { translateMessage } from '../desktop/i18n'
 import { busy, call, toast } from './common'
 
+import type { UnlinkRelation } from '../desktop/object-relations'
+export type { UnlinkRelation }
+
 // The topic belongs to one source entry. Keep its revision from the moment editing began.
-export async function saveTopic(occurrence: TopicOccurrence | undefined, topic: Topic) {
-  if (!occurrence) return call<Entry>({ op: 'createObject', object: topic })
+export async function saveTopic(
+  occurrence: TopicOccurrence | undefined,
+  topic: Topic,
+  typeDescription?: string,
+  unlinkRelations?: UnlinkRelation[],
+) {
+  const newTypes =
+    topic.customType && typeDescription
+      ? [{ name: topic.customType, description: typeDescription }]
+      : undefined
+  if (!occurrence) return call<Entry>({ op: 'createObject', object: topic, newTypes })
   const { entry } = occurrence
   if (busy(entry) || topic.id !== occurrence.topic.id) return
   return call<Entry>({
     op: 'save',
+    newTypes,
+    unlinkRelations,
     id: entry.id,
     revision: entry.updatedAt,
     patch: {

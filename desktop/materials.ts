@@ -1,5 +1,13 @@
 import { maxRecordingFileBytes, type RecordingFile, type Topic } from './domain'
 
+export function isMarkdownFile(file: RecordingFile) {
+  return /\.(md|markdown)$/i.test(file.name)
+}
+
+export function supportsContextText(file: RecordingFile) {
+  return file.size <= 1024 * 1024 && /\.(?:txt|md|markdown|csv|tsv|srt|vtt)$/i.test(file.name)
+}
+
 export function validFile(value?: RecordingFile): value is RecordingFile {
   return (
     !!value &&

@@ -14,7 +14,7 @@
     --fade-start: 0px;
   }
   to {
-    --fade-start: 14px;
+    --fade-start: var(--fade-start-depth, 14px);
   }
 }
 @keyframes reveal-end {
@@ -27,31 +27,34 @@
 }
 @supports (animation-timeline: scroll(self block)) {
   :where(
-    .scroll:not(:has(.calendar-view, .settings)),
+    .scroll:not(:has(.calendar-view, .settings, .object-graph)),
     .settings-scroll,
     aside nav,
     .calendar-grid-scroll,
+    .calendar-month,
     .calendar-editor-fields,
     .recording-editor[data-scrollable],
     .recording-files-panel ul,
-    .calendar-picker,
     .library-matches,
+    .assistant-mentions-scroll,
     .audio-sources-apps,
     .release-notes,
-    .rd-preview section div,
-    .rs-popover,
-    .audio-sources,
+    .rs-popover-scroll,
+    .audio-sources-content,
+    .recording-object-picker-results,
+    .object-combobox-results,
+    .object-source-preview :is(p, .object-source-quote),
+    .note-context-items,
     .mini .toast,
     dialog[open] > .modal,
     textarea:not(.recording-editor textarea)
   ) {
-    --sticky: 0px;
+    --fade-start-depth: 14px;
     --fade-depth: 14px;
     --edge-mask: linear-gradient(
       to bottom,
-      black 0 var(--sticky),
-      transparent var(--sticky),
-      black calc(var(--sticky) + var(--fade-start)),
+      transparent,
+      black var(--fade-start),
       black calc(100% - var(--fade-end)),
       transparent 100%
     );
@@ -61,11 +64,15 @@
       reveal-end linear both;
     animation-timeline: scroll(self block);
     animation-range:
-      0px 14px,
+      0px var(--fade-start-depth),
       calc(100% - var(--fade-depth)) 100%;
   }
-  main > .scroll:not(:has(.calendar-view, .settings)) {
+  main > .scroll:not(:has(.calendar-view, .settings, .object-graph)) {
     --fade-depth: max(14px, var(--library-fade));
+  }
+  .assistant-mentions-scroll {
+    --fade-start-depth: 22px;
+    --fade-depth: 22px;
   }
   /* The draft extends under the pinned attachments. At the end of the
      scroll, only the editor's empty bottom padding sits under this mask. */
@@ -75,13 +82,13 @@
     --edge-mask: linear-gradient(
       transparent,
       black var(--fade-start),
-      black calc(100% - var(--fade-end)),
-      rgb(0 0 0 / 0.12) calc(100% - var(--fade-end) / 2),
-      transparent
+      black calc(100% - var(--fade-end) - 16px),
+      rgb(0 0 0 / 0.5) calc(100% - var(--fade-end)),
+      transparent calc(100% - var(--fade-end) + 10px)
     );
   }
   /* Keep the scrollbar visible while the content fades. */
-  main > .scroll:not(:has(.calendar-view, .settings)),
+  main > .scroll:not(:has(.calendar-view, .settings, .object-graph)),
   .recording-editor[data-scrollable] {
     mask-image: var(--edge-mask), linear-gradient(black, black);
     mask-size:
@@ -90,10 +97,48 @@
     mask-position: center, right;
     mask-repeat: no-repeat;
   }
-  .calendar-grid-scroll[data-view='week'] {
-    --sticky: 43px;
+  /* The fixed weekday row is outside this scrollport. Fade the grid and
+     gutter together and leave room for the measured search field. */
+  .calendar-grid-scroll {
+    --fade-start-depth: 16px;
+    --fade-depth: max(28px, calc(var(--dock-clearance, 0px) - 6px));
+    --edge-mask: linear-gradient(
+      to bottom,
+      transparent,
+      rgb(0 0 0 / 0.05) calc(var(--fade-start) * 0.14),
+      rgb(0 0 0 / 0.22) calc(var(--fade-start) * 0.3),
+      rgb(0 0 0 / 0.5) calc(var(--fade-start) * 0.5),
+      rgb(0 0 0 / 0.78) calc(var(--fade-start) * 0.7),
+      rgb(0 0 0 / 0.95) calc(var(--fade-start) * 0.86),
+      black var(--fade-start),
+      black calc(100% - var(--fade-end)),
+      rgb(0 0 0 / 0.95) calc(100% - var(--fade-end) * 0.86),
+      rgb(0 0 0 / 0.78) calc(100% - var(--fade-end) * 0.7),
+      rgb(0 0 0 / 0.5) calc(100% - var(--fade-end) * 0.5),
+      rgb(0 0 0 / 0.22) calc(100% - var(--fade-end) * 0.3),
+      rgb(0 0 0 / 0.05) calc(100% - var(--fade-end) * 0.14),
+      transparent 100%
+    );
+  }
+  /* Let scrolled rows fade under the tabs without shifting the first row at rest. */
+  .settings > .settings-scroll {
+    --tab-overlap: 32px;
+    --fade-start-depth: clamp(48px, 8dvh, 64px);
+    margin-block-start: calc(-1 * var(--tab-overlap));
+    padding-block-start: calc(6px + var(--tab-overlap));
+    scroll-padding-block-start: var(--fade-start-depth);
+    --edge-mask: linear-gradient(
+      transparent,
+      rgb(0 0 0 / 0.1) calc(var(--fade-start) * 0.22),
+      rgb(0 0 0 / 0.5) calc(var(--fade-start) * 0.5),
+      rgb(0 0 0 / 0.9) calc(var(--fade-start) * 0.78),
+      black var(--fade-start),
+      black calc(100% - var(--fade-end)),
+      transparent
+    );
   }
   .settings .tabs {
+    z-index: 1;
     --fade-depth: 14px;
     mask-image: linear-gradient(
       to right,
@@ -110,4 +155,81 @@
       0px 14px,
       calc(100% - 14px) 100%;
   }
+}
+
+/* Keep the whole measured dock clear, including its wrapped or expanded state.
+   Bottom content padding lets the final row scroll above this persistent mask. */
+main:has(.workspace-dock > .library-bar) > .scroll:not(:has(.calendar-view, .settings, .object-graph)) {
+  --edge-mask: linear-gradient(
+    to bottom,
+    transparent,
+    black var(--fade-start, 0px),
+    black calc(100% - var(--dock-clearance) + 6px),
+    rgb(0 0 0 / 0.96) calc(100% - var(--dock-clearance) + 14px),
+    rgb(0 0 0 / 0.75) calc(100% - var(--dock-clearance) + 25px),
+    rgb(0 0 0 / 0.35) calc(100% - var(--dock-clearance) + 40px),
+    rgb(0 0 0 / 0.08) calc(100% - var(--dock-clearance) + 54px),
+    transparent calc(100% - var(--dock-clearance) + 62px),
+    transparent
+  );
+  mask-image: var(--edge-mask), linear-gradient(black, black);
+  mask-size:
+    100% 100%,
+    10px 100%;
+  mask-position: center, right;
+  mask-repeat: no-repeat;
+}
+
+/* Lists and open recordings share the same edges when navigating back and forth. */
+@supports (animation-timeline: scroll(self block)) {
+  main:has(.workspace-dock > .library-bar):has(
+      > .scroll
+        > .content
+        > :is(
+          .recording-filters,
+          .dictation-list,
+          .rd-page:not(.rd-objects-page),
+          .dictation-detail,
+          .search-results
+        )
+    ) {
+    /* A masked scroll area still intercepts clicks, even on transparent pixels. */
+    > .toolbar {
+      z-index: 1;
+    }
+    > .scroll {
+      --toolbar-overlap: 20px;
+      --fade-start-depth: 48px;
+      --dock-top: calc(100% - var(--dock-clearance));
+      margin-block-start: calc(-1 * var(--toolbar-overlap));
+      padding-block-start: var(--toolbar-overlap);
+      scroll-padding-block: var(--fade-start-depth) var(--dock-clearance);
+      /* With scroll animations disabled, finish just before the first controls. */
+      @media (prefers-reduced-motion: reduce) {
+        --fade-start: calc(var(--toolbar-overlap) + 10px);
+      }
+      --edge-mask: linear-gradient(
+        to bottom,
+        transparent,
+        rgb(0 0 0 / 0.05) calc(var(--fade-start) * 0.14),
+        rgb(0 0 0 / 0.22) calc(var(--fade-start) * 0.3),
+        rgb(0 0 0 / 0.5) calc(var(--fade-start) * 0.5),
+        rgb(0 0 0 / 0.78) calc(var(--fade-start) * 0.7),
+        rgb(0 0 0 / 0.95) calc(var(--fade-start) * 0.86),
+        black var(--fade-start),
+        black calc(var(--dock-top) + 6px),
+        rgb(0 0 0 / 0.96) calc(var(--dock-top) + 14px),
+        rgb(0 0 0 / 0.75) calc(var(--dock-top) + 25px),
+        rgb(0 0 0 / 0.35) calc(var(--dock-top) + 40px),
+        rgb(0 0 0 / 0.08) calc(var(--dock-top) + 54px),
+        transparent calc(var(--dock-top) + 62px)
+      );
+    }
+  }
+}
+
+/* Preserve the native material's tint through the fade and status row. */
+main > [data-dock-blur]:not(:has(.object-graph)) {
+  --dock-blur: url(#dock-blur);
+  filter: var(--dock-blur);
 }

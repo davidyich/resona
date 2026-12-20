@@ -2,6 +2,51 @@
 // Translate whole messages first. A few services compose diagnostic text from fragments.
 const messages = new Map<string, string>([
   [
+    'Укажите HTTPS-адрес Worker без пути, параметров и пароля',
+    'Enter an HTTPS Worker origin without a path, query or password',
+  ],
+  [
+    'Укажите ID библиотеки: a–z, 0–9, дефис или подчёркивание, до 64 символов',
+    'Enter a library ID: a–z, 0–9, hyphen or underscore, up to 64 characters',
+  ],
+  ['Укажите токен Cloudflare Worker', 'Enter the Cloudflare Worker token'],
+  ['Не удалось подключиться к Cloudflare Worker', 'Could not connect to Cloudflare Worker'],
+  [
+    'Cloudflare Worker отклонил токен или ID библиотеки',
+    'Cloudflare Worker rejected the token or library ID',
+  ],
+  ['Некорректный ответ Cloudflare Worker', 'Invalid Cloudflare Worker response'],
+  ['Некорректный объект Cloudflare Worker', 'Invalid Cloudflare Worker object'],
+  ['Объект Cloudflare превышает 16 MiB', 'Cloudflare object exceeds 16 MiB'],
+  ['Не удалось сохранить объект Cloudflare Worker', 'Could not save the Cloudflare Worker object'],
+  [
+    'Токен предоставляет чтение и запись этой библиотеки.',
+    'The token grants read and write access to this library.',
+  ],
+  ['Cloudflare Worker доступен.', 'Cloudflare Worker connected.'],
+  ['Подключаемся к Cloudflare Worker', 'Connecting to Cloudflare Worker'],
+  ['Сравниваем локальную библиотеку с Cloudflare', 'Comparing your library with Cloudflare'],
+  [
+    'В библиотеке Cloudflare нет архива Resona. Проверьте ID или создайте новый архив.',
+    'No Resona archive found in this Cloudflare library. Check its ID or create a new archive.',
+  ],
+  [
+    'В библиотеке Cloudflare уже есть архив Resona. Выберите восстановление существующего архива.',
+    'A Resona archive already exists in this Cloudflare library. Choose Existing archive.',
+  ],
+  [
+    'В Cloudflare отсутствуют ранее синхронизированные записи Resona',
+    'Previously synced Resona entries are missing from Cloudflare',
+  ],
+  ['Сохраняем изменения в Cloudflare', 'Saving changes to Cloudflare'],
+  ['Загружаем аудио в Cloudflare', 'Uploading audio to Cloudflare'],
+  ['Получаем аудио из Cloudflare', 'Downloading audio from Cloudflare'],
+  [
+    'Архив Cloudflare продолжает меняться. Запустите синхронизацию ещё раз',
+    'The Cloudflare archive keeps changing. Sync again.',
+  ],
+  ['Заполните настройки синхронизации', 'Complete the sync settings'],
+  [
     'Процесс распознавания завершился. Повторите расшифровку.',
     'The speech engine stopped. Retry transcription.',
   ],
@@ -13,7 +58,10 @@ const messages = new Map<string, string>([
   ['Речь и пауза распознаны.', 'Speech and a pause detected.'],
   ['Модель ', 'Model '],
   [' ответила на тестовый запрос.', ' responded to the test request.'],
-  ['Выберите модель и укажите ключ в разделе «Анализ»', 'Choose a model and enter your key under Analysis.'],
+  [
+    'Выберите модель и укажите ключ в разделе «Анализ»',
+    'Choose a model and enter your key under Analysis.',
+  ],
   [
     'Провайдер отклонил API-ключ. Проверьте ключ и доступ к модели.',
     'The provider rejected your API key. Check your key and model access.',
@@ -170,12 +218,12 @@ const messages = new Map<string, string>([
     'Режим шифрования отличается от режима репозитория',
     'Encryption mode does not match the repository',
   ],
-  ['Введите отдельную фразу шифрования', 'Enter a separate encryption passphrase'],
+  ['Введите пароль Resona', 'Enter your Resona password'],
   ['Повреждён манифест Resona', 'Damaged Resona manifest'],
   ['Повреждён зашифрованный файл Resona', 'Damaged encrypted Resona file'],
   [
-    'Неверная фраза шифрования или файл Resona повреждён',
-    'Incorrect encryption passphrase or damaged Resona file',
+    'Неверный пароль Resona или файл Resona повреждён',
+    'Incorrect Resona password or damaged Resona file',
   ],
   ['Некорректная ссылка на объект Git', 'Invalid Git object reference'],
   ['Хеш объекта Git не совпадает с его содержимым', 'Git object hash does not match its contents'],
@@ -222,19 +270,19 @@ const messages = new Map<string, string>([
   ['Архив Resona ещё не создан.', 'No Resona archive yet.'],
   ['Репозиторий пока пуст.', 'The repository is empty.'],
   [
-    'Фразу можно проверить после первой синхронизации.',
-    'The passphrase can be checked after the first sync.',
+    'Пароль Resona можно проверить после первой синхронизации.',
+    'Your Resona password can be checked after the first sync.',
   ],
   ['Выбран открытый режим.', 'Plaintext mode selected.'],
   [
-    'Архив Resona зашифрован. Включите шифрование и введите фразу.',
-    'The Resona archive is encrypted. Enable encryption and enter the passphrase.',
+    'Архив Resona зашифрован. Включите шифрование и введите пароль Resona.',
+    'The Resona archive is encrypted. Enable encryption and enter your Resona password.',
   ],
   [
     'Архив Resona хранится в открытом виде. Для подключения выберите открытый режим.',
     'The Resona archive is unencrypted. Choose plaintext mode to connect.',
   ],
-  ['Фраза шифрования подошла.', 'Encryption passphrase verified.'],
+  ['Пароль Resona подошёл.', 'Resona password verified.'],
   ['Архив читается в открытом режиме.', 'The archive is readable without encryption.'],
   [
     'GitHub отклонил токен. Проверьте, действует ли он.',
@@ -269,8 +317,8 @@ const messages = new Map<string, string>([
   ],
   ['Приватный репозиторий доступен.', 'Private repository connected.'],
   [
-    'Введите фразу шифрования перед первой синхронизацией.',
-    'Enter an encryption passphrase before the first sync.',
+    'Введите пароль Resona перед первой синхронизацией.',
+    'Enter your Resona password before the first sync.',
   ],
   [' · файлов: ', ' · files: '],
   ['Читаем архив Resona из GitHub', 'Reading the Resona archive from GitHub'],
@@ -293,13 +341,13 @@ const messages = new Map<string, string>([
 ])
 export function englishMessage(message: string) {
   if (!message || !/[а-яё]/i.test(message)) return message
-  const restore = /^Восстанавливаем записи из GitHub · записей: (\d+\/\d+)$/.exec(message)
-  if (restore) return 'Restoring recordings from GitHub · ' + restore[1]
+  const restore = /^Восстанавливаем записи из (GitHub|Cloudflare) · записей: (\d+\/\d+)$/.exec(message)
+  if (restore) return 'Restoring recordings from ' + restore[1] + ' · ' + restore[2]
   const exact = messages.get(message)
   if (exact) return exact
   // Only service-created fragments are eligible for translation.
   if (
-    !/^(Приватный репозиторий доступен|Получено |Загружаем аудио|Получаем аудио|Модель |Сочетание |Ошибка обработки звука |Провайдер ИИ вернул HTTP |Тестовая фраза |Распознавание работает\.)/.test(
+    !/^(Cloudflare Worker доступен|Приватный репозиторий доступен|Получено |Загружаем аудио|Получаем аудио|Модель |Сочетание |Ошибка обработки звука |Провайдер ИИ вернул HTTP |Тестовая фраза |Распознавание работает\.)/.test(
       message,
     )
   )
@@ -308,5 +356,5 @@ export function englishMessage(message: string) {
   for (const [ru, en] of messages) {
     if (text.includes(ru)) text = text.replace(ru, en)
   }
-  return text.replace(/»$/, '”')
+  return text.replace(/»(?=$| · (?:GPU|CPU) · )/, '”')
 }

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { defaults, entry, type Entry, type Period, type Settings } from '../desktop/domain'
 import { Summaries, duePeriod, validateSchedules } from '../desktop/summaries'
 import { analysisOptions } from '../desktop/analysis'
+import { summaryMaterials } from '../desktop/summary-materials'
 
 const at = (day: number, hour: number) => +new Date(2026, 11, day, hour)
 const schedule = {
@@ -163,4 +164,89 @@ test('Scheduled summaries and chat send independent effort values to the same pr
   assert.deepEqual(sent, ['medium', 'high'])
   assert.deepEqual(notes[0].summarySources, [meeting.id])
   assert.equal(configured.effort.openai, 'low')
+})
+
+test('Weekly reports propose only new tasks and retain file/link references for the period', async (t) => {
+  const task = (title: string) => ({ id: crypto.randomUUID(), type: 'task' as const, at: 0, title })
+  const file = { id: crypto.randomUUID(), type: 'file' as const, at: 0, title: 'Brief.md' }
+  const done = { ...task('Send proposal'), done: true }
+  const pending = task('Review copy')
+  const all: Entry[] = [
+    {
+      ...entry('meeting', 'Friday', ''),
+      status: 'ready',
+      createdAt: at(11, 12),
+      notes: 'Send proposal. Review copy. Publish prototype.',
+      objects: [done, file],
+      suggestions: [pending],
+    },
+  ]
+  const store = {
+    prefs: { ...prefs, schedules: { daily: defaults.schedules.daily, weekly: schedule } },
+    all: () => all.slice(),
+    put: (e: Entry) => {
+      all.push(e)
+      return e
+    },
+    lastDigest: () => undefined,
+    completeDigest: () => {},
+  }
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    const sent = JSON.parse(JSON.parse(String(init.body)).messages[1].content)
+    assert.deepEqual(
+      sent.existingTasks.map((task: { title: string }) => task.title),
+      ['Send proposal', 'Review copy'],
+    )
+    return Response.json({
+      choices: [
+        {
+          message: {
+            content: JSON.stringify({
+              notes: '## Decisions\nSend proposal. Review copy. Publish prototype.',
+              tasks: [
+                { title: 'Send proposal', quote: 'Send proposal' },
+                { title: 'Review copy', quote: 'Review copy' },
+                { title: 'Publish prototype', quote: 'Publish prototype' },
+                { title: 'Invented task', quote: 'Not present' },
+              ],
+            }),
+          },
+        },
+      ],
+    })
+  })
+  await new Summaries(
+    store,
+    () => {},
+    () => {},
+  ).tick(at(11, 19))
+  assert.deepEqual(
+    all[1].suggestions?.map((o) => o.title),
+    ['Publish prototype'],
+  )
+  assert.match(all[1].notes, new RegExp('#resona-object-' + file.id))
+  assert.equal(all[1].objects.length, 0)
+  const linked = {
+    ...entry('note', 'Links', ''),
+    status: 'ready' as const,
+    objectLinks: [{ topicId: file.id, at: 0 }],
+    notes: 'See https://example.com/brief.',
+  }
+  const materials = summaryMaterials([linked, linked], all)
+  assert.equal(materials.match(/#resona-object-/g)?.length, 1)
+  assert.equal(materials.match(/https:\/\/example.com\/brief/g)?.length, 1)
+  const website = {
+    id: crypto.randomUUID(),
+    type: 'link' as const,
+    title: 'Brief',
+    url: 'https://example.com/brief',
+    at: 0,
+  }
+  const withObject = { ...linked, objects: [website] }
+  const deduplicated = summaryMaterials(
+    [linked, withObject, { ...withObject, objects: [{ ...website, id: crypto.randomUUID() }] }],
+    all,
+  )
+  assert.equal(deduplicated.match(/#resona-object-/g)?.length, 2)
+  assert(!deduplicated.includes('https://example.com/brief'))
 })

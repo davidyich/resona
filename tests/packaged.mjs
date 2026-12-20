@@ -1,7 +1,8 @@
 import { _electron as electron } from 'playwright'
+import { tsImport } from 'tsx/esm/api'
 import { strict as assert } from 'node:assert'
 import { execFileSync } from 'node:child_process'
-import { tmpdir, release } from 'node:os'
+import { release, tmpdir } from 'node:os'
 import {
   existsSync,
   mkdtempSync,
@@ -13,7 +14,7 @@ import {
 } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
 import { setTimeout as delay } from 'node:timers/promises'
-import { resolve, join } from 'node:path'
+import { resolve, join, dirname } from 'node:path'
 
 // The default smoke test needs neither a microphone nor downloaded ASR weights.
 const windows = process.platform === 'win32'
@@ -31,6 +32,311 @@ const launch = (guarded = false) =>
     args: ['--lang=en-US', '--user-data-dir=' + profile, ...(guarded ? ['--onboarding'] : [])],
     timeout: 45000,
   })
+// Read only selected pixels inside the tested HWND, and only on an isolated runner.
+async function checkWindowsCompactPixels(application, mini, isolated, indicator = false) {
+  const suffix = indicator ? 'indicator.html' : '#mini'
+  const { default: koffi } = await import('koffi')
+  const user = koffi.load('user32.dll')
+  const gdi = koffi.load('gdi32.dll')
+  const dwm = koffi.load('dwmapi.dll')
+  const hwnd = BigInt(
+    await application.evaluate(
+      ({ BrowserWindow }, suffix) =>
+        BrowserWindow.getAllWindows()
+          .find((w) => w.webContents.getURL().endsWith(suffix))
+          .getNativeWindowHandle()
+          .readBigUInt64LE()
+          .toString(),
+      suffix,
+    ),
+  )
+  const region = gdi.func('uintptr_t __stdcall CreateRectRgn(int, int, int, int)')(0, 0, 0, 0)
+  assert.ok(region)
+  const getRegion = user.func('int __stdcall GetWindowRgn(uintptr_t, uintptr_t)')
+  const inside = gdi.func('int __stdcall PtInRegion(uintptr_t, int, int)')
+  const desktop = user.func('uintptr_t __stdcall OpenInputDesktop(uint32_t, int, uint32_t)')(0, 0, 1)
+  const interactive = !!desktop
+  if (desktop) user.func('int __stdcall CloseDesktop(uintptr_t)')(desktop)
+  if (!interactive)
+    console.log(
+      'Windows pixel check unavailable: no accessible interactive input desktop; checking HRGN and DWM separately',
+    )
+  if (!isolated)
+    console.log(
+      'Windows pixel reads disabled outside an isolated GitHub-hosted runner; checking HRGN and DWM separately',
+    )
+  const getDC = user.func('uintptr_t __stdcall GetDC(uintptr_t)')
+  const releaseDC = user.func('int __stdcall ReleaseDC(uintptr_t, uintptr_t)')
+  const getPixel = gdi.func('uint32_t __stdcall GetPixel(uintptr_t, int, int)')
+  const getRect = user.func('int __stdcall GetWindowRect(uintptr_t, void *)')
+  const getAttribute = dwm.func(
+    'int __stdcall DwmGetWindowAttribute(uintptr_t, uint32_t, _Out_ uint32_t *, uint32_t)',
+  )
+  try {
+    const original = await mini.evaluate(() => ({
+      theme: document.documentElement.dataset.theme,
+      glass: document.documentElement.dataset.glass === 'true',
+    }))
+    for (const theme of ['light', 'dark'])
+      for (const glass of [true, false]) {
+        if (indicator) {
+          await application.evaluate(({ BrowserWindow }, glass) => {
+            const target = BrowserWindow.getAllWindows()[0]
+            target.webContents.send('indicator', {
+              session: 1,
+              language: 'ru',
+              phase: 'starting',
+              mic: 0,
+              elapsed: 0,
+              glass,
+            })
+            target.showInactive()
+          }, glass)
+          await mini.evaluate((theme) => (document.documentElement.dataset.theme = theme), theme)
+          await mini.locator('#pill[data-phase=starting]').waitFor()
+          const first = await mini.locator('#pill').evaluate((el) => ({
+            width: el.getBoundingClientRect().width,
+            transform: getComputedStyle(el).transform,
+          }))
+          assert.deepEqual(first, { width: 232, transform: 'none' })
+          await application.evaluate(({ BrowserWindow }, glass) => {
+            BrowserWindow.getAllWindows()[0].webContents.send('indicator', {
+              session: 1,
+              language: 'ru',
+              phase: 'recording',
+              mic: 0.3,
+              elapsed: 1000,
+              glass,
+            })
+          }, glass)
+          await mini.locator('#pill[data-phase=recording]').waitFor()
+        } else
+          await mini.evaluate((prefs) => window.resona.invoke({ op: 'settings', prefs }), {
+            glass,
+            theme,
+          })
+        await mini.waitForFunction(
+          (glass) => document.documentElement.dataset.glass === String(glass),
+          glass,
+        )
+        await mini.waitForFunction((theme) => document.documentElement.dataset.theme === theme, theme)
+        await mini.locator('.audio-sources').evaluateAll(async (elements) => {
+          await Promise.all(elements.flatMap((el) => el.getAnimations().map((a) => a.finished)))
+        })
+        await delay(250)
+        assert.equal(
+          getRegion(hwnd, region),
+          3,
+          'Recorder and open menu require an HWND region for either glass setting',
+        )
+        const attribute = [0]
+        assert.equal(getAttribute(hwnd, 38, attribute, 4), 0, 'DWM backdrop query must succeed')
+        assert.ok(attribute[0] === 0 || attribute[0] === 1, 'Host Acrylic must be disabled')
+        const rect = new Int32Array(4)
+        assert.ok(getRect(hwnd, rect))
+        const points = []
+        for (let y = 1; y < rect[3] - rect[1]; y += 7)
+          for (let x = 1; x < rect[2] - rect[0]; x += 7)
+            if (!inside(region, x, y)) points.push([rect[0] + x, rect[1] + y])
+        assert.ok(points.length > 10, 'Sample transparent margins and rounded corners')
+        const { material, live, left, top, radius, shadow, fill } = await mini
+          .locator(indicator ? '#pill' : '.recorder.floating')
+          .evaluate((el) => {
+            const surface = el.querySelector('.surface') ?? el
+            const bounds = surface.getBoundingClientRect()
+            const style = getComputedStyle(surface)
+            return {
+              material: el.hasAttribute('data-material'),
+              live: el.classList.contains('live'),
+              left: bounds.x * devicePixelRatio,
+              top: bounds.y * devicePixelRatio,
+              radius:
+                Math.min(parseFloat(style.borderTopLeftRadius), bounds.height / 2) * devicePixelRatio,
+              shadow: style.boxShadow,
+              fill: style.backgroundColor,
+            }
+          })
+        console.log(indicator ? 'Windows dictation' : 'Windows compact', {
+          theme,
+          live,
+          glass,
+          material,
+          fill,
+          marginSamples: points.length,
+        })
+        if (indicator) {
+          const deviceScale = await mini.evaluate(() => devicePixelRatio)
+          const area = await mini.locator('#pill').boundingBox()
+          assert.equal(area.width, 232)
+          assert.equal(area.height, 48)
+          for (const control of ['#dot', '#pause', '#stop']) {
+            const box = await mini.locator(control).boundingBox()
+            assert.ok(
+              box.x > area.x &&
+                box.x + box.width < area.x + area.width &&
+                box.y > area.y &&
+                box.y + box.height < area.y + area.height,
+            )
+            assert.ok(
+              inside(
+                region,
+                Math.round((box.x + box.width / 2) * deviceScale),
+                Math.round((box.y + box.height / 2) * deviceScale),
+              ),
+            )
+          }
+        } else assert.match(shadow, /inset/)
+        if (material && !indicator)
+          assert.equal(fill, theme === 'light' ? 'rgba(255, 255, 255, 0.8)' : 'rgba(24, 24, 24, 0.78)')
+        if (!glass) assert.equal(material, false)
+        if (!isolated || !interactive) continue
+        await application.evaluate(async ({ BrowserWindow }, suffix) => {
+          const target = BrowserWindow.getAllWindows().find((w) =>
+            w.webContents.getURL().endsWith(suffix),
+          )
+          const { x, y, width, height } = target.getBounds()
+          const backing = new BrowserWindow({
+            x: x - 10,
+            y: y - 10,
+            width: width + 20,
+            height: height + 20,
+            frame: false,
+            show: false,
+            hasShadow: false,
+            backgroundColor: '#27db91',
+            focusable: false,
+            skipTaskbar: true,
+          })
+          globalThis.__pixelBacking = backing
+          await backing.loadURL('data:text/html,<body style="background:%2327db91">')
+          backing.showInactive()
+          target.moveTop()
+        }, suffix)
+        try {
+          await delay(250)
+          const sample = (coordinates) => {
+            const dc = getDC(0)
+            assert.ok(dc, 'Interactive desktop DC must be available')
+            try {
+              return coordinates.map(([x, y]) => {
+                const pixel = getPixel(dc, x, y)
+                assert.notEqual(pixel, 0xffffffff, 'GetPixel must succeed')
+                return pixel
+              })
+            } finally {
+              assert.ok(releaseDC(0, dc))
+            }
+          }
+          const pixels = sample(points.filter((_, i) => i % Math.ceil(points.length / 128) === 0))
+          const mismatches = pixels.filter((pixel) => pixel !== 0x91db27).length
+          console.log('Windows desktop margin pixels', { glass, checked: pixels.length, mismatches })
+          assert.equal(mismatches, 0, 'The desktop must remain visible outside the rounded surfaces')
+          // The guard inside the HWND region must also be transparent. Along the
+          // actual arc expect blended desktop pixels, not just a hard binary cut.
+          const origin = new Int32Array(2)
+          assert.ok(user.func('int __stdcall ClientToScreen(uintptr_t, void *)')(hwnd, origin))
+          const arc = [],
+            guard = []
+          for (let x = Math.floor(left); x < left + radius; x++) {
+            for (let y = Math.floor(top); y < top + radius; y++) {
+              const distance = Math.hypot(x + 0.5 - left - radius, y + 0.5 - top - radius) - radius
+              const point = [origin[0] + x, origin[1] + y]
+              if (Math.abs(distance) < 1.1) arc.push(point)
+              if (distance > 1.5 && distance < 2.5) guard.push(point)
+            }
+          }
+          assert.ok(
+            guard.length && sample(guard).every((pixel) => pixel === 0x91db27),
+            'Rounded corners must leave the background clear',
+          )
+          if (!glass) {
+            const shades = new Set(
+              sample(arc)
+                .map((pixel) => ((pixel >> 8) & 255) - (pixel & 255))
+                .filter((delta) => delta > 5 && delta < 175),
+            )
+            console.log('Windows compact edge shades', { theme, live, count: shades.size })
+            assert.ok(shades.size >= 3, 'Expected antialiased edge pixels')
+          }
+        } finally {
+          await application.evaluate(() => {
+            globalThis.__pixelBacking.destroy()
+            delete globalThis.__pixelBacking
+          })
+        }
+      }
+    if (!indicator)
+      await mini.evaluate((prefs) => window.resona.invoke({ op: 'settings', prefs }), original)
+  } finally {
+    gdi.func('int __stdcall DeleteObject(uintptr_t)')(region)
+  }
+}
+// Exercise the real indicator window and preload without a downloaded model,
+// global shortcut, microphone or any changes to the packaged application.
+async function checkWindowsIndicator() {
+  const { buildSync } = await import('esbuild')
+  const temp = mkdtempSync(resolve('.indicator-check-'))
+  let indicator
+  try {
+    const fixture = join(temp, 'main.cjs')
+    buildSync({
+      stdin: {
+        contents: `import {app} from 'electron'
+        import {createIndicatorWindow} from './desktop/indicator-window'
+        app.whenReady().then(()=>{globalThis.indicator=createIndicatorWindow(252,72)})`,
+        resolveDir: process.cwd(),
+      },
+      define: { __dirname: JSON.stringify(resolve('dist')) },
+      platform: 'node',
+      format: 'cjs',
+      packages: 'external',
+      bundle: true,
+      outfile: fixture,
+    })
+    indicator = await electron.launch({ args: [fixture, '--user-data-dir=' + join(temp, 'profile')] })
+    const page = await indicator.firstWindow()
+    await page.waitForURL('**/indicator.html')
+    await page.waitForLoadState()
+    page.setDefaultTimeout(10000)
+    await checkWindowsCompactPixels(indicator, page, hosted, true)
+  } finally {
+    await indicator?.close()
+    rmSync(temp, { recursive: true, force: true, maxRetries: 5 })
+  }
+}
+
+async function checkWindowsTitleBar(application, page) {
+  const { default: koffi } = await import('koffi')
+  const user = koffi.load('user32.dll')
+  const hit = user.func('intptr_t __stdcall SendMessageW(uintptr_t, uint32_t, uintptr_t, intptr_t)')
+  const origin = new Int32Array(2)
+  const handle = BigInt(
+    await application.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()
+        .find((w) => w.webContents.getURL().endsWith('#library'))
+        .getNativeWindowHandle()
+        .readBigUInt64LE()
+        .toString(),
+    ),
+  )
+  assert.ok(user.func('int __stdcall ClientToScreen(uintptr_t, void *)')(handle, origin))
+  const drag = page.locator('.toolbar-drag-region')
+  const scale = await page.evaluate(() => devicePixelRatio)
+  const zone = await drag.boundingBox()
+  assert.ok(zone.width > 50 && zone.height > 10)
+  const hits = []
+  for (const fraction of [0.2, 0.5, 0.8]) {
+    const x = origin[0] + Math.round((zone.x + zone.width * fraction) * scale)
+    const y = origin[1] + Math.round((zone.y + zone.height - 6) * scale)
+    hits.push(Number(hit(handle, 0x84, 0, ((y & 65535) << 16) | (x & 65535))))
+  }
+  console.log('Windows titlebar hit tests', hits)
+  assert.ok(
+    hits.every((value) => value === 2),
+    'Expected HTCAPTION along the free toolbar area',
+  )
+}
+
 async function libraryWindow(application) {
   const deadline = Date.now() + 45000
   do {
@@ -111,8 +417,63 @@ async function resumeGuardedLibrary(page) {
 async function assertNoKeyStore(application) {
   assert.deepEqual(await application.evaluate(() => globalThis.__resonaSmokeKeyStoreCalls), [])
 }
+// A first-time user must be able to set up dictation on a machine that
+// cannot capture meeting audio. Neither a real microphone nor a download is needed.
+async function checkDictationSetup() {
+  const folder = join(profile, 'quick-start')
+  const application = await electron.launch({
+    executablePath,
+    args: ['--lang=en-US', '--user-data-dir=' + folder],
+    timeout: 45000,
+  })
+  try {
+    await denyKeyStore(application)
+    const page = await libraryWindow(application)
+    await application.evaluate(() => {
+      const cp = process.getBuiltinModule('node:child_process')
+      const original = cp.execFile
+      globalThis.probes = []
+      cp.execFile = (file, args, opts, done) => {
+        if (args?.[0] !== 'probe') return original(file, args, opts, done)
+        globalThis.probes.push(args[1])
+        const mic = globalThis.probes.length > 1
+        done(null, JSON.stringify({ type: 'probe', mic, micSignal: mic, system: false }))
+      }
+    })
+    await page.getByRole('button', { name: /Dictation only/ }).click()
+    const guide = page.getByRole('region', { name: 'Set up dictation' })
+    await guide.getByRole('button', { name: 'Test microphone', exact: true }).click()
+    await guide.getByRole('button', { name: 'Microphone access', exact: true }).waitFor()
+    await guide.getByRole('button', { name: 'Test again' }).click()
+    await guide.getByText('Your voice was detected').waitFor()
+    await guide.getByRole('button', { name: 'Next', exact: true }).click()
+    await guide.getByText('Shortcuts are active').waitFor()
+    await guide.getByRole('button', { name: 'Next', exact: true }).click()
+    await guide.getByRole('button', { name: /Download/ }).waitFor()
+    assert.deepEqual(await application.evaluate(() => globalThis.probes), ['mic', 'mic'])
+    assert.equal(existsSync(join(folder, 'models')), false)
+    await guide.getByRole('button', { name: 'Close', exact: true }).click()
+    await page.getByRole('button', { name: 'Step-by-step setup' }).click()
+    await guide.getByRole('heading', { name: 'Check your microphone' }).waitFor()
+    await assertNoKeyStore(application)
+    console.log(
+      'Dictation-only onboarding: permission recovery, mic-only checks and model confirmation passed',
+    )
+  } finally {
+    await application.close()
+  }
+}
+
 let app
 try {
+  if (windows) {
+    const ffmpeg = join(dirname(executablePath), 'resources', 'bin', 'ffmpeg.exe')
+    // The installed importer must not borrow DLLs from Git, MSYS2 or a build shell.
+    execFileSync(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'sine=duration=0.1', '-f', 'null', '-'], {
+      cwd: profile,
+      env: { ...process.env, PATH: join(process.env.SystemRoot, 'System32') },
+    })
+  }
   const path = join(profile, 'sample.m4a')
   const ffmpeg = resolve(windows ? 'native/bin/ffmpeg.exe' : 'native/bin/ffmpeg')
   execFileSync(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=2', path])
@@ -133,14 +494,25 @@ try {
     'pipe:1',
   ])
   console.log('Reference PCM samples', expected.length / 2)
+  const { regularInstanceProbe } = await tsImport('../desktop/shortcut-priority.ts', import.meta.url)
+  const ownsProfile = regularInstanceProbe(profile)
+  assert.equal(ownsProfile(), false)
+  if (windows && hosted) {
+    await checkWindowsIndicator()
+    await checkDictationSetup()
+  }
   app = await launch()
   const actualProfile = await app.evaluate(({ app }) => app.getPath('userData'))
   assert.equal(realpathSync(actualProfile), realpathSync(profile))
   await denyKeyStore(app)
   const page = await libraryWindow(app)
+  assert.equal(ownsProfile(), true, 'Test builds must detect a running release')
   await page.locator('.welcome').waitFor()
   await page.locator('.toolbar').getByRole('combobox', { name: 'Interface language' }).waitFor()
-  await page.getByRole('button', { name: 'Set up', exact: true }).click()
+  await page.getByRole('button', { name: /Dictation only/ }).waitFor()
+  await page.getByRole('button', { name: /Dictation and meetings/ }).waitFor()
+  // A pre-existing installation can resume its pre-library permission setup.
+  await page.evaluate(() => window.resona.invoke({ op: 'setupAccess', language: 'en' }))
   await page.getByRole('heading', { name: 'Permissions' }).waitFor()
   await page.locator('.toolbar').getByRole('combobox', { name: 'Interface language' }).click()
   await page.getByRole('option', { name: 'Русский' }).click()
@@ -241,6 +613,51 @@ try {
   await page.locator('aside').getByText('Календарь').click()
   await page.locator('.calendar-event').click()
   await page.locator('.rd-player').waitFor()
+  if (windows && hosted) {
+    // Exercise masked no-drag descendants, even with no AI provider configured.
+    await page.locator('.rd-page').evaluate((el) => {
+      const list = document.createElement('div')
+      list.id = 'hit-test-list'
+      list.className = 'suggestions-list'
+      for (let i = 0; i < 32; i++) {
+        const button = document.createElement('button')
+        button.className = 'suggestion-row'
+        button.textContent = 'Suggestion ' + i
+        list.append(button)
+      }
+      el.append(list)
+    })
+    for (const fraction of [0, 0.5, 1]) {
+      await page
+        .locator('main > .scroll')
+        .evaluate((el, f) => (el.scrollTop = el.scrollHeight * f), fraction)
+      await delay(240)
+      await checkWindowsTitleBar(app, page)
+    }
+    await page.evaluate(() => {
+      document.querySelector('#hit-test-list').remove()
+      document.querySelector('main > .scroll').scrollTop = 0
+    })
+  }
+  await page.evaluate(() => window.resona.invoke({ op: 'settings', prefs: { glass: true } }))
+  await page.waitForFunction(() => document.documentElement.dataset.glass === 'true')
+  if (await page.evaluate(() => !matchMedia('(prefers-reduced-transparency: reduce)').matches)) {
+    await page.locator('main > .scroll[data-search-blur]').waitFor()
+    const materials = await page.evaluate(() => ({
+      player: getComputedStyle(document.querySelector('.rd-player')).backgroundColor,
+      sizes: [...document.querySelectorAll('.rd-player :is(.rs-trigger,.rd-play,.rs-range input)')].map(
+        (e) => e.getBoundingClientRect().height,
+      ),
+      blur: getComputedStyle(document.querySelector('.library-input')).backdropFilter,
+      source: getComputedStyle(document.querySelector('main > .scroll')).filter,
+    }))
+    assert.match(materials.player, /^rgba\(/)
+    assert.equal(new Set(materials.sizes).size, 1)
+    assert.match(materials.blur, /blur\(/)
+    assert.match(materials.source, /search-blur/)
+    console.log('Player and search glass', materials)
+  }
+  await page.evaluate(() => window.resona.invoke({ op: 'settings', prefs: { glass: false } }))
   const playback = await app.evaluate(async ({ net }, id) => {
     const response = await net.fetch('resona-audio://' + id + '/mix')
     return Array.from(new Uint8Array(await response.arrayBuffer()).slice(44))
@@ -299,19 +716,27 @@ try {
   assert.deepEqual(await visible(), ['#mini'])
   const fullBarWidth = await mini.evaluate(() => innerWidth)
   const materialSupported =
+    (!windows || Number(release().split('.')[2]) >= 22621) &&
     (await app.evaluate(({ nativeTheme }) => !nativeTheme.prefersReducedTransparency)) &&
-    (!windows || Number(release().split('.')[2]) >= 22621)
+    (await mini.evaluate(() => !matchMedia('(prefers-reduced-transparency: reduce)').matches))
   await mini.evaluate(() => window.resona.invoke({ op: 'settings', prefs: { glass: true } }))
   await mini.waitForFunction(() => document.documentElement.dataset.glass === 'true')
-  if (materialSupported) await mini.locator('.recorder.floating[data-material]').waitFor()
+  if (materialSupported && !windows) await mini.locator('.recorder.floating[data-material]').waitFor()
   await mini.getByRole('button', { name: 'Настроить звук встречи' }).click()
-  if (materialSupported) await mini.locator('.audio-sources[data-material]').waitFor()
+  if (materialSupported && !windows) await mini.locator('.audio-sources[data-material]').waitFor()
+  if (windows) {
+    await checkWindowsCompactPixels(app, mini, hosted)
+    assert.equal(
+      await mini.evaluate(() => getComputedStyle(document.body).backgroundColor),
+      'rgba(0, 0, 0, 0)',
+    )
+  }
   await mini.evaluate(() => window.resona.invoke({ op: 'settings', prefs: { glass: false } }))
   await mini.waitForFunction(
     () =>
       document.documentElement.dataset.glass === 'false' && !document.querySelector('[data-material]'),
   )
-  // Returning from a shaped acrylic window must preserve the open picker and its controls.
+  // Changing the material must preserve the open picker and its controls.
   await mini.getByRole('button', { name: 'Готово' }).waitFor()
 
   const microphone = mini.getByRole('combobox', { name: 'Микрофон' })
@@ -349,13 +774,15 @@ try {
   const dictationToggle = page.locator('.access-permissions').getByRole('switch', { name: 'Диктовка' })
   await dictationToggle.waitFor()
   assert.equal(await dictationToggle.getAttribute('aria-checked'), 'false')
-  assert.equal(await page.locator('.dictation-bindings,.fn-advice').count(), 0)
+  const dictationKeys = page.getByRole('button', { name: /^Диктовка (с удержанием|без рук)$/ })
+  assert.equal(await dictationKeys.count(), 0)
+  assert.equal(await page.locator('.fn-advice').count(), 0)
   await dictationToggle.click()
-  await page.locator('.dictation-bindings').waitFor()
+  await dictationKeys.nth(1).waitFor()
   assert.equal((await page.evaluate(() => window.resona.invoke({ op: 'snapshot' }))).prefs.listen, true)
-  assert.equal(await page.locator('.dictation-bindings .key-entry').count(), 2)
+  assert.equal(await dictationKeys.count(), 2)
   await dictationToggle.click()
-  await page.locator('.dictation-bindings').waitFor({ state: 'detached' })
+  await dictationKeys.first().waitFor({ state: 'detached' })
   assert.equal(
     (await page.evaluate(() => window.resona.invoke({ op: 'snapshot' }))).prefs.listen,
     false,
@@ -379,8 +806,10 @@ try {
   assert.equal(existsSync(join(profile, 'models')), false)
   // The compact window selected Note before we switched to the library.
   // Turning notes off must reset that choice in both renderers and in the main process.
+  await settingsTab('Функции').click()
   const voiceNotes = page.getByRole('switch', { name: 'Голосовые заметки' })
   await voiceNotes.click()
+  await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
   await page.getByRole('button', { name: 'Записать встречу' }).waitFor()
   await page.getByRole('button', { name: 'Свернуть в панель' }).click()
   await mini.waitForFunction(() => !document.hidden)
@@ -408,6 +837,7 @@ try {
     'meeting',
   )
   await voiceNotes.click()
+  await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
   await page.getByRole('button', { name: 'Заметка', exact: true }).waitFor()
   assert.equal(await settingsTab('Синхронизация').count(), 0)
   await settingsTab('Данные').click()
@@ -428,7 +858,11 @@ try {
   const archiveBefore = await page.evaluate(() => window.resona.invoke({ op: 'snapshot' }))
   assert.equal(archiveBefore.keys.passphrase, false)
   await page.getByRole('button', { name: 'Создать пароль', exact: true }).click()
-  const draftPassword = await page.locator('input[aria-label="Пароль архива"]').inputValue()
+  await page
+    .locator('.archive-password')
+    .getByRole('button', { name: 'Скопировать пароль', exact: true })
+    .click()
+  const draftPassword = await app.evaluate(({ clipboard }) => clipboard.readText())
   assert.ok(/^[A-Za-z0-9_-]{43}$/.test(draftPassword), 'Expected a temporary generated password')
   assert.equal(
     (await page.evaluate(() => window.resona.invoke({ op: 'snapshot' }))).keys.passphrase,
@@ -448,6 +882,7 @@ try {
   await page.waitForFunction(() => !document.hidden)
   await assertNoKeyStore(app)
   await app.close()
+  assert.equal(ownsProfile(), false, 'A closed release must relinquish the shortcuts')
   // Upgrade from the old version-specific marker without re-entering permissions setup.
   const installation = join(profile, 'installation.json')
   writeFileSync(
@@ -503,7 +938,7 @@ try {
   await again.locator('.tabs').getByText('Data', { exact: true }).click()
   await again
     .locator('.library-protection')
-    .getByRole('button', { name: 'Encrypt', exact: true })
+    .getByRole('switch', { name: 'On this device', exact: true })
     .click()
   const encryption = again.locator('.library-encryption')
   await encryption.waitFor()
@@ -517,9 +952,9 @@ try {
     .getByRole('button', { name: 'Copy password', exact: true })
     .waitFor()
   assert.ok((await again.locator('.sync-state').getAttribute('aria-label')).includes('Encrypted'))
-  assert.equal(await again.locator('.archive-protection input').count(), 0)
+  assert.equal(await again.locator('.archive-password input').count(), 0)
   await again.getByRole('button', { name: 'Existing archive', exact: true }).click()
-  const archiveKey = again.getByLabel('Archive password', { exact: true })
+  const archiveKey = again.getByLabel('Resona password for this archive', { exact: true })
   assert.equal(await archiveKey.inputValue(), '')
   assert.equal(await archiveKey.isEditable(), true)
   const protectedState = await again.evaluate(() => window.resona.invoke({ op: 'snapshot' }))
@@ -529,6 +964,27 @@ try {
   const password = await app.evaluate(({ clipboard }) => clipboard.readText())
   // Boolean assertions avoid putting the recovery secret into assertion output.
   assert.ok(/^[A-Za-z0-9_-]{43}$/.test(password), 'Expected a generated 32-byte recovery key')
+  // A test install has its own user-data directory and OS encryption context.
+  // Exercise the Test unlock with a real safeStorage round trip on the VM.
+  const testProfile = join(profile, 'test-unlock-fixture')
+  const testStorage = {
+    isAsyncEncryptionAvailable: () =>
+      app.evaluate(({ safeStorage }) => safeStorage.isAsyncEncryptionAvailable()),
+    encryptStringAsync: async (text) =>
+      Buffer.from(
+        await app.evaluate(
+          async ({ safeStorage }, s) => Array.from(await safeStorage.encryptStringAsync(s)),
+          text,
+        ),
+      ),
+    decryptStringAsync: (data) =>
+      app.evaluate(
+        ({ safeStorage }, bytes) => safeStorage.decryptStringAsync(Buffer.from(bytes)),
+        Array.from(data),
+      ),
+  }
+  const { LibraryStorage } = await tsImport('../desktop/library-storage.ts', import.meta.url)
+  if (testDPAPI) await LibraryStorage.openTest(vault, testProfile, testStorage, password, true)
   const protectedMaster = readFileSync(master)
   await app.close()
   // --onboarding prevents a protected startup racing the test doubles and touching Keychain.
@@ -543,8 +999,17 @@ try {
     (await again.evaluate(() => window.resona.invoke({ op: 'snapshot' }))).libraryProtection,
     'system',
   )
-  if (testDPAPI) console.log('Windows DPAPI protected restart passed')
-  else assert.ok((await app.evaluate(() => globalThis.__resonaSmokeKeyStoreCalls)).includes('decrypt'))
+  if (testDPAPI) {
+    assert.ok(
+      await LibraryStorage.rememberedTestKey(vault, testProfile, testStorage),
+      'Windows must restore the Test unlock after restarting Electron',
+    )
+    const after = await LibraryStorage.openTest(vault, testProfile, testStorage, undefined, true)
+    assert.equal(after.protection, 'system')
+    assert.ok(protectedMaster.equals(readFileSync(master)))
+    console.log('Windows DPAPI protected restart and remembered Test unlock passed')
+  } else
+    assert.ok((await app.evaluate(() => globalThis.__resonaSmokeKeyStoreCalls)).includes('decrypt'))
   await app.close()
   app = await launch(true)
   await denyKeyStore(app)
@@ -671,8 +1136,34 @@ try {
           .locator('.recorder.live button[aria-label="Pause"]:enabled')
           .waitFor({ timeout: 10000 })
         await delay(800)
+        await checkWindowsTitleBar(app, again)
+        const session = (await invoke({ op: 'snapshot' })).active.entryId
+        const switchTo = async (apps) => {
+          await invoke({
+            op: 'switchInput',
+            id: session,
+            input: { apps, pid: apps[0]?.pid ?? 0, mic: false, name: apps[0]?.name ?? '' },
+          })
+          const next = await invoke({ op: 'snapshot' })
+          assert.equal(next.active.entryId, session)
+          assert.deepEqual(next.activeInput.input.apps, apps)
+          assert.equal(next.active.hasMic, false)
+          await delay(600)
+        }
+        await switchTo([])
+        await switchTo([source])
+        console.log('Windows live WASAPI app to desktop and back passed')
         await again.getByRole('button', { name: 'Pause', exact: true }).click()
         await again.getByRole('button', { name: 'Resume', exact: true }).click()
+        await invoke({ op: 'mini' })
+        const liveMini =
+          app.windows().find((w) => w.url().endsWith('#mini')) ??
+          (await app.waitForEvent('window', { predicate: (w) => w.url().endsWith('#mini') }))
+        await liveMini.locator('.recording-workspace.floating').waitFor({ timeout: 10000 })
+        await liveMini.waitForFunction(() => !document.hidden)
+        await checkWindowsCompactPixels(app, liveMini, hosted)
+        await liveMini.evaluate(() => window.resona.invoke({ op: 'library' }))
+        await again.waitForFunction(() => !document.hidden)
         await delay(600)
       } finally {
         await invoke({ op: 'stop' })

@@ -1,18 +1,23 @@
 import { t } from './i18n'
-import { listModels } from '../speech'
+import { engineLabel, type MeetingPerformance } from '../speech/backend'
+import { resolveModel } from '../speech/models'
 import { byTime, noSpeechMessage, dictationText, transcript, type Settings } from './domain'
 import { cleanupDictation } from './dictation-cleanup'
 import { recognize, type DictationDraft } from './recognize'
 import type { Vault } from './vault'
 import { analysisNotes, analyze } from './analysis'
+import { analyzedDescription } from './recording-description'
 import { customTypeNames, topicKey } from './objects'
-import { newSuggestions } from './suggestions'
+import { applySuggestions } from './suggestions'
 import { vocabularyReplacer } from './vocabulary'
 export { noSpeechMessage } from './domain'
 export const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err))
+const automaticAnalysis = (p: Settings) => p.autoIndex && !!p.keys[p.provider]?.trim()
 export class Jobs {
   readonly transcribing = new Set<string>()
   readonly progress: Record<string, number> = {}
+  readonly devices: Record<string, import('../speech/backend').SpeechDevice> = {}
+  declare lastMeetingPerformance?: MeetingPerformance
   readonly analyzing = new Set<string>()
   private jobs: Promise<void> = Promise.resolve()
   private dictations: Promise<void> = Promise.resolve()
@@ -74,31 +79,33 @@ export class Jobs {
       const prefs = this.vault.prefs
       const pending = now.suggestions ?? []
       const known = new Map(pending.map((item) => [topicKey(item), item.id]))
-      const fresh =
-        p.objectMode === 'off' || !data.objects.length
-          ? []
-          : newSuggestions(data.objects, this.vault.all(), prefs)
+      const knownLinks = new Map(pending.filter((t) => t.existingId).map((t) => [t.existingId, t.id]))
       const automatic = prefs.objectMode === 'automatic' && p.objectMode === 'automatic'
-      // A repeated analysis must not discard, duplicate or auto-approve a previous review.
-      const aliases = new Map(fresh.map((item) => [item.id, known.get(topicKey(item))]))
-      const incoming = fresh
+      // Keep outstanding reviews and their IDs when a recording is analyzed again.
+      const aliases = new Map(
+        data.objects.map((item) => [
+          item.id,
+          (item.existingId && knownLinks.get(item.existingId)) || known.get(topicKey(item)),
+        ]),
+      )
+      const incoming = data.objects
         .filter((item) => !aliases.get(item.id))
-        .map((item) => ({
-          ...item,
-          related: item.related?.flatMap((id) => {
-            const pendingId = aliases.get(id)
-            return pendingId ? (automatic ? [] : [pendingId]) : [id]
-          }),
-        }))
-      const remaining = automatic ? pending : [...pending, ...incoming]
+        .map((item) => ({ ...item, related: item.related?.map((id) => aliases.get(id) ?? id) }))
+      const proposals = [...pending, ...incoming]
+      const { objects, objectLinks, suggestions } =
+        automatic && incoming.length
+          ? applySuggestions({ ...now, suggestions: proposals }, incoming, pending)
+          : { ...now, suggestions: proposals.length ? proposals : undefined }
       this.vault.update(id, {
         notes,
+        ...analyzedDescription(now, data.description),
         ...(now.titleSource === 'default' && data.title
           ? { title: data.title, titleSource: 'ai' as const }
           : {}),
         analysisSummary: data.notes && notes.includes(data.notes) ? data.notes : now.analysisSummary,
-        objects: automatic ? [...now.objects, ...incoming] : now.objects,
-        suggestions: remaining.length ? remaining : undefined,
+        objects,
+        objectLinks,
+        suggestions,
       })
     } catch (error) {
       if (!signal.aborted) throw error
@@ -129,7 +136,7 @@ export class Jobs {
       !completed ||
       signal.aborted ||
       this.vault.get(id).status !== 'ready' ||
-      !this.vault.prefs.autoIndex
+      !automaticAnalysis(this.vault.prefs)
     )
       return
     stage('analyzing')
@@ -169,6 +176,7 @@ export class Jobs {
       if (this.transcriptionControllers.get(id) === controller) {
         this.transcriptionControllers.delete(id)
         delete this.progress[id]
+        delete this.devices[id]
         this.transcribing.delete(id)
         this.onProgress(this.progress)
         this.update()
@@ -202,10 +210,11 @@ export class Jobs {
         workSignal.throwIfAborted()
         const e = this.vault.get(id)
         const model = e.kind === 'dictation' ? p.dictation : p.meeting
-        const local = (await listModels(this.dir)).find((m) => m.id === model)
+        // Avoid opening every unrelated weight file on the path to insertion.
+        const installed = model === 'openai' || (await resolveModel(this.dir, model))
         workSignal.throwIfAborted()
         if (
-          !local?.installed ||
+          !installed ||
           (model === 'openai' && (!p.keys.openai || this.vault.prefs.meeting !== 'openai'))
         ) {
           const message =
@@ -218,6 +227,19 @@ export class Jobs {
           this.vault.update(id, { status: 'pending', message })
           if (insert) this.notice(message)
           return
+        }
+        const startedAt = performance.now()
+        const stats: MeetingPerformance = {
+          durationMs: e.duration,
+          elapsedMs: 0,
+          encodeMs: 0,
+          decodeMs: 0,
+          peakWorkerRss: 0,
+          parallel: 0,
+          recognizeMs: 0,
+          separationMs: 0,
+          vadMs: 0,
+          devices: [],
         }
         const segments = await recognize(
           this.vault,
@@ -234,10 +256,49 @@ export class Jobs {
           },
           await draft?.finish(p),
           workSignal,
+          {
+            // Validate the GGUF once per recording, not once per VAD region.
+            localPath: typeof installed === 'string' ? installed : undefined,
+            stats:
+              typeof __RESONA_TEST_TOOLS__ !== 'undefined' && __RESONA_TEST_TOOLS__ ? stats : undefined,
+            onDevice: (device) => {
+              if (workSignal.aborted || kind === 'dictation' || model !== 'gigaam4') return
+              if (device.measured) {
+                stats.encodeMs += device.measured.encodeMs
+                stats.decodeMs += device.measured.decodeMs
+                stats.peakWorkerRss = Math.max(stats.peakWorkerRss, device.measured.rss)
+                stats.parallel = Math.max(stats.parallel, device.measured.parallel)
+                const name = engineLabel(device) + ' · ' + device.device
+                if (!stats.devices.includes(name)) stats.devices.push(name)
+                stats.fallback ??= device.fallback
+                return
+              }
+              const previous = this.devices[id]
+              if (
+                previous?.device === device.device &&
+                previous.backend === device.backend &&
+                previous.stage === device.stage &&
+                previous.fallback === device.fallback
+              )
+                return
+              this.devices[id] = device
+              this.update()
+            },
+          },
         )
         workSignal.throwIfAborted()
         if (!segments.some((segment) => segment.text.trim())) throw Error(noSpeechMessage)
-        const replace = vocabularyReplacer(this.vault.prefs.vocabulary)
+        if (
+          typeof __RESONA_TEST_TOOLS__ !== 'undefined' &&
+          __RESONA_TEST_TOOLS__ &&
+          stats.devices.length
+        ) {
+          stats.elapsedMs = performance.now() - startedAt
+          this.lastMeetingPerformance = stats
+        }
+        const replace = vocabularyReplacer(
+          this.vault.prefs.showVocabulary ? this.vault.prefs.vocabulary : [],
+        )
         const ordered = segments.sort(byTime)
         const originalDictation = e.kind === 'dictation' ? dictationText(ordered) : undefined
         let prepared = ordered.map((segment) => ({ ...segment, text: replace(segment.text) }))
@@ -256,7 +317,7 @@ export class Jobs {
         if (insert) insert(transcript(next))
         if (!external && e.kind !== 'dictation')
           this.notice(t('Расшифровка готова', 'Transcription complete') + ' · ' + next.title)
-        autoIndex = !external && this.vault.prefs.autoIndex && e.kind !== 'dictation'
+        autoIndex = !external && automaticAnalysis(this.vault.prefs) && e.kind !== 'dictation'
       } catch (err) {
         if (workSignal.aborted) return
         const message = errorText(err)

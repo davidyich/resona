@@ -1,8 +1,17 @@
 import { dictationChoices, modelRating, meetingChoices } from './model-accuracy'
 import { StartupSettings } from './startup-settings'
-import { LibraryFolder, DataRemoval } from './library-settings'
+import { VoiceFeatures } from './voice-features'
+import {
+  ModelInstallButton,
+  ModelRemovalDialog,
+  ModelRemoveButton,
+  type ModelRemoval,
+} from './model-actions'
+import { LibraryFolder, DataRemoval, TestWorkspace } from './library-settings'
 import { DictationCleanupSettings } from './dictation-cleanup-settings'
 import { SummarySettings, Reasoning } from './summary-settings'
+import { RecipeSettings } from './recipe-settings'
+import { DictationInsertionSettings } from './dictation-insertion-settings'
 import { Spinner } from './spinner'
 import { DataSettings } from './sync-setup'
 import { AccessGuide, type AccessKind } from './access-guide'
@@ -11,6 +20,11 @@ import './access-permissions.css'
 import { Appearance } from './appearance'
 import { PromptField } from './prompt-field'
 import { TopicTypes } from './topic-types'
+import { TopicSymbol } from './topic-symbol'
+import { analysisTypes, customTypeNames, topicTypeKey } from '../desktop/objects'
+import { remapAnalysisTypes } from '../desktop/topic-types'
+import { speechDefaultsForLanguage } from '../speech/types'
+import { refreshSettings, settingsChanges } from './settings-draft'
 import { SectionOrder } from './section-order'
 import {
   isDefaultSummaryPrompt,
@@ -21,11 +35,12 @@ import {
   summaryPromptFor,
   translateMessage,
 } from '../desktop/i18n'
-import { DictationBindings, Shortcut } from './shortcut'
-import { Select } from './controls'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { DictationBindings, DictationRows, Shortcut } from './shortcut'
+import { Select, usePanel } from './controls'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   Check,
+  ChevronDown,
   X,
   Mic,
   Volume2,
@@ -35,11 +50,10 @@ import {
   RefreshCw,
   Trash2,
   CircleAlert,
-  CircleHelp,
   AudioLines,
   Link2,
 } from 'lucide-react'
-import { defaults } from '../desktop/domain'
+import { defaults, objectLabels } from '../desktop/domain'
 import { mergeProviderPreferences } from '../desktop/provider-settings'
 import type { AccessState, Probe, ProbeResult } from '../desktop/domain'
 import type { Snapshot, Preferences, Secrets, Provider, Model } from '../desktop/domain'
@@ -52,8 +66,8 @@ export const settingsTabs = {
   get appearance() {
     return t('Оформление', 'Appearance')
   },
-  get sections() {
-    return t('Разделы', 'Sections')
+  get features() {
+    return t('Функции', 'Features')
   },
   get voice() {
     return t('Голос', 'Voice')
@@ -65,11 +79,11 @@ export const settingsTabs = {
     return t('Данные', 'Data')
   },
 }
-export type SettingsTab = keyof typeof settingsTabs
+export type SettingsTab = keyof typeof settingsTabs | 'testing'
 type SpeechKind = 'dictation' | 'meeting'
 type ModelChoice = { kind: SpeechKind; id: Preferences[SpeechKind] }
-function localModels(): [Model, string][] {
-  return [
+function localModels(installed: ReadonlySet<Model>, showLegacy: boolean) {
+  const choices: [Model, string][] = [
     [
       'gigaam4',
       t(
@@ -77,7 +91,6 @@ function localModels(): [Model, string][] {
         'Meetings and dictation in Russian and English · Q8',
       ),
     ],
-    ['gigaam', t('Встречи и диктовка на русском · Q8', 'Russian meetings and dictation · Q8')],
     [
       'whisperTurbo',
       t(
@@ -101,6 +114,8 @@ function localModels(): [Model, string][] {
       ),
     ],
   ]
+  if (showLegacy) choices.push(['gigaam', t('Предыдущая версия', 'Legacy version')])
+  return choices.sort(([a], [b]) => Number(installed.has(b)) - Number(installed.has(a)))
 }
 
 function Row({ title, sub, children }: { title: string; sub?: ReactNode; children: ReactNode }) {
@@ -111,6 +126,153 @@ function Row({ title, sub, children }: { title: string; sub?: ReactNode; childre
         {sub && <small>{sub}</small>}
       </span>
       {children}
+    </div>
+  )
+}
+function AnalysisTypes({
+  s,
+  draft,
+  patch,
+  sections,
+}: {
+  s: Snapshot
+  draft: Preferences
+  patch: (p: Partial<Preferences>) => void
+  sections: () => void
+}) {
+  const [open, setOpen] = useState(false)
+  const { group, trigger, panel } = usePanel(open, () => setOpen(false))
+  const excluded = draft.excludedAnalysisTypes
+  const customTypes = useMemo(
+    () => customTypeNames(s.entries, s.prefs.topicStyles),
+    [s.entries, s.prefs.topicStyles],
+  )
+  const choices = [
+    ...analysisTypes.map((key) => ({ key, label: objectLabels[key] })),
+    ...customTypes.map((label) => ({
+      key: topicTypeKey({ type: 'custom', customType: label }),
+      label,
+    })),
+  ]
+  const visible = (key: string) => (key === 'task' ? draft.showTasks : draft.showObjects)
+  const selected = choices.filter(({ key }) => visible(key) && !excluded.includes(key))
+  const any = selected.length > 0
+  const caption = !any
+    ? t('Ничего не выбрано', 'None selected')
+    : selected.length === choices.length
+      ? t('Все типы', 'All types')
+      : selected.length === 1
+        ? selected[0].label
+        : t(
+            `Выбрано ${selected.length} из ${choices.length}`,
+            `${selected.length} of ${choices.length} selected`,
+          )
+  const hidden = !draft.showObjects || !draft.showTasks
+  const title = t('Что извлекать', 'What to extract')
+  return (
+    <div className="analysis-extraction" role="group" aria-label={title}>
+      <Row
+        title={title}
+        sub={
+          hidden
+            ? t(
+                'Чтобы выбрать недоступные типы, включите их разделы.',
+                'Enable hidden sections to select their types.',
+              )
+            : any
+              ? t(
+                  'Выбор действует со следующего анализа. Сохранённые объекты останутся в библиотеке.',
+                  'Applies to future analyses. Saved objects stay in your library.',
+                )
+              : t(
+                  'Без выбранных типов останется только выжимка.',
+                  'With no types selected, you’ll get just the summary.',
+                )
+        }
+      >
+        <div className="rs-control rs-select analysis-types-select" ref={group}>
+          <button
+            type="button"
+            className="rs-trigger"
+            ref={trigger}
+            aria-label={title}
+            aria-haspopup="dialog"
+            aria-expanded={open}
+            onClick={() => setOpen(!open)}
+            onKeyDown={(event) => {
+              if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                event.preventDefault()
+                const last = event.key === 'ArrowUp'
+                setOpen(true)
+                requestAnimationFrame(() => {
+                  const inputs = panel.current?.querySelectorAll<HTMLInputElement>('input:enabled')
+                  inputs?.[last ? inputs.length - 1 : 0]?.focus({ preventScroll: true })
+                })
+              }
+            }}
+          >
+            <span>{caption}</span>
+            <ChevronDown size={14} aria-hidden />
+          </button>
+          {open && (
+            <div
+              ref={panel}
+              popover="manual"
+              role="dialog"
+              aria-label={title}
+              className="rs-popover analysis-types-popover"
+              onKeyDown={(event) => {
+                if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
+                event.preventDefault()
+                const inputs = Array.from(
+                  panel.current?.querySelectorAll<HTMLInputElement>('input:enabled') ?? [],
+                )
+                if (!inputs.length) return
+                const index = inputs.indexOf(document.activeElement as HTMLInputElement)
+                const target =
+                  event.key === 'Home'
+                    ? 0
+                    : event.key === 'End'
+                      ? inputs.length - 1
+                      : (index + (event.key === 'ArrowDown' ? 1 : -1) + inputs.length) % inputs.length
+                inputs[target]?.focus()
+              }}
+            >
+              {choices.map(({ key, label }) => (
+                <label
+                  className="analysis-type-option"
+                  key={key}
+                  data-hidden={!visible(key)}
+                  title={s.prefs.topicStyles.find((style) => style.key === key)?.description}
+                >
+                  <input
+                    type="checkbox"
+                    disabled={!visible(key)}
+                    checked={visible(key) && !excluded.includes(key)}
+                    onChange={(event) =>
+                      patch({
+                        excludedAnalysisTypes: event.target.checked
+                          ? excluded.filter((type) => type !== key)
+                          : [...excluded, key],
+                      })
+                    }
+                  />
+                  <span className="analysis-type-check" aria-hidden="true">
+                    <Check size={13} strokeWidth={3} />
+                  </span>
+                  <TopicSymbol typeKey={key} styles={s.prefs.topicStyles} />
+                  <span>{label}</span>
+                </label>
+              ))}
+              {hidden && (
+                <button type="button" className="analysis-types-sections" onClick={sections}>
+                  {t('Настроить функции', 'Manage features')}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      </Row>
     </div>
   )
 }
@@ -149,7 +311,9 @@ export function Access({
   s,
   done,
   onListen,
+  children,
 }: {
+  children?: ReactNode
   s: AccessState
   done?: () => void
   onListen?: (listen: boolean) => void
@@ -173,6 +337,15 @@ export function Access({
     }
   }, [s.mac])
   const pending = checking || requesting
+  const bindings = {
+    hotkey: s.prefs.hotkey,
+    handsFreeHotkey: s.prefs.handsFreeHotkey,
+    mac: s.mac,
+    native: s.permissions.keys,
+    disabled: pending,
+    change: (mode: 'hold' | 'handsFree', value: string) =>
+      void call({ op: 'dictationShortcut', mode, value }),
+  }
   useEffect(() => {
     if (!s.mac || s.outsideApplications || pending) return
     // macOS can apply an authorization after the window regains focus.
@@ -184,7 +357,10 @@ export function Access({
     function recheck() {
       clear()
       const waiting =
-        s.prefs.listen !== false && !s.permissions.hook && s.permissions.issue !== 'failed'
+        !s.permissions.shortcutsReserved &&
+        s.prefs.listen !== false &&
+        !s.permissions.hook &&
+        s.permissions.issue !== 'failed'
       for (const delay of waiting ? [500, 1800] : [650])
         timers.push(
           window.setTimeout(() => {
@@ -198,7 +374,15 @@ export function Access({
       clear()
       window.removeEventListener('focus', recheck)
     }
-  }, [s.mac, s.outsideApplications, pending, s.prefs.listen, s.permissions.hook, s.permissions.issue])
+  }, [
+    s.mac,
+    s.permissions.shortcutsReserved,
+    s.outsideApplications,
+    pending,
+    s.prefs.listen,
+    s.permissions.hook,
+    s.permissions.issue,
+  ])
   async function allow(what: AccessKind) {
     setRequesting(true)
     try {
@@ -208,14 +392,15 @@ export function Access({
       setRequesting(false)
     }
   }
-  const help = !first && s.mac && (
-    <IconButton
-      label={t('Помощь с доступом', 'Permission help')}
+  const help = (
+    <button
+      type="button"
+      className="secondary guide-launch"
       disabled={pending}
       onClick={() => showGuide('help')}
     >
-      <CircleHelp size={16} />
-    </IconButton>
+      {t('Настроить по шагам', 'Step-by-step setup')}
+    </button>
   )
   const fields = [
     {
@@ -251,7 +436,7 @@ export function Access({
     s.outsideApplications &&
     fields.some(({ id }) =>
       id === 'keys'
-        ? s.prefs.listen !== false && !s.permissions.hook
+        ? !s.permissions.shortcutsReserved && s.prefs.listen !== false && !s.permissions.hook
         : !s.verified[id] && s.permissions[id] !== 'granted',
     )
   async function check(onError?: (message: string) => void) {
@@ -268,10 +453,11 @@ export function Access({
           <h1>{t('Разрешения', 'Permissions')}</h1>
           <p>
             {t(
-              'Проверка звука необязательна. Перезапустите Resona, если система попросит.',
-              'The audio test is optional. Restart Resona if prompted.',
+              'Микрофон нужен для вашего голоса, системный звук для собеседников. Можно настроить их по очереди.',
+              'The microphone captures your voice. System audio captures other people. Set them up one at a time.',
             )}
           </p>
+          {help}
         </>
       )}
       {!first && (
@@ -291,6 +477,25 @@ export function Access({
       )}
       <div className="group permission-list">
         {fields.map(({ id, label, hint, Icon }) => {
+          if (s.permissions.shortcutsReserved && id === 'keys')
+            return (
+              <div key={id} className="permission-item">
+                <div className="permission row">
+                  <span className="icon-chip" aria-hidden>
+                    <Icon size={20} />
+                  </span>
+                  <span>
+                    <strong>{t('Горячие клавиши', 'Keyboard shortcuts')}</strong>
+                    <small>
+                      {t(
+                        'Сейчас сочетания клавиш работают в основной Resona. Когда вы выйдете из неё, они переключатся на Resona Test.',
+                        'The regular Resona app is using the shortcuts. Quit it to use them in Resona Test.',
+                      )}
+                    </small>
+                  </span>
+                </div>
+              </div>
+            )
           const verified = id === 'keys' ? s.permissions.hook : s.signal[id]
           const silent = id !== 'keys' && s.verified[id] && !s.signal[id]
           const allowed = id === 'keys' ? s.permissions.keys : s.permissions[id] === 'granted'
@@ -412,7 +617,7 @@ export function Access({
           {checking ? t('Проверяем', 'Checking') : t('Проверить звук', 'Check audio')}
         </button>
       </div>
-      {onListen && (
+      {!s.permissions.shortcutsReserved && onListen && (
         <>
           <h2>{t('Диктовка', 'Dictation')}</h2>
           <div className="group">
@@ -426,17 +631,27 @@ export function Access({
           </div>
         </>
       )}
-      {!locked && s.prefs.listen !== false && (
-        <DictationBindings
-          hotkey={s.prefs.hotkey}
-          handsFreeHotkey={s.prefs.handsFreeHotkey}
-          mac={s.mac}
-          native={s.permissions.keys}
-          disabled={pending}
-          change={(mode, value) => void call({ op: 'dictationShortcut', mode, value })}
-        />
-      )}
-      {!locked && s.mac && s.prefs.listen !== false && (
+      {!s.permissions.shortcutsReserved &&
+        !locked &&
+        (s.prefs.listen !== false || children) &&
+        (onListen ? (
+          <>
+            <h2>{t('Горячие клавиши', 'Keyboard shortcuts')}</h2>
+            <p className="hint">
+              {t(
+                'Сочетания работают и в других приложениях.',
+                'These shortcuts also work in other apps.',
+              )}
+            </p>
+            <div className="group recording-bindings">
+              {s.prefs.listen !== false && <DictationRows {...bindings} />}
+              {children}
+            </div>
+          </>
+        ) : (
+          <DictationBindings {...bindings} />
+        ))}
+      {!s.permissions.shortcutsReserved && !locked && s.mac && s.prefs.listen !== false && (
         <div className="fn-advice hint">
           <span>
             {t(
@@ -454,8 +669,13 @@ export function Access({
         <AccessGuide
           s={s}
           recover={guide === 'help' ? undefined : guide}
-          check={check}
-          checking={checking}
+          initial={
+            first
+              ? { goal: 'access', step: guide === 'help' ? 'mic' : guide }
+              : guide === 'help'
+                ? undefined
+                : { goal: guide === 'system' ? 'meeting' : 'dictation', step: guide }
+          }
           close={() => showGuide(undefined)}
         />
       )}
@@ -480,10 +700,16 @@ export function Settings({
     [keys, change] = useState<Partial<Secrets>>({})
   const [testing, test] = useState<Probe>()
   const [managingTypes, manageTypes] = useState(false)
-  const [removing, askRemoval] = useState<Model>()
+  const [removing, askRemoval] = useState<ModelRemoval>()
   const [download, askDownload] = useState<ModelChoice & { bytes: number }>()
   const [waiting, setWaiting] = useState<Partial<Pick<Preferences, SpeechKind>>>({})
   const resetVersion = useRef(0)
+  const lastPrefs = useRef(s.prefs)
+  useEffect(() => {
+    const previous = lastPrefs.current
+    lastPrefs.current = s.prefs
+    set((draft) => refreshSettings(previous, draft, s.prefs))
+  }, [s.prefs])
   useEffect(() => {
     // A microphone choice from the recorder applies immediately, even with other edits pending.
     set((draft) => (draft.micId === s.prefs.micId ? draft : { ...draft, micId: s.prefs.micId }))
@@ -541,7 +767,6 @@ export function Settings({
       accent,
       glass,
       pinned,
-      voiceNotesEnabled,
       quitToTray,
       repo,
       autoSync,
@@ -649,12 +874,11 @@ export function Settings({
     invalidate()
     set((current) => ({ ...current, ...p }))
   }
-  const changed =
-    Object.keys(keys).length > 0 ||
-    JSON.stringify(editable(s.prefs)) !== JSON.stringify(editable(draft))
+  const changes = settingsChanges(editable(s.prefs), editable(draft))
+  const changed = Object.keys(keys).length > 0 || Object.keys(changes).length > 0
   async function save() {
     setSaving(true)
-    const success = await call<boolean>({ op: 'settings', prefs: editable(draft), keys })
+    const success = await call<boolean>({ op: 'settings', prefs: changes, keys })
     if (success) {
       change({})
       toast(t('Настройки сохранены', 'Settings saved'))
@@ -673,7 +897,7 @@ export function Settings({
             placeholder={
               exists
                 ? t('Сохранён · введите для замены', 'Saved · enter a replacement')
-                : t('Не задан', 'Not set')
+                : t('Вставьте сюда ключ', 'Paste your API key here')
             }
             value={keys[id] ?? ''}
             aria-label={label}
@@ -701,11 +925,10 @@ export function Settings({
     if (!installed || version !== resetVersion.current) return
     // Keep edits made while downloading, including a change of speech language.
     invalidate()
-    set((current) =>
-      id === 'gigaam' && current.language === 'en' ? current : { ...current, [kind]: id },
-    )
+    set((current) => ({ ...current, [kind]: id, [kind + 'Chosen']: true }))
   }
   const installed = new Set(s.models.filter((model) => model.installed).map((model) => model.id))
+  const showLegacy = s.models.some((m) => m.id === 'gigaam' && (m.installed || m.detached))
   function modelPicker(kind: SpeechKind) {
     const title =
       kind === 'dictation' ? t('Диктовка', 'Dictation') : t('Встречи и заметки', 'Meetings and notes')
@@ -726,22 +949,25 @@ export function Settings({
         </Row>
       )
     const missing = (id: string) => s.models.find((m) => m.id === id && id !== 'openai' && !m.installed)
-    const incompatible = (id: string) => id === 'gigaam' && draft.language === 'en'
     function choose(value: string) {
       const id = options.find((option) => option === value)
-      if (!id || incompatible(id)) return
+      if (!id) return
       const info = missing(id)
       if (info) {
-        if (s.downloads[id] != null) void downloadAndChoose({ kind, id })
+        if (info.detached || s.downloads[id] != null) void downloadAndChoose({ kind, id })
         else askDownload({ kind, id, bytes: info.bytes })
-      } else if (selected !== id) patch({ [kind]: id })
+      } else patch({ [kind]: id, [kind + 'Chosen']: true })
     }
     const description =
       selected === 'openai'
         ? t('Аудио отправляется в OpenAI', 'Audio is sent to OpenAI')
-        : missing(selected)
-          ? t('Выберите модель, чтобы скачать', 'Select a model to download it')
-          : t('На устройстве', 'On device')
+        : selected === 'gigaam' && installed.has(selected)
+          ? t('Сейчас используется GigaAM v3', 'Currently using GigaAM v3')
+          : missing(selected)?.detached
+            ? t('Выберите модель, чтобы подключить', 'Select a model to reconnect it')
+            : missing(selected)
+              ? t('Выберите модель, чтобы скачать', 'Select a model to download it')
+              : t('На устройстве', 'On device')
     return (
       <Row title={title} sub={description}>
         <Select
@@ -751,22 +977,33 @@ export function Settings({
             const progress = info && s.downloads[info.id]
             return (
               <>
-                {info && !incompatible(id) && (
+                {info?.detached ? (
                   <span className="model-option-download">
-                    <Download size={13} aria-label={t('Скачать', 'Download')} />
-                    {progress == null ? modelSize(info.bytes) : Math.floor(progress * 100) + '%'}
+                    <Link2 size={13} /> {t('Из Resona', 'From Resona')}
                   </span>
+                ) : (
+                  info && (
+                    <span className="model-option-download">
+                      <Download size={13} aria-label={t('Скачать', 'Download')} />
+                      {progress == null ? modelSize(info.bytes) : Math.floor(progress * 100) + '%'}
+                    </span>
+                  )
                 )}
                 {modelRating(id, choice)}
               </>
             )
           }}
-          value={selected}
+          value={selected === 'gigaam' ? '' : selected}
           onChange={(event) => choose(event.target.value)}
           onReselect={choose}
         >
+          {selected === 'gigaam' && (
+            <option value="" disabled>
+              {t('Выберите модель', 'Choose a model')}
+            </option>
+          )}
           {options.map((id) => (
-            <option value={id} key={id} disabled={incompatible(id)}>
+            <option value={id} key={id}>
               {modelNames[id]}
             </option>
           ))}
@@ -782,7 +1019,11 @@ export function Settings({
       <div className="model-entry" key={id}>
         <Row
           title={modelNames[id]}
-          sub={description + (info?.bytes ? ' · ' + modelSize(info.bytes) : '')}
+          sub={
+            description +
+            (info?.bytes ? ' · ' + modelSize(info.bytes) : '') +
+            (info?.borrowed || info?.detached ? t(' · Из Resona', ' · From Resona') : '')
+          }
         >
           <div className="model-tools">
             {info?.installed && progress == null && probeButton(id)}
@@ -795,14 +1036,7 @@ export function Settings({
                 cancel={act({ op: 'cancelInstall', id })}
               />
             ) : !info?.installed ? (
-              <button
-                className="secondary"
-                aria-label={t('Скачать ', 'Download ') + modelNames[id]}
-                onClick={act({ op: 'install', id })}
-              >
-                <Download />
-                {t('Скачать', 'Download')}
-              </button>
+              <ModelInstallButton id={id} detached={info?.detached} />
             ) : selected ? (
               <span className="good">
                 <Check size={15} />
@@ -810,13 +1044,11 @@ export function Settings({
               </span>
             ) : null}
             {info?.installed && progress == null && (
-              <IconButton
-                label={t('Удалить с устройства ', 'Remove from device · ') + modelNames[id]}
+              <ModelRemoveButton
+                info={info}
                 disabled={!!testing || !!s.active || !!s.queue.length}
-                onClick={() => askRemoval(id)}
-              >
-                <Trash2 size={15} />
-              </IconButton>
+                remove={askRemoval}
+              />
             )}
           </div>
         </Row>
@@ -837,51 +1069,6 @@ export function Settings({
       </p>
     )
   }
-  function voiceModel(id: 'silero' | 'sortformer', title: string, description: string) {
-    const installed = !!s.models.find((item) => item.id === id)?.installed
-    const progress = s.downloads[id]
-    const checked = id === 'silero' ? draft.silence : draft.separate
-    return (
-      <div className="voice-model">
-        <Row title={title} sub={description}>
-          <div className="voice-model-controls">
-            {progress != null ? (
-              <ModelDownloadProgress
-                compact
-                fraction={progress}
-                speed={s.downloadSpeeds?.[id]}
-                label={modelNames[id]}
-                cancel={act({ op: 'cancelInstall', id })}
-              />
-            ) : installed ? (
-              probeButton(id)
-            ) : (
-              <button className="secondary" onClick={act({ op: 'install', id })}>
-                <Download /> {t('Скачать', 'Download')}
-              </button>
-            )}
-            <Toggle
-              label={title}
-              checked={installed && checked}
-              disabled={!installed}
-              onChange={(value) => patch(id === 'silero' ? { silence: value } : { separate: value })}
-            />
-            {installed && progress == null && (
-              <IconButton
-                label={t('Удалить с устройства ', 'Remove from device · ') + modelNames[id]}
-                disabled={!!testing || !!s.active || !!s.queue.length}
-                onClick={() => askRemoval(id)}
-              >
-                <Trash2 size={15} />
-              </IconButton>
-            )}
-          </div>
-        </Row>
-        {report(id)}
-      </div>
-    )
-  }
-
   return (
     <div className="settings">
       {download && (
@@ -912,60 +1099,79 @@ export function Settings({
         </Modal>
       )}
       {removing && (
-        <Modal
-          title={t('Переместить модель в корзину?', 'Move model to trash?')}
+        <ModelRemovalDialog
+          model={removing}
           close={() => askRemoval(undefined)}
-        >
-          <p className="hint">
-            {modelNames[removing]} · {modelSize(s.models.find((m) => m.id === removing)!.bytes)}
-            <br />
-            {t(
-              'Записи и тексты сохранятся. Модель можно скачать снова.',
-              'Recordings and transcripts will stay here. You can download the model again.',
-            )}
-          </p>
-          <div className="actions">
-            <button className="secondary" onClick={() => askRemoval(undefined)}>
-              {t('Отменить', 'Cancel')}
-            </button>
-            <button
-              className="primary danger"
-              onClick={async () => {
-                const id = removing
-                askRemoval(undefined)
-                if (await call<boolean>({ op: 'removeModel', id })) {
-                  invalidate()
-                  toast(t('Модель перемещена в корзину', 'Model moved to trash'))
-                }
-              }}
-            >
-              {t('В корзину', 'Move to trash')}
-            </button>
-          </div>
-        </Modal>
+          onRemoved={invalidate}
+        />
       )}
       <div ref={tabs} className="tabs">
-        {(Object.keys(settingsTabs) as SettingsTab[]).map((t) => (
+        {(Object.keys(settingsTabs) as (keyof typeof settingsTabs)[]).map((t) => (
           <button key={t} aria-pressed={tab === t} onClick={() => select(t)}>
             {settingsTabs[t]}
           </button>
         ))}
+        {__RESONA_TEST_TOOLS__ && s.testBuild && (
+          <button aria-pressed={tab === 'testing'} onClick={() => select('testing')}>
+            {t('Тестирование', 'Testing')}
+          </button>
+        )}
       </div>
       <section key={tab} className="settings-scroll settings-layout" data-settings-tab={tab}>
         {tab === 'appearance' && (
           <Appearance prefs={s.prefs} change={(patch) => void call({ op: 'settings', prefs: patch })} />
         )}
-        {tab === 'sections' && (
+        {__RESONA_TEST_TOOLS__ && s.testBuild && tab === 'testing' && (
+          <TestWorkspace s={s} dirty={changed || saving || !!testing} />
+        )}
+        {tab === 'features' && (
           <>
-            <SectionOrder prefs={draft} patch={patch} />
+            <h2>{t('Режимы записи', 'Recording modes')}</h2>
             <div className="group">
-              <Row title={t('Типы объектов', 'Object types')}>
-                <button className="secondary" onClick={() => manageTypes(true)}>
-                  {t('Настроить', 'Customize')}
-                </button>
-              </Row>
+              {(
+                [
+                  [
+                    'meetingsEnabled',
+                    t('Запись встреч', 'Record meetings'),
+                    t('Микрофон и звук приложений.', 'Microphone and app audio.'),
+                  ],
+                  [
+                    'voiceNotesEnabled',
+                    t('Голосовые заметки', 'Voice notes'),
+                    t('Запись только с микрофона.', 'Record from the microphone.'),
+                  ],
+                ] as const
+              ).map(([key, title, sub]) => (
+                <Row key={key} title={title} sub={sub}>
+                  <Toggle
+                    label={title}
+                    checked={draft[key]}
+                    onChange={(value) => patch({ [key]: value })}
+                  />
+                </Row>
+              ))}
             </div>
-            {managingTypes && <TopicTypes s={s} close={() => manageTypes(false)} />}
+            <SectionOrder prefs={draft} patch={patch} />
+            {s.prefs.showObjects && (
+              <div className="group sections-types">
+                <Row title={t('Типы объектов', 'Object types')}>
+                  <button className="secondary" onClick={() => manageTypes(true)}>
+                    {t('Настроить', 'Customize')}
+                  </button>
+                </Row>
+              </div>
+            )}
+            {s.prefs.showObjects && managingTypes && (
+              <TopicTypes
+                s={s}
+                close={() => manageTypes(false)}
+                changed={(_from, _to, change) =>
+                  patch({
+                    excludedAnalysisTypes: remapAnalysisTypes(draft.excludedAnalysisTypes, change),
+                  })
+                }
+              />
+            )}
             <div className="sections-actions">
               <p className="hint">
                 {t(
@@ -998,32 +1204,30 @@ export function Settings({
         )}
         {tab === 'access' && (
           <>
-            <Access s={s} onListen={(listen) => void call({ op: 'settings', prefs: { listen } })} />
-            <h2>{t('Встречи', 'Meetings')}</h2>
-            <div className="group">
-              {(
-                [
-                  ['start', t('Начать запись', 'Start recording')],
-                  ['pause', t('Пауза и продолжение', 'Pause or resume')],
-                  ['stop', t('Завершить и сохранить', 'Stop and save')],
-                ] as const
-              ).map(([action, label]) => (
-                <Row key={action} title={label}>
-                  <Shortcut
-                    label={label}
-                    mac={s.mac}
-                    value={draft.meetingKeys[action]}
-                    change={(key) => patch({ meetingKeys: { ...draft.meetingKeys, [action]: key } })}
-                  />
-                </Row>
-              ))}
-            </div>
-            <p className="hint">
-              {t(
-                'Сочетания работают и в других приложениях.',
-                'These shortcuts also work in other apps.',
+            <Access s={s} onListen={(listen) => void call({ op: 'settings', prefs: { listen } })}>
+              {s.prefs.meetingsEnabled && (
+                <>
+                  {(
+                    [
+                      ['start', t('Начать запись встречи', 'Start meeting recording')],
+                      ['pause', t('Пауза и продолжение встречи', 'Pause or resume meeting')],
+                      ['stop', t('Завершить и сохранить встречу', 'Stop and save meeting')],
+                    ] as const
+                  ).map(([action, label]) => (
+                    <Row key={action} title={label}>
+                      <Shortcut
+                        label={label}
+                        mac={s.mac}
+                        value={draft.meetingKeys[action]}
+                        change={(key) =>
+                          patch({ meetingKeys: { ...draft.meetingKeys, [action]: key } })
+                        }
+                      />
+                    </Row>
+                  ))}
+                </>
               )}
-            </p>
+            </Access>
             <StartupSettings
               mac={s.mac}
               prefs={s.prefs}
@@ -1035,24 +1239,6 @@ export function Settings({
         )}
         {tab === 'voice' && (
           <>
-            <h2>{t('Режимы записи', 'Recording modes')}</h2>
-            <div className="group recording-mode-settings">
-              <Row
-                title={t('Голосовые заметки', 'Voice notes')}
-                sub={t(
-                  'Показывать на панели записи режим «Заметка». Он записывает только микрофон.',
-                  'Show Note on the recording bar to record just the microphone.',
-                )}
-              >
-                <Toggle
-                  label={t('Голосовые заметки', 'Voice notes')}
-                  checked={s.prefs.voiceNotesEnabled}
-                  onChange={(voiceNotesEnabled) =>
-                    void call({ op: 'settings', prefs: { voiceNotesEnabled } })
-                  }
-                />
-              </Row>
-            </div>
             <h2>{t('Ввод и язык', 'Input and language')}</h2>
             <div className="group">
               <Row
@@ -1084,15 +1270,18 @@ export function Settings({
                   onChange={(e) =>
                     patch({
                       language: e.target.value as Preferences['language'],
+                      ...speechDefaultsForLanguage(
+                        { ...draft, language: e.target.value as Preferences['language'] },
+                        installed,
+                      ),
                       ...(e.target.value === 'en' && draft.dictation === 'gigaam'
                         ? { dictation: 'parakeet' }
                         : {}),
                       ...(e.target.value === 'en' && draft.meeting === 'gigaam'
                         ? {
                             meeting:
-                              meetingChoices({ ...draft, language: 'en' }).find(
-                                (id) =>
-                                  id !== 'gigaam' && s.models.some((m) => m.id === id && m.installed),
+                              meetingChoices({ ...draft, language: 'en' }).find((id) =>
+                                s.models.some((m) => m.id === id && m.installed),
                               ) ?? 'whisperTurbo',
                           }
                         : {}),
@@ -1105,38 +1294,38 @@ export function Settings({
                 </Select>
               </Row>
             </div>
-            <h2>{t('Паузы и тишина', 'Pauses and silence')}</h2>
-            <div className="group">
-              {voiceModel(
-                'silero',
-                t('Пропускать тишину', 'Skip silence'),
-                t('Silero VAD разделяет речь по паузам.', 'Silero VAD splits speech at pauses.'),
-              )}
-              <Row
-                title={t('Напоминание о тишине', 'Silence reminder')}
-                sub={t(
-                  'Во время встречи, если на обеих дорожках тихо.',
-                  'During a meeting, when both tracks are quiet.',
-                )}
-              >
-                <Select
-                  aria-label={t('Напоминание о тишине', 'Silence reminder')}
-                  value={draft.quietMinutes}
-                  onChange={(e) => patch({ quietMinutes: +e.target.value })}
-                >
-                  <option value={0}>{t('Выключено', 'Off')}</option>
-                  {[2, 5, 10, 15].map((minutes) => (
-                    <option key={minutes} value={minutes}>
-                      {t(`Через ${minutes} мин`, `After ${minutes} min`)}
-                    </option>
-                  ))}
-                </Select>
-              </Row>
-            </div>
             <h2>{t('Модели речи', 'Speech models')}</h2>
             <div className="group voice-pickers">
               {modelPicker('dictation')}
+              <DictationInsertionSettings
+                value={draft.dictationInsertion}
+                onChange={(dictationInsertion) => patch({ dictationInsertion })}
+              />
               {modelPicker('meeting')}
+              {draft.meeting === 'openai' && (
+                <div className="speech-cloud-connection">
+                  <div className="speech-cloud-fields">
+                    {secret('openai', t('Ключ OpenAI', 'OpenAI API key'), null)}
+                    <div className="field">
+                      {t('Модель OpenAI', 'OpenAI model')}
+                      <Select
+                        aria-label={t('Модель OpenAI', 'OpenAI model')}
+                        value={draft.cloudModel}
+                        onChange={(e) => {
+                          const cloudModel = e.target.value
+                          if (cloudModel === 'whisper-1' || cloudModel === 'gpt-transcribe')
+                            patch({ cloudModel })
+                        }}
+                      >
+                        <option value="whisper-1">whisper-1</option>
+                        <option value="gpt-transcribe">gpt-transcribe</option>
+                      </Select>
+                    </div>
+                    {probeButton('openai')}
+                  </div>
+                  {report('openai')}
+                </div>
+              )}
               <Row
                 title={t('Авторасшифровка', 'Automatic transcription')}
                 sub={t(
@@ -1150,48 +1339,26 @@ export function Settings({
                   onChange={(autoTranscribe) => patch({ autoTranscribe })}
                 />
               </Row>
-              {draft.meeting === 'openai' && (
-                <>
-                  <Row title={t('Модель OpenAI', 'OpenAI model')}>
-                    <Select
-                      aria-label={t('Модель OpenAI', 'OpenAI model')}
-                      value={draft.cloudModel}
-                      onChange={(e) =>
-                        patch({ cloudModel: e.target.value as Preferences['cloudModel'] })
-                      }
-                    >
-                      <option value="whisper-1">whisper-1</option>
-                      <option value="gpt-transcribe">gpt-transcribe</option>
-                    </Select>
-                  </Row>
-                  {secret('openai', t('Ключ OpenAI', 'OpenAI API key'), probeButton('openai'))}
-                  {report('openai')}
-                </>
-              )}
             </div>
             <h2>{t('Локальные модели', 'Local models')}</h2>
             <div className="group local-models">
-              {localModels()
-                .sort(([a], [b]) => Number(installed.has(b)) - Number(installed.has(a)))
-                .map(([id, description]) => model(id, description))}
+              {localModels(installed, showLegacy).map(([id, description]) => model(id, description))}
             </div>
-            <h2>{t('Голоса участников', 'Speaker separation')}</h2>
-            <div className="group">
-              {voiceModel(
-                'sortformer',
-                t('Разделять реплики', 'Detect speaker changes'),
-                t(
-                  'Sortformer отмечает смену голоса в системном звуке и файлах без нумерации участников.',
-                  'Sortformer detects voice changes in system audio and files without numbering speakers.',
-                ),
-              )}
-            </div>
+            <VoiceFeatures
+              snapshot={s}
+              draft={draft}
+              patch={patch}
+              probe={probeButton}
+              report={report}
+              remove={askRemoval}
+              testing={!!testing}
+            />
           </>
         )}
         {tab === 'ai' && (
           <>
             <h2>{t('Модель анализа', 'Analysis model')}</h2>
-            {s.libraryProtection === 'plain' && (
+            {s.libraryProtection === 'plain' && !s.previewLibrary && (
               <p className="hint">
                 {t(
                   'API-ключи сохраняются без шифрования. Включить шифрование библиотеки можно в разделе «Данные».',
@@ -1250,8 +1417,8 @@ export function Settings({
               <Row
                 title={t('Чат рядом с поиском', 'Chat alongside search')}
                 sub={t(
-                  'Провайдер получит вопрос, недавнюю переписку и до восьми фрагментов записей и диктовок.',
-                  'Your provider receives the question, recent messages and up to eight recording or dictation excerpts.',
+                  'Провайдер получит вопрос, недавнюю переписку и текст выбранных и связанных записей и объектов. Диктовки исключены.',
+                  'Your provider receives the question, recent messages and text from selected and linked recordings and objects. Dictations are excluded.',
                 )}
               >
                 <Toggle
@@ -1381,8 +1548,9 @@ export function Settings({
                   <option value="automatic">{t('Автоматически', 'Automatic')}</option>
                 </Select>
               </Row>
-            </div>
-            <div className="group">
+              {draft.objectMode !== 'off' && (
+                <AnalysisTypes s={s} draft={draft} patch={patch} sections={() => select('features')} />
+              )}
               <PromptField
                 label={t('Базовый промпт анализа', 'Base analysis prompt')}
                 hint={t(
@@ -1408,29 +1576,61 @@ export function Settings({
               />
             </div>
             <SummarySettings prefs={draft} patch={patch} />
-            <h2>{t('Локальные агенты', 'Local agents')}</h2>
-            <div className="group">
-              <Row
-                title={t('Доступ через CLI', 'CLI access')}
-                sub={t(
-                  'Программы вашей учётной записи смогут читать текст видимых разделов, без аудио и ключей.',
-                  'Programs under your account can read text from visible sections. Audio and keys stay private.',
-                )}
-              >
-                <Toggle
-                  label={t('Доступ через CLI', 'CLI access')}
-                  checked={draft.cliEnabled}
-                  onChange={(cliEnabled) => patch({ cliEnabled })}
-                />
-              </Row>
-            </div>
+            <RecipeSettings prefs={draft} patch={patch} entries={s.entries} />
+            {[
+              ...new Set(
+                Object.values(draft.schedules)
+                  .filter((schedule) => schedule.enabled)
+                  .map((schedule) => schedule.provider),
+              ),
+            ]
+              .filter(
+                (provider) =>
+                  provider !== draft.provider &&
+                  (!draft.assistantEnabled || provider !== draft.assistantProvider) &&
+                  (!draft.dictationCleanup || provider !== draft.cleanupProvider) &&
+                  !s.keys[provider],
+              )
+              .map((provider) => (
+                <div className="group ai-connection" key={provider}>
+                  {secret(
+                    provider,
+                    t('Ключ для выжимок · ', 'Summary API key · ') + providers[provider],
+                    null,
+                  )}
+                </div>
+              ))}
+            {!s.previewLibrary && (
+              <>
+                <h2>{t('Локальные агенты', 'Local agents')}</h2>
+                <div className="group">
+                  <Row
+                    title={t('Доступ через CLI', 'CLI access')}
+                    sub={t(
+                      'Программы вашей учётной записи смогут читать текст видимых разделов, без аудио и ключей.',
+                      'Programs under your account can read text from visible sections. Audio and keys stay private.',
+                    )}
+                  >
+                    <Toggle
+                      label={t('Доступ через CLI', 'CLI access')}
+                      checked={draft.cliEnabled}
+                      onChange={(cliEnabled) => patch({ cliEnabled })}
+                    />
+                  </Row>
+                </div>
+              </>
+            )}
           </>
         )}
         {tab === 'storage' && (
           <>
             <LibraryFolder s={s} />
-            <DataSettings key={s.prefs.repo + String(s.keys.token)} s={s} />
-            <DataRemoval s={s} testing={!!testing} />
+            {!s.previewLibrary && (
+              <>
+                <DataSettings key={s.prefs.repo + String(s.keys.token)} s={s} />
+                {!(s.testBuild && s.originalLibrary) && <DataRemoval s={s} testing={!!testing} />}
+              </>
+            )}
           </>
         )}
       </section>

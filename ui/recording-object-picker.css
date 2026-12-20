@@ -1,0 +1,93 @@
+.recording-object-picker {
+  display: flex;
+  align-items: center;
+}
+.recording-object-picker-panel {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 6px;
+  width: 340px;
+  border: 0;
+  border-radius: 12px;
+  overflow: hidden;
+  font: var(--text-body-small);
+}
+.recording-object-picker-panel:popover-open {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.recording-object-picker-search {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  color: var(--muted);
+}
+.recording-object-picker-search input {
+  width: 100%;
+  min-width: 0;
+  padding: 4px 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+}
+.recording-object-picker-search:focus-within {
+  background: var(--control-hover);
+  border-radius: 7px;
+}
+.recording-object-picker-results {
+  max-height: min(320px, 45vh);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.recording-object-picker-results button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 34px;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.recording-object-picker-results button[aria-selected='true'],
+.recording-object-picker-results button:hover {
+  background: var(--control-hover);
+}
+.recording-object-picker-results button:active {
+  transform: scale(0.98);
+}
+.recording-object-picker-results .topic-icon {
+  flex-shrink: 0;
+}
+.recording-object-picker-results span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+}
+.recording-object-picker-results small {
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 11px;
+}
+.recording-object-picker-results p {
+  margin: 0;
+  padding: 14px 8px;
+  color: var(--muted);
+  font-size: 12px;
+}

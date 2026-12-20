@@ -1,6 +1,6 @@
 import { createCipheriv, createDecipheriv, randomBytes, scrypt } from 'node:crypto'
 
-type Kind = 'manifest' | 'audio'
+type Kind = 'manifest' | 'audio' | 'local-recovery'
 const marker = Buffer.from('ResonaSync1\0')
 const saltSize = 16
 const nonceSize = 12
@@ -26,7 +26,7 @@ export class Envelope {
       throw new Error('Режим шифрования отличается от режима репозитория')
     }
     if (!encrypted) return new Envelope()
-    if (!passphrase.trim()) throw new Error('Введите отдельную фразу шифрования')
+    if (!passphrase.trim()) throw new Error('Введите пароль Resona')
     if (existing && existing.length < headerSize + tagSize) throw new Error('Повреждён манифест Resona')
     const salt = existing?.subarray(marker.length, marker.length + saltSize) ?? randomBytes(saltSize)
     const key = await new Promise<Buffer>((resolve, reject) => {
@@ -69,7 +69,7 @@ export class Envelope {
     try {
       return Buffer.concat([decipher.update(bytes.subarray(headerSize, -tagSize)), decipher.final()])
     } catch {
-      throw new Error('Неверная фраза шифрования или файл Resona повреждён')
+      throw new Error('Неверный пароль Resona или файл Resona повреждён')
     }
   }
 }

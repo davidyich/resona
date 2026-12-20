@@ -18,6 +18,7 @@
 }
 .material-action {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   align-items: center;
   font: var(--text-body-small);
@@ -39,6 +40,19 @@
 }
 .material-action button {
   flex: none;
+  height: 36px;
+}
+dialog:has(.markdown-attachment) {
+  width: 720px;
+}
+.markdown-attachment .rd-note-editor {
+  background: var(--panel);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.markdown-attachment .actions {
+  margin-top: 10px;
+  flex-wrap: wrap;
 }
 .material-action + [role='alert'] {
   margin: 0;

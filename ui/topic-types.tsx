@@ -1,12 +1,13 @@
-import { useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Check, Merge, Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import type { Snapshot } from '../desktop/domain'
 import { t } from '../desktop/i18n'
-import { maxCustomType, normalizeTopicText } from '../desktop/objects'
+import { analysisTypes, maxCustomType, normalizeTopicText } from '../desktop/objects'
 import {
   canReclassify,
   defaultTopicIcon,
   nameIssue,
+  maxTypeDescription,
   typeCatalog,
   topicColors,
   type CatalogType,
@@ -67,11 +68,14 @@ function AppearanceEditor({
   busy: boolean
 }) {
   const current = styles.find((style) => style.key === item?.key)
+  const descriptionId = useId()
+  const [description, setDescription] = useState(current?.description ?? '')
   const [name, setName] = useState(item?.label ?? '')
   const [icon, setIcon] = useState(current?.icon ?? defaultTopicIcon(item?.key ?? 'custom'))
   const [color, setColor] = useState<TopicStyle['color']>(current?.color ?? 'accent')
   const [query, search] = useState('')
   const custom = !item || item.key.startsWith('custom:')
+  const canDescribe = custom || analysisTypes.some((type) => type === item?.key)
   const issue = custom && name !== item?.label ? nameIssue(name, types, item?.key) : undefined
   const filter = normalizeTopicText(query).replaceAll('ё', 'е')
   const choices = topicIcons.filter(({ id, en, ru, keywords }) =>
@@ -85,8 +89,15 @@ function AppearanceEditor({
       className="type-editor"
       onSubmit={(event) => {
         event.preventDefault()
-        if (!busy && !issue)
-          save({ kind: 'save', source: item?.key, name: custom ? name : undefined, icon, color })
+        if (!busy && !issue && (!custom || description.trim()))
+          save({
+            kind: 'save',
+            source: item?.key,
+            name: custom ? name : undefined,
+            description: canDescribe ? description.trim() : undefined,
+            icon,
+            color,
+          })
       }}
     >
       <div className="type-edit-fields">
@@ -107,6 +118,14 @@ function AppearanceEditor({
           )}
         </div>
         {name && issue && <small role="alert">{issue}</small>}
+        {canDescribe && (
+          <TypeDescriptionField
+            value={description}
+            onChange={setDescription}
+            required={custom}
+            id={descriptionId}
+          />
+        )}
         <div
           className="type-colors"
           role="group"
@@ -181,7 +200,11 @@ function AppearanceEditor({
         <button type="button" className="secondary" disabled={busy} onClick={cancel}>
           {t('Отмена', 'Cancel')}
         </button>
-        <button type="submit" className="primary" disabled={!!issue || busy}>
+        <button
+          type="submit"
+          className="primary"
+          disabled={!!issue || busy || (custom && !description.trim())}
+        >
           {item ? t('Сохранить', 'Save') : t('Создать тип', 'Create type')}
         </button>
       </div>
@@ -196,7 +219,7 @@ export function TopicTypes({
 }: {
   s: Snapshot
   close: () => void
-  changed?: (from: string, to: string) => void
+  changed?: (from: string, to: string, change: TopicTypeChange) => void
 }) {
   const styles = s.prefs.topicStyles
   const types = useMemo(() => typeCatalog(s.entries, styles), [s.entries, styles])
@@ -232,6 +255,7 @@ export function TopicTypes({
               : change.name
                 ? 'custom:' + normalizeTopicText(change.name)
                 : change.source,
+          change,
         )
       show()
     }
@@ -385,5 +409,43 @@ export function TopicTypes({
         {error && <small role="alert">{error}</small>}
       </div>
     </Modal>
+  )
+}
+
+export function TypeDescriptionField({
+  value,
+  onChange,
+  required,
+  id,
+}: {
+  value: string
+  onChange: (value: string) => void
+  required: boolean
+  id: string
+}) {
+  return (
+    <label className="type-description" htmlFor={id}>
+      <span>{t('Описание типа', 'Type description')}</span>
+      <textarea
+        id={id}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        rows={3}
+        maxLength={maxTypeDescription}
+        required={required}
+        aria-label={t('Описание типа', 'Type description')}
+        aria-describedby={id + '-hint'}
+        placeholder={t(
+          'Компании и бренды, например Яндекс и Apple.',
+          'Companies and brands such as Apple and Google.',
+        )}
+      />
+      <small id={id + '-hint'}>
+        {t(
+          'Опишите, какие слова и объекты распознавать при анализе.',
+          'Describe which words and objects to recognize during analysis.',
+        )}
+      </small>
+    </label>
   )
 }

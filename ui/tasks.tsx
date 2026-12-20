@@ -65,8 +65,8 @@ export function useTasks(s: Snapshot, onSaved?: (task: Topic) => void) {
         entries={s.entries}
         close={close}
         remove={dialog.item ? () => show({ mode: 'remove', item: dialog.item! }) : undefined}
-        save={async (topic) => {
-          const result = await saveTopic(dialog.item, topic)
+        save={async (topic, description, unlinkRelations) => {
+          const result = await saveTopic(dialog.item, topic, description, unlinkRelations)
           if (result) onSaved?.(topic)
           return !!result
         }}

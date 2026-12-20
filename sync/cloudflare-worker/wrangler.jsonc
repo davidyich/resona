@@ -1,0 +1,10 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "resona-sync",
+  "main": "worker.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "r2_buckets": [{ "binding": "BLOBS", "bucket_name": "resona-sync" }],
+  "durable_objects": { "bindings": [{ "name": "LIBRARIES", "class_name": "Library" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Library"] }],
+}

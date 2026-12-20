@@ -11,5 +11,6 @@
     "noEmit": true,
     "allowImportingTsExtensions": true
   },
-  "include": ["desktop", "ui", "speech", "sync", "tests", "vite.config.ts"]
+  "include": ["desktop", "ui", "speech", "sync", "tests", "vite.config.ts"],
+  "exclude": ["node_modules", "sync/cloudflare-worker"]
 }

@@ -16,7 +16,7 @@ module.exports = async ({ electronPlatformName, appOutDir, packager, targets = [
   // Developer ID signing runs after afterPack. Never overwrite it with our local signature.
   const identity = packager?.platformSpecificBuildOptions?.identity
   if (identity && identity !== '-') return
-  const bundle = path.join(appOutDir, 'Resona.app')
+  const bundle = path.join(appOutDir, packager.appInfo.productFilename + '.app')
 
   if (shouldSignLocally(targets)) {
     const localIdentity = identityName()

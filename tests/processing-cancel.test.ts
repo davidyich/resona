@@ -8,6 +8,10 @@ import { Jobs } from '../desktop/processing'
 import { Vault } from '../desktop/vault'
 import { entry, type Entry } from '../desktop/domain'
 import { encode } from '../desktop/audio'
+import { recognize } from '../desktop/recognize'
+import { SpeechActivity } from '../speech/runtime'
+import { Recognizer } from '../speech'
+import type { SpeechDevice } from '../speech/backend'
 
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -382,4 +386,68 @@ test('An already aborted external signal leaves saved entries and running analys
   assert.equal(vault.get(item.id).updatedAt, item.updatedAt)
   jobs.cancel(item.id, 'analyzing')
   await analysis
+})
+
+test('GigaAM lookahead keeps transcription status and weights work across both channels', async (t) => {
+  const { vault, audio } = await fixture(t)
+  const item = vault.put({
+    ...entry('meeting', 'Long synthetic meeting', ''),
+    duration: 120000,
+    tracks: (['mic', 'system'] as const).flatMap((channel) =>
+      [0, 100000].map((start, index) => ({
+        channel,
+        start,
+        samples: 16000,
+        name: channel + '-' + String(index).padStart(6, '0') + '.flac',
+      })),
+    ),
+  })
+  for (const track of item.tracks) vault.audio(item.id, track.name, audio)
+  const progress: number[] = []
+  const devices: SpeechDevice[] = []
+  let decodes = 0
+  t.mock.method(SpeechActivity.prototype, 'open', async () => {})
+  t.mock.method(SpeechActivity.prototype, 'detect', async (_samples: Float32Array, offset: number) => {
+    const first = offset === 0 ? 0 : 16000 * 100
+    return [{ first, end: first + 16000 }]
+  })
+  t.mock.method(
+    Recognizer.prototype,
+    'run',
+    async (
+      _request: Parameters<Recognizer['run']>[0],
+      _signal?: AbortSignal,
+      onDevice?: (device: SpeechDevice) => void,
+    ) => {
+      onDevice?.({ backend: 'cpu', device: 'fixture', gpu: false })
+      return [{ start: 100, end: 900, text: String(++decodes) }]
+    },
+  )
+  const segments = await recognize(
+    vault,
+    item,
+    { ...vault.prefs, meeting: 'gigaam4', silence: true, separate: false },
+    vault.root,
+    (value) => progress.push(value),
+    undefined,
+    new AbortController().signal,
+    { localPath: 'fixture', onDevice: (device) => devices.push(device) },
+  )
+  assert.deepEqual(
+    devices.flatMap(({ stage }) => stage ?? []),
+    ['preparing'],
+  )
+  assert.deepEqual(
+    segments.map(({ channel, text }) => [channel, text]),
+    [
+      ['mic', '1'],
+      ['system', '2'],
+      ['mic', '3'],
+      ['system', '4'],
+    ],
+  )
+  assert.equal(progress[0], 0)
+  assert.equal(progress.at(-1), 1)
+  assert(progress.every((value, i) => !i || value >= progress[i - 1]))
+  assert(progress[1] > 0 && progress[1] < 0.1, 'Preparation advances only its share of a window')
 })

@@ -1,4 +1,4 @@
-import type { Entry, Kind, Preferences } from './domain'
+import type { Entry, Kind, Preferences, TopicType } from './domain'
 import { topicEnabled } from './objects'
 
 export type SearchHit = {
@@ -8,6 +8,9 @@ export type SearchHit = {
   at?: number
   kind: Kind
   objectId?: string
+  objectTitle?: string
+  objectType?: TopicType
+  field?: 'title' | 'description' | 'notes' | 'recordingNotes' | 'transcript' | 'object'
 }
 type Chunk = { hit: SearchHit; terms: Set<string>; objectType?: string }
 type Cached = {
@@ -15,6 +18,7 @@ type Cached = {
   notes: string
   recordingNotes?: string
   title: string
+  description?: string
   segments: Entry['segments']
   objects: Entry['objects']
   chunks: Chunk[]
@@ -88,6 +92,7 @@ export class LibraryIndex {
       if (
         old?.updatedAt === entry.updatedAt &&
         old.title === entry.title &&
+        old.description === entry.description &&
         old.notes === entry.notes &&
         old.recordingNotes === entry.recordingNotes &&
         old.segments === entry.segments &&
@@ -96,41 +101,47 @@ export class LibraryIndex {
         continue
       if (old) this.remove(old)
       const built: Chunk[] = []
-      const append = (text: string, at?: number, objectId?: string, objectType?: string) => {
+      const append = (
+        text: string,
+        context: Partial<
+          Pick<SearchHit, 'at' | 'objectId' | 'objectType' | 'objectTitle' | 'field'>
+        > = {},
+      ) => {
         for (const snippet of chunks(text)) {
           const hit: SearchHit = {
             id: entry.id,
             kind: entry.kind,
             title: entry.title.slice(0, 240),
             snippet,
-            ...(at !== undefined ? { at } : {}),
-            ...(objectId ? { objectId } : {}),
+            ...context,
           }
-          built.push({ hit, terms: new Set(tokens(snippet)), objectType })
+          built.push({ hit, terms: new Set(tokens(snippet)), objectType: context.objectType })
         }
       }
       // Standalone object title/notes must not bypass object visibility.
       if (!entry.objectRecord) {
-        append(entry.notes)
-        append(entry.recordingNotes ?? '')
+        append(entry.notes, { field: 'notes' })
+        append(entry.description ?? '', { field: 'description' })
+        append(entry.recordingNotes ?? '', { field: 'recordingNotes' })
         // Keep adjacent utterances together for context, including replies without the keyword.
         let passage = '',
           start = 0
         for (const segment of entry.segments) {
           if (passage && passage.length + segment.text.length > 780) {
-            append(passage, start)
+            append(passage, { at: start, field: 'transcript' })
             passage = ''
           }
           if (!passage) start = segment.start
           passage += (passage ? ' ' : '') + segment.text
         }
-        if (passage) append(passage, start)
-        append(entry.title)
+        if (passage) append(passage, { at: start, field: 'transcript' })
+        append(entry.title, { field: 'title' })
       }
       for (const object of entry.objects)
         append(
           [
             object.title,
+            object.file?.name,
             object.url,
             ...(object.aliases ?? []),
             object.description,
@@ -139,13 +150,18 @@ export class LibraryIndex {
           ]
             .filter(Boolean)
             .join(' '),
-          object.noteQuote || object.file || object.url ? undefined : object.at,
-          object.id,
-          object.type,
+          {
+            at: object.noteQuote || object.file || object.url ? undefined : object.at,
+            objectId: object.id,
+            objectType: object.type,
+            objectTitle: object.title,
+            field: 'object',
+          },
         )
       const cached = {
         updatedAt: entry.updatedAt,
         title: entry.title,
+        description: entry.description,
         notes: entry.notes,
         recordingNotes: entry.recordingNotes,
         segments: entry.segments,
@@ -157,8 +173,12 @@ export class LibraryIndex {
     }
     const scores = new Map<Chunk, number>()
     for (const word of terms) {
-      const matches = this.postings.get(word)
-      if (!matches) continue
+      const matches = new Set(this.postings.get(word))
+      // Partial names and file names are useful while typing as well as on Enter.
+      if (word.length >= 2)
+        for (const [term, chunks] of this.postings)
+          if (term !== word && term.startsWith(word)) for (const chunk of chunks) matches.add(chunk)
+      if (!matches.size) continue
       const weight = 1 + Math.log(1 + this.cache.size / matches.size)
       for (const chunk of matches) scores.set(chunk, (scores.get(chunk) ?? 0) + weight)
     }
@@ -170,20 +190,28 @@ export class LibraryIndex {
     for (const [chunk, score] of scores) {
       if (!visible(chunk)) continue
       const hit = chunk.hit
-      const group = best.get(hit.id) ?? []
-      if (group.some((item) => item.hit.snippet === hit.snippet)) continue
+      // Objects are independent results; a matching transcript cannot hide them.
+      const key = hit.id + (hit.objectId ? ':' + hit.objectId : '')
+      const group = best.get(key) ?? []
+      if (
+        group.some(
+          (item) =>
+            item.hit.snippet === hit.snippet && item.hit.field === hit.field && item.hit.at === hit.at,
+        )
+      )
+        continue
       // A title that matched in the transcript adds no context by itself.
       if (group.length && hit.snippet === hit.title && score <= group[0].score) continue
       if (group.length >= perEntry && group[group.length - 1].score >= score) continue
       group.push({ hit, score })
       group.sort((a, b) => b.score - a.score)
       if (group.length > perEntry) group.pop()
-      best.set(hit.id, group)
+      best.set(key, group)
     }
     return [...best.values()]
       .flat()
       .sort((a, b) => b.score - a.score)
-      .slice(0, Math.min(50, Math.floor(limit)))
+      .slice(0, Math.floor(limit))
       .map(({ hit }) => ({ ...hit }))
   }
 }

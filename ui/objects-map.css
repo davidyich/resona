@@ -1,14 +1,17 @@
 /* The page owns no scroll: all movement belongs to the canvas camera. */
-.scroll:has(.object-graph) {
+main:has(.object-graph) > .scroll {
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  overflow: clip;
+  mask-image: none;
+  animation: none;
 }
-.content:has(.object-graph) {
+main:has(.object-graph) > .scroll > .content {
   display: flex;
   flex: 1;
   min-height: 0;
-  padding-bottom: 88px;
+  padding-bottom: 0;
+  animation: none;
 }
 .rd-objects-page:has(.object-graph) {
   display: flex;
@@ -16,46 +19,206 @@
   flex: 1;
   min-height: 0;
 }
-.object-graph {
+main:has(.object-graph) > .toolbar,
+.rd-objects-page:has(.object-graph) .rd-object-toolbar {
   position: relative;
+  z-index: 1;
+}
+.rd-objects-page:has(.object-graph) .objects-empty {
+  position: relative;
+  z-index: 1;
+  pointer-events: none;
+}
+.rd-objects-page:has(.object-graph) .objects-empty button {
+  pointer-events: auto;
+}
+.rd-objects-page:has(.object-graph) .rd-object-toolbar {
+  pointer-events: none;
+}
+.rd-objects-page:has(.object-graph) .rd-object-toolbar :is(button, .rs-control) {
+  pointer-events: auto;
+}
+.object-graph {
+  position: absolute;
+  inset: 0;
   isolation: isolate;
   display: flex;
   flex-direction: column;
-  flex: 1;
   min-width: 0;
   min-height: 0;
   max-width: 100%;
   overflow: clip;
-  border-radius: 12px;
+  mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    rgb(0 0 0 / 0.15) 20px,
+    rgb(0 0 0 / 0.8) 54px,
+    black 78px,
+    black calc(100% - var(--dock-clearance, 54px) - 18px),
+    rgb(0 0 0 / 0.75) calc(100% - var(--dock-clearance, 54px)),
+    transparent 100%
+  );
 }
 .object-graph-tools {
+  --graph-control-size: calc(var(--dock-height) - 8px);
   font: var(--text-caption);
   letter-spacing: var(--text-tracking);
-  position: absolute;
-  z-index: 2;
-  bottom: 12px;
-  inset-inline: 0;
-  margin-inline: auto;
+  position: relative;
+  height: var(--dock-height);
+  box-sizing: border-box;
+  flex-shrink: 0;
   width: max-content;
   display: flex;
   align-items: center;
   padding: 4px;
   gap: 2px;
-  border-radius: 12px;
-  background: var(--floating-fill, var(--panel));
-  backdrop-filter: var(--floating-filter, none);
-  box-shadow: var(--floating-edge, 0 2px 12px light-dark(#191d291a, #00000050));
+  border-radius: 22px;
+  background: var(--floating-fill);
+  backdrop-filter: var(--floating-filter);
+  box-shadow: var(--hairline), var(--surface-edge);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
-.object-graph-tools > button {
-  height: 30px;
-  min-height: 30px;
-  border-radius: 8px;
+.object-graph-tools > button,
+.object-graph-tools > button.icon {
+  height: var(--graph-control-size);
+  min-height: var(--graph-control-size);
+  min-width: var(--graph-control-size);
+  width: var(--graph-control-size);
+  padding: 0;
+  border-radius: 50%;
 }
-.object-graph-tools > button[aria-pressed='true'] {
-  background: var(--active);
-  color: var(--ink);
+.object-graph-tools > .graph-scale {
+  font: var(--text-caption);
+}
+:root .rd-objects-page:has(.object-graph) .rd-object-toolbar {
+  & .rd-views {
+    gap: 5px;
+  }
+  & :is(.rd-views button, .type-settings, .rs-trigger, .rd-create-object) {
+    border-radius: 10px;
+    box-shadow: inset 0 0 0 0.5px light-dark(rgb(0 0 0 / 0.18), rgb(255 255 255 / 0.22));
+  }
+  & :is(.rd-views button, .type-settings, .rs-trigger) {
+    color: var(--ink);
+    background: light-dark(#fafafa, #242426);
+  }
+  & .rd-views button[aria-pressed='true'] {
+    background: light-dark(#e9e9eb, #38383b);
+  }
+  &
+    :is(.rd-views button, .type-settings, .rs-trigger):is(
+      :hover,
+      :focus-visible,
+      [aria-expanded='true']
+    ) {
+    background: light-dark(#dedee1, #444448);
+  }
+}
+/* graph-blur already samples the grid, labels and cards under the controls.
+   Sampling the entire window again here darkens Windows acrylic twice. */
+@media (prefers-reduced-transparency: no-preference) {
+  :root[data-glass='true'] main:has(.object-graph) {
+    --graph-fill: light-dark(rgb(255 255 255 / 0.46), rgb(255 255 255 / 0.11));
+    --graph-hover: light-dark(rgb(0 0 0 / 0.08), rgb(255 255 255 / 0.17));
+    & .library-bar {
+      --library-input-fill: var(--graph-fill);
+    }
+    & :is(.graph-link-status, .object-graph-tools) {
+      background: var(--graph-fill);
+    }
+    & :is(.library-bar, .library-input, .object-graph-tools, .graph-link-status) {
+      backdrop-filter: none;
+    }
+    & .object-graph-node {
+      background: var(--graph-fill);
+      backdrop-filter: blur(14px);
+      border-color: light-dark(rgb(0 0 0 / 0.14), rgb(255 255 255 / 0.18));
+    }
+    & .object-graph-node:is([data-linked='true'], :hover:enabled, :focus-visible),
+    & .object-graph-card:is([data-connecting='true'], [data-link-target]) .object-graph-node {
+      border-color: var(--accent-ink);
+      background: var(--graph-hover);
+    }
+    & .object-graph-card[data-link-target='new'] .object-graph-node {
+      background: color-mix(in srgb, var(--accent) 25%, var(--graph-fill));
+    }
+  }
+  :root[data-glass='true'] .rd-objects-page:has(.object-graph) .rd-object-toolbar {
+    & :is(.rd-views button, .type-settings, .rs-trigger, .rd-create-object) {
+      background: var(--graph-fill);
+      box-shadow: var(--hairline);
+    }
+    & .rd-views button[aria-pressed='true'] {
+      background: light-dark(rgb(0 0 0 / 0.135), rgb(255 255 255 / 0.19));
+    }
+    &
+      :is(.rd-views button, .type-settings, .rs-trigger):is(
+        :hover,
+        :focus-visible,
+        [aria-expanded='true']
+      ) {
+      background: var(--graph-hover);
+    }
+    & .rd-create-object:enabled {
+      color: var(--bg);
+      background: color-mix(in srgb, var(--accent-ink) 72%, transparent);
+    }
+    & .rd-create-object:enabled:is(:hover, :focus-visible) {
+      background: color-mix(in srgb, var(--accent-ink) 92%, transparent);
+    }
+  }
+}
+.graph-options-host {
+  display: contents;
+}
+.rs-control .graph-options {
+  --graph-option-height: 32px;
+  width: min(292px, calc(100vw - 24px));
+  padding: 16px;
+  display: grid;
+  gap: 8px;
+}
+.graph-options > :is(label, div) {
+  display: flex;
+  height: var(--graph-option-height);
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.graph-options .rs-control {
+  max-width: 136px;
+}
+.graph-options > strong {
+  font: var(--text-label);
+  margin-bottom: 4px;
+}
+.graph-options .rs-control .rs-trigger {
+  height: var(--graph-option-height);
+  min-height: var(--graph-option-height);
+}
+.graph-options .toggle {
+  flex: none;
+}
+.graph-link-status {
+  position: absolute;
+  z-index: 2;
+  top: 108px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 8px 6px 12px;
+  border-radius: 12px;
+  background: var(--floating-fill);
+  backdrop-filter: var(--floating-filter);
+  box-shadow: var(--floating-edge);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.graph-link-status button {
+  pointer-events: auto;
 }
 .object-graph-viewport {
   position: relative;
@@ -65,6 +228,13 @@
   overscroll-behavior: contain;
   touch-action: none;
   cursor: grab;
+}
+.graph-underlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.object-graph-viewport[data-grid='true'] .graph-underlay {
   background-image: radial-gradient(
     circle,
     color-mix(in srgb, var(--muted) 24%, transparent) 0.7px,
@@ -76,15 +246,78 @@
   cursor: grabbing;
   user-select: none;
 }
-.object-graph-viewport[data-hand] .object-graph-node {
-  cursor: grab;
+.object-graph-viewport:focus-visible {
+  outline: none;
+  background-color: color-mix(in srgb, var(--accent) 4%, transparent);
 }
 .object-graph-viewport[data-dragging] .object-graph-node {
   cursor: grabbing;
 }
 .object-graph-world {
   position: absolute;
+  top: 0;
+  left: 0;
   transform-origin: top left;
+}
+.object-graph-edges,
+.graph-preview-layer {
+  overflow: visible;
+  pointer-events: none;
+  width: 1px;
+  height: 1px;
+}
+.graph-preview-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+.object-graph-card:is([data-connecting='true'], [data-link-target]) {
+  z-index: 2;
+}
+.object-graph-card {
+  position: absolute;
+  width: 156px;
+  height: 72px;
+}
+.graph-link-handle {
+  position: absolute;
+  right: -11px;
+  top: 25px;
+  width: 22px;
+  min-height: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--accent);
+  color: var(--on-accent);
+  opacity: 0;
+  pointer-events: none;
+  transform: scale(0.8);
+  transition:
+    opacity 100ms,
+    transform 100ms;
+}
+.object-graph-card:is(:hover, :focus-within, [data-connecting='true']) .graph-link-handle {
+  opacity: 1;
+  pointer-events: auto;
+  transform: none;
+}
+.graph-link-handle:focus-visible {
+  box-shadow: 0 0 0 3px var(--bg);
+}
+[data-accent='blue'] .graph-link-handle:is(:enabled, :hover) {
+  color: light-dark(#fff, var(--on-accent));
+  background: var(--accent);
+}
+.object-graph-viewport:has(.graph-link-preview[d])
+  .object-graph-card[data-connecting='true']
+  .graph-link-handle {
+  pointer-events: none;
+}
+.object-graph-card[data-connecting='true'] .object-graph-node {
+  background: var(--selected-fill);
 }
 .object-graph-world line {
   stroke: color-mix(in srgb, var(--muted) 55%, transparent);
@@ -97,20 +330,25 @@
 .object-graph-node {
   font: var(--text-body-small);
   letter-spacing: var(--text-tracking);
-  position: absolute;
+  position: relative;
   width: 156px;
   height: 72px;
   padding: 7px 10px;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  background: var(--panel);
+  background: light-dark(#fff, #303138);
+  color: var(--ink);
+  border: 1px solid light-dark(#20232a24, #ffffff30);
+  box-shadow: 0 2px 6px light-dark(#20232a12, #00000038);
   border-radius: 12px;
   gap: 4px;
   text-align: left;
 }
 .object-graph-node:is([data-linked='true'], :hover:enabled, :focus-visible) {
-  box-shadow: inset 0 0 0 1.5px var(--accent-ink);
+  border-color: var(--accent-ink);
+  box-shadow: 0 3px 10px light-dark(#20232a20, #00000060);
+  background: light-dark(#fff, #3b3d46);
 }
 .object-graph-node span {
   font: var(--text-caption);
@@ -133,4 +371,71 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
   font-weight: var(--text-weight-medium);
+}
+
+.object-graph-node:focus-visible {
+  box-shadow: 0 3px 10px light-dark(#20232a20, #00000060);
+}
+.object-graph-node:active {
+  border-color: var(--accent-ink);
+}
+
+.object-graph-world .graph-edge-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 16;
+  pointer-events: stroke;
+  cursor: pointer;
+  outline: none;
+}
+.object-graph-world
+  g:is([data-selected='true'], :has(.graph-edge-hit:is(:hover, :focus-visible)))
+  line {
+  stroke: var(--accent-ink);
+  stroke-width: 3;
+}
+.object-graph-world path.graph-link-preview {
+  fill: none;
+  stroke-linecap: round;
+  stroke: var(--accent-ink);
+  stroke-width: 2.5;
+  stroke-dasharray: 8 6;
+}
+.object-graph-world .object-graph-card[data-link-target] .object-graph-node {
+  transition-property: background, box-shadow;
+  border-color: var(--accent-ink);
+  background: color-mix(in srgb, var(--accent) 18%, var(--bg));
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 25%, transparent);
+}
+.object-graph-world .object-graph-card[data-link-target='linked'] .object-graph-node {
+  background: light-dark(#fff, #303138);
+  box-shadow: 0 0 0 3px var(--accent-ink);
+}
+.object-graph-world path.graph-link-preview[data-linked='true'] {
+  stroke-dasharray: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .object-graph-node {
+    transition:
+      background 160ms,
+      box-shadow 160ms,
+      border-color 160ms;
+  }
+  .object-graph-world path.graph-link-preview:not([data-linked='true']) {
+    animation: graph-link-flow 720ms linear infinite;
+  }
+  .object-graph-edges g > line {
+    animation: graph-link-arrive 360ms ease-out;
+  }
+}
+@keyframes graph-link-flow {
+  to {
+    stroke-dashoffset: -28;
+  }
+}
+@keyframes graph-link-arrive {
+  from {
+    stroke: var(--accent-ink);
+    stroke-width: 4;
+  }
 }

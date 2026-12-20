@@ -1,4 +1,5 @@
 import { LibraryUpdates } from './library-updates'
+import { appId, productName, testBuild } from './build-channel'
 import { execFile } from 'node:child_process'
 import { writeFile } from 'node:fs/promises'
 import { applicationIcon, trayIcon, updateApplicationIcons } from './app-icons'
@@ -6,7 +7,7 @@ import { CompactProgress } from './compact-progress'
 import { setupCompactMaterial } from './compact-material'
 import { RecordingDetails, thumbnailURL } from './recording-details'
 import { validWebLink } from './materials'
-import { existsSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
 import {
   defaultDictationShortcut,
   defaultHandsFreeShortcut,
@@ -17,9 +18,10 @@ import {
   normalizeDictationShortcut,
 } from './dictation'
 import { validTaskStatuses } from './task-status'
-import { topicValid, topicEnabled, topicKey, topicKeys } from './objects'
+import { topicValid, topicEnabled, topicKey, topicKeys, validExcludedAnalysisTypes } from './objects'
 import { compareVersions, Updates, releasesUrl } from './updates'
 import { safeReleaseLink } from './release-notes'
+import { TestUpdateAccess, testRepo } from './test-updates'
 import { StartupController, startupSettingsUrl } from './startup'
 import {
   eraseLibraryFiles,
@@ -33,10 +35,13 @@ import { applicationCleanupTarget, modelCleanupTarget } from './uninstall'
 import { shutdown as releaseModels } from '../speech/runtime'
 import { LibraryIndex } from './retrieval'
 import { ask } from './assistant'
-import { reviewObjects } from './suggestions'
+import { createAssistantDocument } from './assistant-document'
+import { linkObject, reviewObjects } from './suggestions'
 import { serveLibrary } from './agent-server'
 import { isCalendarEvent } from './calendar-recurrence'
 import { MeetingKeys } from './shortcuts'
+import { claimOriginal, waitForOriginal } from './library-ownership'
+import { regularInstanceProbe, watchRegularInstance } from './shortcut-priority'
 import { mergeProviderPreferences, publicSettings, validProviderPreferences } from './provider-settings'
 import {
   eraseConfirmation,
@@ -73,6 +78,7 @@ import { SyncSchedule } from './sync-schedule'
 import {
   captureQuery,
   permissions,
+  openAccessSettings,
   request,
   Keys,
   helper,
@@ -87,10 +93,15 @@ import {
   accents,
   normalizeAccent,
   type BootState,
+  onboardingFeatures,
+  recordingEnabled,
   type Command,
+  type Entry,
   type Kind,
   type Model,
   type Snapshot,
+  type SourceApp,
+  type AudioInput,
   type WindowState,
   type Settings,
 } from './domain'
@@ -99,18 +110,46 @@ import { validateVocabulary } from './vocabulary'
 import { DictationDraft } from './recognize'
 import { Jobs, errorText, noSpeechMessage } from './processing'
 import { Summaries, validateSchedules } from './summaries'
-import { checkProvider, rewrite, daySummary } from './analysis'
+import { Recipes, validRecipes } from './recipes'
+import { recipeSettingsChanged } from './recipe-config'
+import { checkProvider, daySummary } from './analysis'
 import { checkCleanup } from './dictation-cleanup'
 import { checkVoice } from './voice-check'
 import { checkConnection, synchronize } from '../sync'
 import { DictationOverlay } from './dictation-overlay'
+import { cudaSupported, cudaInstalled, cudaBytes, cudaDir, installCuda } from '../speech/cuda-pack'
 import { closeSpeech, installModel, listModels, warmDictation } from '../speech'
-import { resolveModel } from '../speech/models'
-import { isMeetingModel, recommendedDictation, recommendedMeeting } from '../speech/types'
+import { configureModelFallback, resolveLocalModel } from '../speech/models'
+import { setModelDetached } from '../speech/model-storage'
+import { previewSelected, selectLibrary, selectedLibrary, type OriginalLibrary } from './test-workspace'
+import {
+  isMeetingModel,
+  recommendedDictation,
+  recommendedMeeting,
+  speechDefaultsForLanguage,
+} from '../speech/types'
 
-app.setName('Resona')
-if (process.platform === 'win32') app.setAppUserModelId('run.devos.resona')
-const isolatedProfile = app.commandLine.hasSwitch('user-data-dir')
+app.setName(productName)
+if (process.platform === 'win32') app.setAppUserModelId(appId)
+const customProfile = app.commandLine.hasSwitch('user-data-dir')
+const isolatedProfile = testBuild || customProfile
+// Chromium's single-instance lock, browser session, models and vault must all
+// use the test directory before any of the app services start up.
+if (testBuild && !customProfile) {
+  const profile = join(app.getPath('appData'), productName)
+  mkdirSync(profile, { recursive: true })
+  app.setPath('userData', profile)
+  app.setPath('sessionData', profile)
+}
+const profile = app.getPath('userData')
+// Isolated test runners may only open their own adjacent Resona fixture.
+const originalProfile = join(customProfile ? dirname(profile) : app.getPath('appData'), 'Resona')
+const usingOriginal = __RESONA_TEST_TOOLS__ && testBuild && previewSelected(profile)
+let previewLibrary = false
+let releaseOriginal: (() => void) | undefined
+let yieldingOriginal = false
+let original: OriginalLibrary | undefined
+
 const login = new StartupController(app, {
   platform: process.platform,
   execPath: process.execPath,
@@ -149,7 +188,7 @@ if (process.argv.includes('--diagnose-dictation')) {
         library.webContents.send('boot', bootState())
         library.show()
       } else {
-        dialog.showErrorBox('Resona', errorText(err))
+        dialog.showErrorBox(productName, errorText(err))
         app.exit(1)
       }
     })
@@ -164,6 +203,7 @@ const waitForConversion = () =>
 type SetupChoice = {
   language: Settings['uiLanguage']
   skip: boolean
+  goal?: 'combined' | 'dictation'
   hotkey?: string
   handsFreeHotkey?: string
   micId?: string
@@ -175,10 +215,12 @@ let setupHandsFreeHotkey: string | undefined
 const setupKeys = new Keys(() => {})
 let openingLanguage: Settings['uiLanguage'] = 'en'
 let summaries: Summaries | undefined
+let recipes: Recipes | undefined
 let summarizing = false
 let setupAccess = process.argv.includes('--setup-access')
 let pendingReleaseNotes = false
 function rememberInstall(language: Settings['uiLanguage'], pendingAccess = false) {
+  if (usingOriginal) return
   // The installation marker is available before the library is opened.
   writeFileSync(
     join(app.getPath('userData'), 'installation.json'),
@@ -195,6 +237,7 @@ function rememberInstall(language: Settings['uiLanguage'], pendingAccess = false
     { mode: 0o600 },
   )
 }
+let shortcutsReserved = false
 let keyProbeReady = false
 let editingMeetingKey = false
 let cleaningModels = false
@@ -203,7 +246,8 @@ function notifyAccess() {
   if (bootPhase !== 'opening') broadcast('boot', bootState())
 }
 async function checkSetupKeys(fresh = false) {
-  keyProbeReady = await probeKeys(fresh)
+  if (shortcutsReserved) return
+  keyProbeReady = (await probeKeys(fresh)) && !shortcutsReserved
   notifyAccess()
 }
 // A change in System Settings may reach the responsible process after the
@@ -221,7 +265,11 @@ async function refreshPermissions(reason: 'focus' | 'panel' | 'repairKeys' = 'pa
     if (bootPhase !== 'opening') await checkSetupKeys(reason === 'repairKeys')
     return freshAudio
   }
-  if (!recorder && (reason === 'repairKeys' || (vault.prefs.listen && setupComplete()))) {
+  if (
+    !shortcutsReserved &&
+    !recorder &&
+    (reason === 'repairKeys' || (vault.prefs.listen && setupComplete()))
+  ) {
     const ready = !mac || (await probeKeys(reason === 'repairKeys'))
     if (quitting || draining || updateInstalling || recorder) return false
     if (ready) configureKeys()
@@ -249,17 +297,30 @@ let lastSync: Snapshot['lastSync']
 let models: Snapshot['models'] = []
 const downloads: Snapshot['downloads'] = {}
 const downloadSpeeds: NonNullable<Snapshot['downloadSpeeds']> = {}
-const transfers = new Map<Model, { controller: AbortController; done: Promise<boolean> }>()
+let cuda: Snapshot['cuda']
+function refreshCuda() {
+  cuda = cudaSupported()
+    ? {
+        installed: cudaInstalled(dir),
+        bytes: cudaBytes,
+        damaged: existsSync(cudaDir(dir)) && !cudaInstalled(dir),
+      }
+    : undefined
+}
+const transfers = new Map<Model | 'cuda', { controller: AbortController; done: Promise<boolean> }>()
 const outsideApplications = mac && app.isPackaged && !process.execPath.startsWith('/Applications/')
 const verified = { mic: false, system: false }
 const signal = { mic: false, system: false }
 let input: Snapshot['input'] = { pid: 0, name: 'Весь компьютер', mic: true }
+let activeInput: Snapshot['activeInput']
 let recordMode: Snapshot['recordMode'] = 'meeting'
 
 function bootState(): BootState {
   if (bootPhase === 'opening' || startupError)
     return {
       phase: 'opening',
+      testBuild,
+      previewLibrary: usingOriginal,
       error: startupError,
       language: openingLanguage,
       mac,
@@ -268,11 +329,20 @@ function bootState(): BootState {
   const access = permissions()
   return {
     phase: bootPhase,
+    testBuild,
+    previewLibrary: usingOriginal,
+    ...(bootPhase === 'locked' && original && !previewLibrary
+      ? { legacyPassword: !Vault.hasRecovery(original.root) }
+      : {}),
     resumeAccess: setupAccess,
     language: openingLanguage,
     mac,
     outsideApplications,
-    permissions: { ...access, hook: access.keys && keyProbeReady },
+    permissions: {
+      ...access,
+      shortcutsReserved,
+      hook: !shortcutsReserved && access.keys && keyProbeReady,
+    },
     prefs: {
       hotkey: setupHotkey ?? initialShortcut,
       handsFreeHotkey: setupHandsFreeHotkey ?? defaultHandsFreeShortcut(),
@@ -283,19 +353,31 @@ function bootState(): BootState {
   }
 }
 
-async function checkAudio(micId: string) {
-  verified.mic = verified.system = signal.mic = signal.system = false
+async function checkAudio(micId: string, source: 'mic' | 'system' | 'both' = 'both') {
+  if (!['mic', 'system', 'both'].includes(source)) throw Error('Invalid audio source')
+  if (source !== 'system') verified.mic = signal.mic = false
+  if (source !== 'mic') verified.system = signal.system = false
   if (jobs) update()
   else broadcast('boot', bootState())
-  const result = await captureQuery('probe', 'both', micId)
-  verified.mic = micId === (vault?.prefs.micId ?? setupMicId ?? '') && !!result.mic
-  verified.system = !!result.system
-  signal.mic = verified.mic && !!result.micSignal
-  signal.system = verified.system && !!result.systemSignal
+  const result = await captureQuery('probe', source, micId)
+  if (source !== 'system' && micId === (vault?.prefs.micId ?? setupMicId ?? '')) {
+    verified.mic = !!result.mic
+    signal.mic = verified.mic && !!result.micSignal
+  }
+  if (source !== 'mic') {
+    verified.system = !!result.system
+    signal.system = verified.system && !!result.systemSignal
+  }
 }
 
 let recordingDetails: RecordingDetails | undefined
 let finalizingCapture: Promise<void> | undefined
+let finalizingDictation: Promise<void> | undefined
+let parallelDictation: Recorder | undefined
+let shortcutDictation: Recorder | undefined
+function currentDictation() {
+  return recorder?.state.kind === 'dictation' ? recorder : parallelDictation
+}
 function snapshot(compact = false): Snapshot {
   const live = recordingDetails
   const entries = compact
@@ -315,6 +397,11 @@ function windowState(compact = false): WindowState {
   return {
     recordMode,
     input,
+    activeInput,
+    testBuild,
+    originalLibrary: usingOriginal,
+    originalArchive: compact ? undefined : vault.originalArchive,
+    previewLibrary,
     appVersion: app.getVersion(),
     prefs: compact
       ? {
@@ -322,6 +409,7 @@ function windowState(compact = false): WindowState {
           events: [],
           vocabulary: [],
           topicStyles: [],
+          excludedAnalysisTypes: [],
           summaryPrompt: '',
           analysisPrompt: '',
           cleanupPrompt: '',
@@ -329,12 +417,19 @@ function windowState(compact = false): WindowState {
       : prefs,
     keys: savedKeys,
     libraryProtection: vault.libraryProtection,
-    libraryPath: vault.root,
+    archivePasswordShared: vault.archivePasswordShared,
+    libraryPath: original?.root ?? vault.root,
     startup: loginState,
     markdownError: vault.markdownError,
     transcriptError: vault.transcriptError,
     active: recorder?.state ?? null,
-    permissions: { ...permissions(), hook: keys.ready && vault.prefs.listen, issue: keys.issue },
+    dictationId: currentDictation()?.state.entryId,
+    permissions: {
+      ...permissions(),
+      shortcutsReserved,
+      hook: !shortcutsReserved && keys.ready && vault.prefs.listen,
+      issue: keys.issue,
+    },
     verified,
     signal,
     mac,
@@ -345,6 +440,7 @@ function windowState(compact = false): WindowState {
       !outsideApplications &&
       dirname(dirname(dirname(app.getPath('exe')))) === '/Applications/Resona.app',
     models,
+    cuda,
     downloads,
     downloadSpeeds,
     syncing,
@@ -353,9 +449,14 @@ function windowState(compact = false): WindowState {
     lastSync,
     syncFailed,
     notice,
+    keyNotice: !!notice && notice === keyNotice,
     imports: imports.status,
     queue: [...jobs.transcribing],
     progress: jobs.progress,
+    transcriptionDevices: jobs.devices,
+    ...(__RESONA_TEST_TOOLS__ &&
+      testBuild &&
+      !compact && { lastMeetingPerformance: jobs.lastMeetingPerformance }),
     summarizing,
     analyzing: [...jobs.analyzing],
   }
@@ -366,8 +467,14 @@ function broadcast(channel: string, data: unknown) {
 }
 const overlay = new DictationOverlay(
   (cmd) => {
-    if (recorder?.state.kind === 'dictation')
-      void command({ op: cmd }).catch((err) => alertUser(errorText(err)))
+    const active = currentDictation()
+    if (!active) return
+    if (cmd === 'stop') active.stop()
+    else {
+      active.pause()
+      if (active === recorder) trayStatus()
+      update()
+    }
   },
   () => vault.prefs,
 )
@@ -422,7 +529,9 @@ function fit(bounds: Electron.Rectangle) {
   return { ...bounds, x, y }
 }
 function idleMiniWidth() {
-  return !vault.prefs.voiceNotesEnabled && !recorder ? meetingBarWidth : bar.width
+  return !(vault.prefs.meetingsEnabled && vault.prefs.voiceNotesEnabled) && !recorder
+    ? meetingBarWidth
+    : bar.width
 }
 const compactProgress = new CompactProgress((id, phase) => jobs.cancel(id, phase))
 function syncCompactProgress() {
@@ -542,7 +651,11 @@ function revealMini() {
   syncCompactProgress()
 }
 function showMini(inactive = false, anchor?: { x: number; y: number; width: number; height: number }) {
-  if (!jobs || !setupComplete()) {
+  if (
+    !jobs ||
+    !setupComplete() ||
+    (!recorder && !vault.prefs.meetingsEnabled && !vault.prefs.voiceNotesEnabled)
+  ) {
     if (!inactive) showLibrary()
     return
   }
@@ -602,9 +715,10 @@ function alertUser(message: string) {
   notice = message
   update()
   if (!library?.isFocused() && Notification.isSupported())
-    new Notification({ title: 'Resona', body: translateMessage(message) }).show()
+    new Notification({ title: productName, body: translateMessage(message) }).show()
 }
 const shortcuts = new MeetingKeys((action) => {
+  if (shortcutsReserved) return
   if (action === 'start') {
     if (recorder || !setupComplete()) return
     void command({
@@ -627,7 +741,7 @@ const shortcuts = new MeetingKeys((action) => {
 const index = new LibraryIndex()
 let stopCLI: (() => void) | undefined
 function configureCLI() {
-  if (!vault.prefs.cliEnabled || !setupComplete()) {
+  if (yieldingOriginal || previewLibrary || !vault.prefs.cliEnabled || !setupComplete()) {
     stopCLI?.()
     stopCLI = undefined
   } else if (!stopCLI) {
@@ -641,7 +755,65 @@ function setupComplete() {
   return vault.prefs.onboarded && vault.prefs.modelsReviewed
 }
 
+function yieldOriginal() {
+  if (yieldingOriginal || !releaseOriginal || quitting || draining) return
+  yieldingOriginal = true
+  summaries?.cancel()
+  recipes?.cancel()
+  stopCLI?.()
+  const finish = () => {
+    if (draining || quitting) return
+    if (
+      unlocking ||
+      changingProtection ||
+      recorder ||
+      finalizingCapture ||
+      syncing ||
+      jobs?.busy ||
+      imports?.busy ||
+      summarizing ||
+      recipes?.busy ||
+      transfers.size
+    ) {
+      setTimeout(finish, 200).unref()
+      return
+    }
+    app.relaunch()
+    app.quit()
+  }
+  finish()
+}
+
+function setShortcutPriority(running: boolean) {
+  shortcutsReserved = running
+  shortcuts.reserve(running)
+  if (running) {
+    keyProbeReady = false
+    editingMeetingKey = false
+    setupKeys.stop()
+    keys?.stop()
+    shortcutDictation?.stop()
+    if (notice === keyNotice) notice = ''
+    yieldOriginal()
+  }
+  if (quitting || draining || !library) return
+  if (!keys) {
+    notifyAccess()
+    if (!running && setupAccess) void checkSetupKeys()
+    return
+  }
+  if (!running) {
+    configureKeys()
+    try {
+      shortcuts.apply(vault.prefs)
+    } catch (error) {
+      alertUser(errorText(error))
+    }
+  }
+  update()
+}
 function configureKeys() {
+  if (shortcutsReserved) return
   if (!vault.prefs.listen && notice === keyNotice) notice = ''
   keys.configure(
     !cleaningModels && !editingMeetingKey && vault.prefs.listen && setupComplete(),
@@ -649,8 +821,7 @@ function configureKeys() {
     vault.prefs.handsFreeHotkey,
   )
 }
-// Native materials cover the entire window, including the transparent margin
-// and popover space around the compact recorder. Its surface is drawn in CSS.
+// Compact windows use separately clipped materials in setupCompactMaterial.
 function setLibraryMaterial(glass: boolean) {
   if (mac) {
     library.setVibrancy(glass ? 'under-window' : null)
@@ -672,7 +843,7 @@ function buildWindow(compact: boolean) {
     minHeight: compact ? bar.height : 410,
     frame: false,
     show: false,
-    title: 'Resona',
+    title: productName,
     backgroundColor:
       compact || mac ? '#00000000' : nativeTheme.shouldUseDarkColors ? '#101010' : '#ffffff',
     ...(compact
@@ -771,8 +942,20 @@ function hideWindows() {
 function closeLibrary() {
   if (!jobs) return app.exit()
   if (!vault.prefs.quitToTray) return app.quit()
+  const notify = process.platform === 'win32' && library.isVisible() && Notification.isSupported()
   hideWindows()
   if (mac) app.dock?.hide()
+  if (notify) {
+    const notification = new Notification({
+      title: productName,
+      body: t(
+        'Приложение скрыто в трее. Нажмите, чтобы открыть.',
+        'Hidden in the system tray. Click to reopen.',
+      ),
+    })
+    notification.once('click', showLibrary)
+    notification.show()
+  }
 }
 function restoreDock() {
   if (mac && app.dock && !app.dock.isVisible()) void app.dock.show()
@@ -811,7 +994,7 @@ function configureMacMenu() {
   })
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
-      { label: 'Resona', submenu: actions },
+      { label: productName, submenu: actions },
       { role: 'fileMenu' },
       { role: 'editMenu' },
       { role: 'viewMenu' },
@@ -835,7 +1018,7 @@ function showSupport(page: 'help' | 'updates') {
 }
 let updateInstalling = false
 const macUpdates =
-  mac && app.isPackaged
+  mac && app.isPackaged && !testBuild
     ? new MacUpdates(
         join(process.execPath, '../../..'),
         app.getVersion(),
@@ -843,17 +1026,32 @@ const macUpdates =
         autoUpdater,
       )
     : undefined
+const testUpdateAccess =
+  __RESONA_TEST_TOOLS__ && testBuild
+    ? new TestUpdateAccess(
+        profile,
+        safeStorage,
+        !customProfile && process.platform === 'win32' && process.env.LOCALAPPDATA
+          ? join(process.env.LOCALAPPDATA, 'Resona Test Access')
+          : profile,
+      )
+    : undefined
 const updates = new Updates(
   app.getVersion(),
-  mac ? 'dmg' : existsSync(join(process.execPath, '..', 'Uninstall Resona.exe')) ? 'exe' : 'zip',
+  mac
+    ? 'dmg'
+    : existsSync(join(process.execPath, '..', 'Uninstall ' + productName + '.exe'))
+      ? 'exe'
+      : 'zip',
   (state) => {
     if (library && !library.isDestroyed()) library.webContents.send('updates', state)
   },
   macUpdates && (() => macUpdates.eligible()),
   {
-    root: join(app.getPath('userData'), 'updates'),
+    root: join(profile, testBuild ? 'test-updates' : 'updates'),
     protection: process.platform === 'win32' ? safeStorage : undefined,
   },
+  testUpdateAccess,
 )
 const waitForUpdate = () =>
   Error(
@@ -881,9 +1079,11 @@ async function updateCommand(cmd: Extract<Command, { op: 'updates' }>) {
       return updates.cancel()
     case 'download':
       return updates.download()
+    case 'installedRelease':
+      return shell.openExternal(releasesUrl(testBuild) + '/tag/v' + app.getVersion())
     case 'releases':
       return shell.openExternal(
-        releasesUrl + (updates.state.latest ? '/tag/v' + updates.state.latest : ''),
+        releasesUrl(testBuild) + (updates.state.latest ? '/tag/v' + updates.state.latest : ''),
       )
     case 'open':
       return updates.open(async (file) => {
@@ -892,6 +1092,7 @@ async function updateCommand(cmd: Extract<Command, { op: 'updates' }>) {
           jobs.busy ||
           jobs.analyzing.size ||
           summarizing ||
+          recipes?.busy ||
           syncing ||
           changingProtection ||
           imports?.busy ||
@@ -973,11 +1174,8 @@ function trayStatus() {
     tray.on('click', toggleWindows)
   } else tray.setImage(icon)
   tray.setToolTip(
-    !active
-      ? 'Resona'
-      : active.paused
-        ? t('Resona · Пауза', 'Resona · Paused')
-        : t('Resona · Идёт запись', 'Resona · Recording'),
+    productName +
+      (!active ? '' : active.paused ? t(' · Пауза', ' · Paused') : t(' · Идёт запись', ' · Recording')),
   )
   const actions: Electron.MenuItemConstructorOptions[] = active
     ? [
@@ -990,6 +1188,7 @@ function trayStatus() {
     : [
         {
           label: t('Записать встречу', 'Record meeting'),
+          visible: vault.prefs.meetingsEnabled,
           enabled: setupComplete(),
           click: () =>
             trayCommand({
@@ -1012,23 +1211,25 @@ function trayStatus() {
     ...actions,
     {
       label: t('Импорт аудио…', 'Import audio…'),
+      visible: vault.prefs.meetingsEnabled || vault.prefs.voiceNotesEnabled,
       enabled: setupComplete(),
       click: () => {
         showLibrary()
-        trayCommand({ op: 'import' })
+        trayCommand({ op: 'import', kind: vault.prefs.meetingsEnabled ? 'meeting' : 'note' })
       },
     },
     { type: 'separator' },
     { label: t('Открыть библиотеку', 'Open library'), click: showLibrary },
     {
       label: t('Компактная панель', 'Compact bar'),
+      visible: !!active || vault.prefs.meetingsEnabled || vault.prefs.voiceNotesEnabled,
       enabled: setupComplete(),
       click: () => showMini(),
     },
     {
       label: t('Открыть папку записей', 'Open recordings folder'),
       click: () =>
-        void shell.openPath(vault.root).then((err) => {
+        void shell.openPath(original?.root ?? vault.root).then((err) => {
           if (err) alertUser(err)
         }),
     },
@@ -1080,27 +1281,70 @@ function detailsFor(id: string) {
     throw Error(t('Запись завершена.', 'The recording has ended.'))
   return recordingDetails
 }
-function begin(kind: Kind, pid: number | number[] = 0, mic = true, source = '', target?: number) {
-  if (updateInstalling) throw waitForUpdate()
-  if (kind === 'note' && !vault.prefs.voiceNotesEnabled)
+async function checkedApps(selection: AudioInput) {
+  const requested = selection.apps?.length
+    ? selection.apps
+    : selection.pid
+      ? [{ pid: selection.pid, name: selection.name }]
+      : []
+  const selected = [...new Map(requested.map((item) => [item.pid, item])).values()]
+  if (selected.length) {
+    const { apps } = await captureQuery('list')
+    for (const app of selected) {
+      if (
+        !Number.isInteger(app.pid) ||
+        app.pid <= 0 ||
+        app.pid > 0x7fffffff ||
+        !apps.some((x: SourceApp) => x.pid === app.pid && x.name === app.name)
+      )
+        throw Error(
+          t(
+            'Источник недоступен. Выберите приложения заново.',
+            'An app is no longer available. Select audio sources again.',
+          ),
+        )
+    }
+  }
+  return selected
+}
+
+function processIds(apps: SourceApp[]) {
+  return apps.length > 1 ? apps.map((app) => app.pid) : (apps[0]?.pid ?? 0)
+}
+function requireRecordingEnabled(kind: Kind) {
+  if (!recordingEnabled(vault.prefs, kind))
     throw Error(
       t(
-        'Голосовые заметки отключены в настройках голоса.',
-        'Voice notes are disabled in Voice settings.',
+        'Этот режим записи выключен в настройках функций.',
+        'This recording mode is disabled in Features settings.',
       ),
     )
+}
+function begin(kind: Kind, apps: SourceApp[] = [], mic = true, source = '', target?: number) {
+  const pid = processIds(apps)
+  if (updateInstalling) throw waitForUpdate()
+  requireRecordingEnabled(kind)
   if (changingProtection) throw waitForConversion()
+  if (yieldingOriginal) throw waitForUpdate()
   if (cleaningModels) throw Error(t('Дождитесь удаления моделей.', 'Wait for model cleanup to finish.'))
-  if (recorder) throw Error('Сначала завершите текущую запись')
+  const parent = kind === 'dictation' ? recorder : undefined
+  if (parallelDictation || (recorder && !parent) || parent?.state.kind === 'dictation')
+    throw Error('Сначала завершите текущую запись')
+  if (parent && !parent.canDictate) {
+    if (!parent.state.hasMic)
+      throw Error(
+        t('Встреча записывается без микрофона.', 'The meeting is recording without a microphone.'),
+      )
+    throw Error(
+      t(
+        'Диктовка доступна, когда идёт запись с микрофона.',
+        'Dictation is available while the microphone is recording.',
+      ),
+    )
+  }
   if (checkingVoice)
     throw Error(t('Дождитесь окончания проверки звука.', 'Wait for the sound check to finish.'))
-  const pids = Array.isArray(pid) ? pid : [pid]
-  if (
-    !pids.length ||
-    pids.some((p) => !Number.isInteger(p) || p < (Array.isArray(pid) ? 1 : 0) || p > 0x7fffffff)
-  )
-    throw Error('Выберите источник звука')
-  if (mac && (mic || kind !== 'meeting') && permissions().mic !== 'granted' && !verified.mic)
+  if (!parent && mac && (mic || kind !== 'meeting') && permissions().mic !== 'granted' && !verified.mic)
     throw Error('Разрешите микрофон в разделе «Настройки → Система»')
   if (kind === 'meeting' && mac && permissions().system !== 'granted' && !verified.system)
     throw Error('Разрешите системный звук в разделе «Настройки → Система»')
@@ -1112,16 +1356,16 @@ function begin(kind: Kind, pid: number | number[] = 0, mic = true, source = '', 
     dictation: t('Диктовка', 'Dictation'),
   }[kind]
   const item = vault.put({ ...entry(kind, title, source), titleSource: 'default' })
-  const insert = target ? keys.target(target) : undefined
+  const insert = target ? keys.target(target, vault.prefs.dictationInsertion) : undefined
   const draft = kind === 'dictation' ? new DictationDraft(vault, vault.prefs, dir) : undefined
-  const current = (recorder = new Recorder(
-    helper('capture'),
+  const current = new Recorder(
+    parent ?? helper('capture'),
     vault,
     item,
     pid,
     mic,
     (state) => {
-      broadcast('level', state)
+      if (!parent) broadcast('level', state)
       overlay.tick(state)
     },
     () => {
@@ -1142,7 +1386,10 @@ function begin(kind: Kind, pid: number | number[] = 0, mic = true, source = '', 
       update()
     },
     draft && ((item) => draft.saved(item)),
-  ))
+  )
+  if (target) shortcutDictation = current
+  if (parent) parallelDictation = current
+  else recorder = current
   if (kind === 'dictation') {
     current.state.handsFree = dictationStartsHandsFree(mac, target)
     void warmDictation(dir, vault.prefs.dictation).catch(() => {})
@@ -1163,18 +1410,30 @@ function begin(kind: Kind, pid: number | number[] = 0, mic = true, source = '', 
           (error) => alertUser(errorText(error)),
           previewImage,
         )
-  recordingDetails = details
-  fitRecordingWidget()
-  trayStatus()
+  if (!parent) {
+    activeInput = details
+      ? {
+          input: { apps, pid: apps[0]?.pid ?? 0, name: source, mic: !!current.state.hasMic },
+          micId: vault.prefs.micId,
+        }
+      : undefined
+    recordingDetails = details
+    fitRecordingWidget()
+    trayStatus()
+  }
   update()
-  finalizingCapture = current.done
-    .finally(() => details?.finish())
+  const pending = current.done
+    .finally(async () => {
+      if (!parent) await finalizingDictation
+      await details?.finish()
+    })
     .then(() => {
       if (details?.discarded) return
       if (kind === 'dictation') overlay.processing(item.id)
       jobs.afterCapture(item.id, insert, draft)
     })
     .catch((error) => {
+      draft?.cancel()
       const message = errorText(error)
       overlay.finish(item.id, false)
       if (details?.discarded) return alertUser(message)
@@ -1190,7 +1449,15 @@ function begin(kind: Kind, pid: number | number[] = 0, mic = true, source = '', 
       alertUser(message)
     })
     .finally(() => {
+      if (shortcutDictation === current) shortcutDictation = undefined
+      if (parent) {
+        parallelDictation = undefined
+        finalizingDictation = undefined
+        update()
+        return
+      }
       recorder = undefined
+      activeInput = undefined
       recordingDetails = undefined
       libraryUpdates.revision = undefined
       finalizingCapture = undefined
@@ -1199,9 +1466,13 @@ function begin(kind: Kind, pid: number | number[] = 0, mic = true, source = '', 
       trayStatus()
       update()
     })
+  if (parent) finalizingDictation = pending
+  else finalizingCapture = pending
+  return current
 }
 function keyEvent(event: string, id?: number) {
   try {
+    const dictation = currentDictation()
     if (event === 'ready' && notice === keyNotice) notice = ''
     if (event === 'miss')
       alertUser('Фокус изменился или вставка недоступна. Текст сохранён в диктовках.')
@@ -1223,16 +1494,19 @@ function keyEvent(event: string, id?: number) {
               )
       alertUser(keyNotice)
     } else if (event === 'down' || event === 'toggle') {
-      if (recorder?.state.kind === 'dictation') {
-        if (recorder.state.handsFree) recorder.stop()
-        else if (event === 'toggle') recorder.state.handsFree = true
-      } else if (!recorder) {
-        begin('dictation', 0, true, 'Микрофон', id)
-        if (event === 'toggle' && recorder) (recorder as Recorder).state.handsFree = true
+      if (shortcutsReserved) return
+      if (dictation) {
+        if (dictation.state.handsFree) dictation.stop()
+        else if (event === 'toggle') dictation.state.handsFree = true
+      } else {
+        const started = begin('dictation', [], true, 'Микрофон', id)
+        if (event === 'toggle') started.state.handsFree = true
       }
-    } else if (recorder?.state.kind === 'dictation') {
-      if (event === 'cancel' || event === 'closed' || (event === 'up' && !recorder.state.handsFree))
-        recorder.stop()
+    } else if (
+      dictation &&
+      (event === 'cancel' || event === 'closed' || (event === 'up' && !dictation.state.handsFree))
+    ) {
+      dictation.stop()
     }
     update()
   } catch (err) {
@@ -1240,6 +1514,7 @@ function keyEvent(event: string, id?: number) {
   }
 }
 async function importFile(kind: 'meeting' | 'note' = 'meeting', dropped?: string[]) {
+  requireRecordingEnabled(kind)
   let paths = dropped
   if (!paths) {
     const result = await dialog.showOpenDialog(library, {
@@ -1265,6 +1540,8 @@ async function importFile(kind: 'meeting' | 'note' = 'meeting', dropped?: string
   return imports.add(paths, kind)
 }
 const connection = (p: Settings) => ({
+  syncProvider: p.syncProvider,
+  syncEndpoint: p.syncEndpoint,
   repo: p.repo,
   audio: p.audio,
   encrypted: p.encrypted,
@@ -1273,6 +1550,7 @@ const connection = (p: Settings) => ({
 })
 const syncSchedule = new SyncSchedule()
 async function sync(auto = false, setup?: Extract<Command, { op: 'connectSync' }>) {
+  if (previewLibrary || yieldingOriginal) return false
   if (updateInstalling) {
     if (auto) return false
     throw waitForUpdate()
@@ -1286,10 +1564,15 @@ async function sync(auto = false, setup?: Extract<Command, { op: 'connectSync' }
   syncing = true
   syncSchedule.started(Date.now())
   syncFailed = false
-  syncText = 'Подключаемся к GitHub'
+  syncText =
+    (setup?.syncProvider ?? vault.prefs.syncProvider) === 'cloudflare'
+      ? 'Подключаемся к Cloudflare Worker'
+      : 'Подключаемся к GitHub'
   update()
   const options = setup
     ? {
+        syncProvider: setup.syncProvider ?? 'github',
+        syncEndpoint: setup.syncEndpoint ?? '',
         repo: setup.repo.trim(),
         token: setup.token.trim(),
         encrypted: setup.encrypted,
@@ -1299,6 +1582,7 @@ async function sync(auto = false, setup?: Extract<Command, { op: 'connectSync' }
     : connection(vault.prefs)
   try {
     const store = vault.store()
+    const before = vault.prefs
     const { pulled, pushed } = await synchronize(
       options,
       {
@@ -1314,11 +1598,14 @@ async function sync(auto = false, setup?: Extract<Command, { op: 'connectSync' }
       },
       setup ? (setup.existing ? 'existing' : 'new') : undefined,
     )
+    if (options.encrypted) await vault.useArchivePassword(options.passphrase)
     if (setup) {
-      // Only commit credentials after the private repo and its archive have been verified.
+      // Only commit credentials after the transport and its archive have been verified.
       vault.settings({
         ...vault.prefs,
         repo: options.repo,
+        syncProvider: options.syncProvider,
+        syncEndpoint: options.syncEndpoint,
         encrypted: options.encrypted,
         audio: options.audio,
         autoSync: setup.autoSync,
@@ -1327,6 +1614,20 @@ async function sync(auto = false, setup?: Extract<Command, { op: 'connectSync' }
       })
       configureKeys()
       configureCLI()
+    }
+    if (vault.prefs !== before) {
+      const current = vault.prefs
+      if (current.uiLanguage !== before.uiLanguage) {
+        setUiLanguage(current.uiLanguage)
+        rememberInstall(current.uiLanguage)
+      }
+      if (current.glass !== before.glass) setLibraryMaterial(current.glass)
+      if (current.pinned !== before.pinned) mini?.setAlwaysOnTop(current.pinned)
+      if (!recordingEnabled(current, recordMode))
+        recordMode = current.meetingsEnabled ? 'meeting' : 'note'
+      if (current.theme !== before.theme) nativeTheme.themeSource = current.theme
+      if (JSON.stringify(current.schedules) !== JSON.stringify(before.schedules)) summaries?.cancel()
+      if (recipeSettingsChanged(before, current)) recipes?.cancel()
       trayStatus()
     }
     lastSync = { pulled, pushed, time: Date.now() }
@@ -1360,6 +1661,7 @@ async function changeLibrary(cmd: Extract<Command, { op: 'moveLibrary' | 'eraseD
     syncing ||
     imports.busy ||
     summarizing ||
+    recipes?.busy ||
     checkingVoice ||
     transfers.size ||
     cleaningModels ||
@@ -1385,6 +1687,7 @@ async function changeLibrary(cmd: Extract<Command, { op: 'moveLibrary' | 'eraseD
     changingProtection = vault.erase(async (files) => {
       modelCleanupTarget(profile, dir)
       if (!(await updates.clearCache())) throw waitForUpdate()
+      await testUpdateAccess?.clear()
       if (login.read().registered) login.reset()
       await releaseModels()
       await library.webContents.session.clearStorageData()
@@ -1417,23 +1720,41 @@ function meetingChoice(model = vault.prefs.meeting) {
     throw Error(t('GigaAM v3 поддерживает только русский язык.', 'GigaAM v3 only supports Russian.'))
   return model
 }
-async function installSpeechModel(id: Model, controller: AbortController) {
+async function installSpeechModel(id: Model | 'cuda', controller: AbortController) {
   try {
-    await installModel(
-      dir,
-      id,
-      (p, bytesPerSecond = 0) => {
-        downloads[id] = p
-        downloadSpeeds[id] = bytesPerSecond
-        // Model downloads publish at most a few updates per second without cloning the library.
-        broadcast('downloads', { downloads, downloadSpeeds })
-      },
-      controller.signal,
-    )
+    const publish = (p: number, bytesPerSecond = 0) => {
+      downloads[id] = p
+      downloadSpeeds[id] = bytesPerSecond
+      broadcast('downloads', { downloads, downloadSpeeds })
+    }
+    if (id === 'cuda') {
+      publish(0)
+      await installCuda(dir, publish, controller.signal)
+      refreshCuda()
+      return !controller.signal.aborted && !!cuda?.installed
+    }
+    if (
+      __RESONA_TEST_TOOLS__ &&
+      testBuild &&
+      usingOriginal &&
+      id !== 'openai' &&
+      models.some((item) => item.id === id && item.detached)
+    ) {
+      await setModelDetached(dir, id, false)
+    } else await installModel(dir, id, publish, controller.signal)
     models = await listModels(dir)
     return !controller.signal.aborted && models.some((m) => m.id === id && m.installed)
   } catch (error) {
     if (controller.signal.aborted) return false
+    if (id === 'cuda') {
+      refreshCuda()
+      throw Error(
+        t(
+          'Не удалось установить CUDA. Проверьте соединение и освободите 2 ГБ на диске.',
+          'Could not install CUDA. Check your connection and free up 2 GB of disk space.',
+        ),
+      )
+    }
     if (/ENOSPC/.test(errorText(error)))
       throw Error(t('Недостаточно места для модели.', 'Not enough space for the model.'))
     throw Error(
@@ -1454,6 +1775,43 @@ async function command(cmd: Command) {
   if (updateInstalling && cmd.op !== 'snapshot') throw waitForUpdate()
   if (cleaningModels && cmd.op !== 'snapshot')
     throw Error(t('Дождитесь удаления моделей.', 'Wait for model cleanup to finish.'))
+  if (
+    usingOriginal &&
+    ['chooseLibraryFolder', 'moveLibrary', 'eraseData', 'cleanupModels', 'setStartup'].includes(cmd.op)
+  )
+    throw Error(
+      t('Управляйте основной библиотекой в Resona.', 'Manage the original library in Resona.'),
+    )
+  if (
+    yieldingOriginal &&
+    ![
+      'snapshot',
+      'stop',
+      'stopDictation',
+      'pause',
+      'cancelJob',
+      'keep',
+      'recordingDraft',
+      'discardRecording',
+      'library',
+      'mini',
+    ].includes(cmd.op)
+  )
+    throw Error(t('Resona открывает основную библиотеку.', 'Resona is opening the original library.'))
+  if (
+    previewLibrary &&
+    [
+      'libraryEncryption',
+      'copyLibraryPassword',
+      'libraryPassword',
+      'sync',
+      'connectSync',
+      'copyPhrase',
+    ].includes(cmd.op)
+  )
+    throw Error(
+      t('Управляйте основной библиотекой в Resona.', 'Manage the original library in Resona.'),
+    )
   switch (cmd.op) {
     case 'setStartup':
       try {
@@ -1476,7 +1834,7 @@ async function command(cmd: Command) {
       return
     }
     case 'openLibraryFolder': {
-      const error = await shell.openPath(vault.root)
+      const error = await shell.openPath(original?.root ?? vault.root)
       if (error) throw Error(error)
       return
     }
@@ -1508,7 +1866,7 @@ async function command(cmd: Command) {
       return resizeMini(cmd.active)
     case 'recordMode':
       if (cmd.value !== 'meeting' && cmd.value !== 'note') return
-      if (cmd.value === 'note' && !vault.prefs.voiceNotesEnabled) return
+      if (!recordingEnabled(vault.prefs, cmd.value)) return
       recordMode = cmd.value
       break
     case 'libraryEncryption': {
@@ -1519,6 +1877,7 @@ async function command(cmd: Command) {
         syncing ||
         imports?.busy ||
         summarizing ||
+        recipes?.busy ||
         checkingVoice ||
         transfers.size
       )
@@ -1577,7 +1936,7 @@ async function command(cmd: Command) {
     case 'check': {
       if (recorder) throw Error('Проверка доступна после остановки записи')
       configureKeys()
-      await checkAudio(vault.prefs.micId)
+      await checkAudio(vault.prefs.micId, cmd.source)
       break
     }
     case 'dismiss':
@@ -1588,10 +1947,14 @@ async function command(cmd: Command) {
         await shell.openExternal('x-apple.systempreferences:com.apple.Keyboard-Settings.extension')
       return
     case 'dictate':
-      begin('dictation', 0, true, 'Микрофон')
+      return begin('dictation', [], true, 'Микрофон').state.entryId
+    case 'stopDictation': {
+      const dictation = currentDictation()
+      if (dictation && dictation.state.entryId === cmd.id) dictation.stop()
       return
+    }
     case 'captureDictation':
-      if (!library.isFocused() || recorder?.state.kind === 'dictation') return null
+      if (!library.isFocused() || currentDictation()) return null
       shortcuts.capture(true, vault.prefs)
       try {
         return await keys.capture()
@@ -1602,12 +1965,15 @@ async function command(cmd: Command) {
       keys.cancelCapture()
       return
     case 'captureKeys':
-      if (cmd.active && (!library.isFocused() || recorder?.state.kind === 'dictation')) return
+      if (cmd.active && (!library.isFocused() || currentDictation())) return
       editingMeetingKey = cmd.active
       configureKeys()
       shortcuts.capture(cmd.active, vault.prefs)
       return
     case 'libraryPassword':
+      // Only a new, unsaved draft may cross the renderer bridge.
+      if (vault.libraryProtection !== 'plain' || (vault.prefs.repo && vault.prefs.keys.passphrase))
+        return
       return vault.libraryPassword()
     case 'copyLibraryPassword':
     case 'copyPhrase': {
@@ -1628,13 +1994,17 @@ async function command(cmd: Command) {
       return true
     }
     case 'probe': {
+      if (previewLibrary && cmd.target === 'github')
+        throw Error(
+          t('Управляйте основной библиотекой в Resona.', 'Manage the original library in Resona.'),
+        )
       const p: Settings = {
         ...mergeProviderPreferences(vault.prefs, cmd.prefs),
         keys: { ...vault.prefs.keys, ...cmd.keys },
       }
       try {
         if (cmd.target === 'github') {
-          if (p.encrypted && cmd.useLibraryPassword) p.keys.passphrase = vault.recoveryPassword()
+          if (p.encrypted && cmd.useLibraryPassword) p.keys.passphrase = await vault.sharedPassword()
           return { ok: true, message: await checkConnection(connection(p)) }
         }
         if (cmd.target === 'cleanup') return { ok: true, message: await checkCleanup(p) }
@@ -1674,28 +2044,34 @@ async function command(cmd: Command) {
     }
     case 'connectSync': {
       if (
+        (cmd.syncProvider !== undefined && !['github', 'cloudflare'].includes(cmd.syncProvider)) ||
+        (cmd.syncProvider === 'cloudflare' && typeof cmd.syncEndpoint !== 'string') ||
         typeof cmd.repo !== 'string' ||
         typeof cmd.token !== 'string' ||
         typeof cmd.passphrase !== 'string' ||
         !cmd.repo.trim() ||
         !cmd.token.trim() ||
-        (cmd.encrypted &&
-          (cmd.existing || vault.libraryProtection === 'plain') &&
-          !cmd.passphrase.trim()) ||
+        (cmd.encrypted && vault.libraryProtection === 'plain' && !cmd.passphrase.trim()) ||
+        cmd.passphrase.length > 4096 ||
         ![cmd.encrypted, cmd.audio, cmd.autoSync, cmd.existing].every(
           (flag) => typeof flag === 'boolean',
         ) ||
         (cmd.syncMinutes !== undefined && ![2, 5, 10, 1440].includes(cmd.syncMinutes))
       )
-        throw Error('Заполните настройки GitHub')
+        throw Error('Заполните настройки синхронизации')
+      if (
+        cmd.encrypted &&
+        vault.libraryProtection !== 'plain' &&
+        (!cmd.existing || !cmd.passphrase.trim())
+      )
+        return sync(false, { ...cmd, passphrase: await vault.sharedPassword() })
       if (cmd.encrypted && !cmd.existing) {
-        const passphrase =
-          vault.libraryProtection !== 'plain' ? vault.recoveryPassword() : cmd.passphrase
+        const passphrase = cmd.passphrase
         if (
           !/^[A-Za-z0-9_-]{43}$/.test(passphrase) ||
           Buffer.from(passphrase, 'base64url').toString('base64url') !== passphrase
         )
-          throw Error(t('Создайте пароль библиотеки.', 'Create a library password.'))
+          throw Error(t('Создайте пароль Resona.', 'Create a Resona password.'))
         return sync(false, { ...cmd, passphrase })
       }
       return sync(false, cmd)
@@ -1707,6 +2083,11 @@ async function command(cmd: Command) {
       vault.settings({
         ...vault.prefs,
         uiLanguage: cmd.value,
+        ...(vault.prefs.language === 'auto' &&
+          speechDefaultsForLanguage(
+            { ...vault.prefs, uiLanguage: cmd.value },
+            new Set(models.filter((m) => m.installed).map((m) => m.id)),
+          )),
         summaryPrompt: isDefaultSummaryPrompt(summaryPrompt)
           ? summaryPromptFor(cmd.value)
           : summaryPrompt,
@@ -1721,13 +2102,25 @@ async function command(cmd: Command) {
         ...mergeProviderPreferences(vault.prefs, cmd.prefs),
         uiLanguage: vault.prefs.uiLanguage,
         topicStyles: vault.prefs.topicStyles,
+        recipeRuns: vault.prefs.recipeRuns,
         keys: { ...vault.prefs.keys, ...cmd.keys },
       }
+      if (
+        previewLibrary &&
+        (p.repo || p.autoSync || p.keys.token || p.keys.passphrase || p.cliEnabled || p.markdownObjects)
+      )
+        throw Error(
+          t(
+            'Это действие недоступно в тестовом пространстве.',
+            'This action is unavailable in the test workspace.',
+          ),
+        )
       if (
         !['system', 'dark', 'light'].includes(p.theme) ||
         !accents.includes(p.accent) ||
         typeof p.showVocabulary !== 'boolean' ||
         typeof p.voiceNotesEnabled !== 'boolean' ||
+        typeof p.meetingsEnabled !== 'boolean' ||
         typeof p.quitToTray !== 'boolean' ||
         typeof p.glass !== 'boolean' ||
         !validateVocabulary(p.vocabulary) ||
@@ -1743,6 +2136,7 @@ async function command(cmd: Command) {
         typeof p.assistantEnabled !== 'boolean' ||
         typeof p.cliEnabled !== 'boolean' ||
         !['review', 'automatic', 'off'].includes(p.objectMode) ||
+        !validExcludedAnalysisTypes(p.excludedAnalysisTypes) ||
         !validProviderPreferences(p) ||
         [p.cleanupPrompt, p.analysisPrompt].some(
           (prompt) => typeof prompt !== 'string' || prompt.length > 6000,
@@ -1757,28 +2151,55 @@ async function command(cmd: Command) {
         typeof p.handsFreeHotkey !== 'string' ||
         normalizeDictationShortcut(p.handsFreeHotkey) !== p.handsFreeHotkey ||
         !['gigaam', 'gigaam4', 'parakeet'].includes(p.dictation) ||
+        typeof p.meetingChosen !== 'boolean' ||
+        typeof p.dictationChosen !== 'boolean' ||
+        !['auto', 'ru', 'en'].includes(p.language) ||
         typeof p.listen !== 'boolean' ||
+        !['instant', 'animated'].includes(p.dictationInsertion) ||
         typeof p.autoTranscribe !== 'boolean' ||
         !isMeetingModel(p.meeting)
       )
         throw Error('Проверьте выбранные настройки')
-      if (p.dictationCleanup && (!p.cleanupModel.trim() || !p.keys[p.cleanupProvider]?.trim()))
+      // Other devices can supply the configuration, never the API key. Don't
+      // block saving an unrelated field while a synced feature awaits its key.
+      const old = vault.prefs
+      if (
+        p.dictationCleanup &&
+        (!p.cleanupModel.trim() ||
+          (!p.keys[p.cleanupProvider]?.trim() &&
+            (!old.dictationCleanup ||
+              p.cleanupProvider !== old.cleanupProvider ||
+              !!old.keys[p.cleanupProvider]?.trim())))
+      )
         throw Error(
           t(
             'Укажите модель и API-ключ для обработки диктовки.',
             'Enter a model and API key for dictation cleanup.',
           ),
         )
-      validateSchedules(p)
+      validateSchedules(p, old)
+      if (!validRecipes(p.recipes)) throw Error(t('Проверьте рецепты.', 'Check your recipes.'))
+      const resetRecipes = recipeSettingsChanged(old, p)
       if (!p.summaryPrompt.trim() || p.summaryPrompt.length > 6000)
         throw Error('Заполните промпт выжимки в разделе «Анализ» или верните исходный текст.')
       if (p.language === 'en' && (p.dictation === 'gigaam' || p.meeting === 'gigaam'))
         throw Error(
           t('GigaAM v3 поддерживает только русский язык.', 'GigaAM v3 only supports Russian.'),
         )
-      if (p.autoSync && (!p.repo || !p.keys.token || (p.encrypted && !p.keys.passphrase)))
-        throw Error('Заполните настройки GitHub')
-      if (p.autoIndex && !p.keys[p.provider]) throw Error('Для автоанализа нужен ключ провайдера')
+      if (
+        p.autoSync &&
+        (!p.repo ||
+          !p.keys.token ||
+          (p.syncProvider === 'cloudflare' && !p.syncEndpoint) ||
+          (p.encrypted && !p.keys.passphrase))
+      )
+        throw Error('Заполните настройки синхронизации')
+      if (
+        p.autoIndex &&
+        !p.keys[p.provider]?.trim() &&
+        (!old.autoIndex || p.provider !== old.provider || old.keys[p.provider]?.trim())
+      )
+        throw Error('Для автоанализа нужен ключ провайдера')
       const reconnect = JSON.stringify(connection(p)) !== JSON.stringify(connection(vault.prefs))
       if (syncing && reconnect)
         throw Error('Дождитесь завершения синхронизации, чтобы изменить подключение.')
@@ -1802,8 +2223,9 @@ async function command(cmd: Command) {
       if (p.pinned !== vault.prefs.pinned) mini?.setAlwaysOnTop(p.pinned)
       try {
         vault.settings(p)
-        if (!p.voiceNotesEnabled) recordMode = 'meeting'
+        if (!recordingEnabled(p, recordMode)) recordMode = p.meetingsEnabled ? 'meeting' : 'note'
         if (resetSummaries) summaries?.cancel()
+        if (resetRecipes) recipes?.cancel()
         nativeTheme.themeSource = p.theme
       } catch (error) {
         shortcuts.apply(vault.prefs)
@@ -1832,30 +2254,45 @@ async function command(cmd: Command) {
       update()
       return true
     case 'start': {
-      if (cmd.kind === 'meeting' && (cmd.apps?.length || cmd.pid)) {
-        const requested = cmd.apps?.length ? cmd.apps : [{ pid: cmd.pid, name: cmd.source }]
-        const selected = [...new Map(requested.map((item) => [item.pid, item])).values()]
-        const { apps } = await captureQuery('list')
-        for (const app of selected) {
-          if (
-            !app.pid ||
-            !apps.some((x: { pid: number; name: string }) => x.pid === app.pid && x.name === app.name)
-          )
-            throw Error(
-              t(
-                'Источник недоступен. Выберите приложения заново.',
-                'An app is no longer available. Select audio sources again.',
-              ),
-            )
-        }
-        begin(
-          'meeting',
-          selected.length === 1 ? selected[0].pid : selected.map((app) => app.pid),
-          cmd.mic,
-          selected.map((app) => app.name).join(', '),
-        )
-      } else begin(cmd.kind, 0, cmd.mic, cmd.source)
+      const selected = cmd.kind === 'meeting' ? await checkedApps({ ...cmd, name: cmd.source }) : []
+      begin(
+        cmd.kind,
+        selected,
+        cmd.mic,
+        selected.length ? selected.map((app) => app.name).join(', ') : cmd.source,
+      )
       return
+    }
+    case 'switchInput': {
+      const current = recorder
+      const previous = activeInput
+      if (!current || !previous || current.state.entryId !== cmd.id)
+        throw Error(t('Запись завершена.', 'The recording has ended.'))
+      const meeting = current.state.kind === 'meeting'
+      const mic = !meeting || cmd.input.mic
+      const micId = mic ? (cmd.micId ?? '') : previous.micId
+      if (typeof micId !== 'string' || micId.includes('\0') || typeof mic !== 'boolean')
+        throw Error(t('Выберите микрофон.', 'Choose a microphone.'))
+      if (mac && mic && !previous.input.mic && permissions().mic !== 'granted' && !verified.mic)
+        throw Error('Разрешите микрофон в разделе «Настройки → Система»')
+      const apps = meeting ? await checkedApps(cmd.input) : []
+      if (current !== recorder || previous !== activeInput)
+        throw Error(t('Проверьте выбранный источник звука.', 'Check the selected audio source.'))
+      const pid = processIds(apps)
+      if (
+        mic === previous.input.mic &&
+        micId === previous.micId &&
+        String(pid) === String(processIds(previous.input.apps ?? []))
+      )
+        return true
+      await current.switchInput({ pid, mic, micId })
+      if (current !== recorder) return false
+      activeInput = {
+        input: { apps, pid: apps[0]?.pid ?? 0, name: apps[0]?.name ?? 'Весь компьютер', mic },
+        micId,
+      }
+      update()
+      return true
     }
     case 'keep':
       if (recorder?.state.quiet) {
@@ -1911,6 +2348,7 @@ async function command(cmd: Command) {
         modelCleanupTarget(app.getPath('userData'), dir)
         if (existsSync(target)) await shell.trashItem(target)
         models = await listModels(dir)
+        refreshCuda()
         if (bundle) {
           applicationCleanupTarget(
             app.getPath('exe'),
@@ -1936,7 +2374,9 @@ async function command(cmd: Command) {
     }
     case 'removeModel': {
       const { id } = cmd
-      if (id === 'openai' || !models.some((m) => m.id === id && m.installed)) return false
+      const info = models.find((m) => m.id === id)
+      if (id === 'openai' || (id === 'cuda' ? !cuda : !info?.installed)) return false
+      if (!!info?.borrowed !== (cmd.borrowed === true)) return false
       if (checkingVoice || jobs.busy || recorder || imports?.busy || transfers.has(id))
         throw Error(
           t('Дождитесь окончания записи и обработки.', 'Wait for recording and processing to finish.'),
@@ -1944,11 +2384,26 @@ async function command(cmd: Command) {
       cleaningModels = true
       try {
         await releaseModels()
-        const path = await resolveModel(dir, id)
-        if (path) await shell.trashItem(path)
+        if (id === 'cuda') {
+          const root = cudaDir(dir)
+          if (existsSync(root)) await shell.trashItem(root)
+          refreshCuda()
+          return !existsSync(root)
+        }
+        // Never pass a borrowed file to the OS trash. Also opt out when a
+        // local Test copy would otherwise be immediately replaced by a fallback.
+        if (__RESONA_TEST_TOOLS__ && testBuild && usingOriginal) {
+          await setModelDetached(dir, id, true)
+        }
+        if (!info?.borrowed) {
+          const path = await resolveLocalModel(dir, id)
+          if (path) await shell.trashItem(path)
+        }
         models = await listModels(dir)
         return !models.some((m) => m.id === id && m.installed)
       } catch {
+        if (info?.borrowed)
+          throw Error(t('Не удалось отключить модель.', 'Could not disconnect the model.'))
         throw Error(
           t('Не удалось переместить модель в корзину.', 'Could not move the model to the trash.'),
         )
@@ -1959,7 +2414,7 @@ async function command(cmd: Command) {
     }
     case 'install': {
       const { id } = cmd
-      if (quitting || !models.some((m) => m.id === id)) return false
+      if (quitting || (id === 'cuda' ? !cuda : !models.some((m) => m.id === id))) return false
       // Dictation and meetings can select the same model while it is downloading.
       const current = transfers.get(id)
       if (current) return current.done
@@ -1979,10 +2434,20 @@ async function command(cmd: Command) {
     case 'index':
       if (vault.get(cmd.id).status === 'recording') return
       return jobs.index(cmd.id)
-    case 'rewrite':
-      return rewrite(vault.prefs, vault.get(cmd.id), cmd.notes, cmd.instruction, cmd.mode)
     case 'search':
-      return index.search(vault.all(), vault.prefs, cmd.query)
+      return index.search(
+        vault.all(),
+        vault.prefs,
+        cmd.query,
+        cmd.all ? Number.MAX_SAFE_INTEGER : 20,
+        cmd.all ? Number.MAX_SAFE_INTEGER : 1,
+      )
+    case 'runRecipe':
+      if (!recipes || draining || updateInstalling || changingProtection || syncing)
+        throw Error(
+          t('Дождитесь окончания текущей операции.', 'Wait for the current operation to finish.'),
+        )
+      return recipes.run(cmd.id)
     case 'ask':
       return ask(
         index,
@@ -1990,10 +2455,52 @@ async function command(cmd: Command) {
         vault.prefs,
         cmd.question,
         cmd.history,
+        cmd.references,
+        (entryId, fileId) => vault.attachment(entryId, fileId),
+        cmd.noteEdit,
       )
+    case 'createAssistantDocument': {
+      const saved = await createAssistantDocument(vault, cmd.document)
+      update()
+      return saved
+    }
     case 'changeTopicType': {
+      if (!vault.prefs.showObjects) return false
       if (syncing) throw Error(t('Дождитесь окончания синхронизации.', 'Wait for sync to finish.'))
       vault.changeTopicType(cmd.change, cmd.revision, jobs.analyzing)
+      update()
+      return true
+    }
+    case 'unlinkRelations': {
+      if (syncing || cmd.revision !== vault.revision)
+        throw Error(
+          t(
+            'Библиотека изменилась. Выберите связь ещё раз.',
+            'The library changed. Select the link again.',
+          ),
+        )
+      vault.unlinkRelations(cmd.pairs, jobs.analyzing)
+      update()
+      return true
+    }
+    case 'linkObject': {
+      const current = vault.get(cmd.id)
+      if (
+        current.updatedAt !== cmd.revision ||
+        current.deleted ||
+        jobs.analyzing.has(cmd.id) ||
+        ['processing', 'recording', 'importing'].includes(current.status) ||
+        typeof cmd.linked !== 'boolean'
+      )
+        throw Error(
+          t('Запись изменилась. Откройте её ещё раз.', 'Recording changed. Reopen it and try again.'),
+        )
+      const patch = linkObject(current, cmd.topicId, cmd.linked, vault.all(), vault.prefs)
+      if (!patch)
+        throw Error(
+          t('Объект недоступен или уже связан с записью.', 'Object unavailable or already linked.'),
+        )
+      vault.update(cmd.id, patch)
       update()
       return true
     }
@@ -2011,19 +2518,26 @@ async function command(cmd: Command) {
             'Suggestions changed. Please reopen them.',
           ),
         )
-      const { objects, suggestions } = reviewObjects(
+      const { objects, objectLinks, suggestions } = reviewObjects(
         current,
         cmd.accepted,
         cmd.rejected,
         vault.all(),
         vault.prefs,
       )
-      vault.update(cmd.id, { objects, suggestions })
+      vault.update(cmd.id, { objects, objectLinks, suggestions })
       update()
       return true
     }
     case 'createObject': {
       if (!topicValid(cmd.object)) throw Error(t('Проверьте поля объекта.', 'Check object fields.'))
+      if (!topicEnabled(vault.prefs, cmd.object))
+        throw Error(
+          t(
+            'Этот тип объектов выключен в настройках функций.',
+            'This object type is disabled in Features settings.',
+          ),
+        )
       if (cmd.fromAssistant) {
         const p = vault.prefs
         if (
@@ -2038,15 +2552,40 @@ async function command(cmd: Command) {
             t('Этот объект уже есть в библиотеке.', 'This item already exists in your library.'),
           )
       }
-      const saved = vault.put({
-        ...entry('note', cmd.object.title, ''),
-        objectRecord: true,
-        objects: [cmd.object],
-        status: 'ready',
-      })
+      const saved = vault.put(
+        {
+          ...entry('note', cmd.object.title, ''),
+          objectRecord: true,
+          objects: [cmd.object],
+          status: 'ready',
+        },
+        cmd.newTypes,
+      )
       update()
       return saved
     }
+    case 'recordingReferences':
+      detailsFor(cmd.id)
+      // The compact recorder only needs picker labels, never transcripts or files.
+      return vault
+        .all()
+        .filter((e) => e.status === 'ready' && !e.deleted && e.kind !== 'dictation')
+        .map(({ id, kind, dayKey, digestKey, title, status, objectRecord, objects }) => ({
+          id,
+          kind,
+          dayKey,
+          digestKey,
+          title,
+          status,
+          objectRecord,
+          objects: objects.map(({ id, type, customType, title, aliases }) => ({
+            id,
+            type,
+            customType,
+            title,
+            aliases,
+          })),
+        }))
     case 'recordingDraft':
       return detailsFor(cmd.id).edit(cmd)
     case 'attachFiles':
@@ -2075,6 +2614,13 @@ async function command(cmd: Command) {
     }
     case 'attachmentPreview':
       return thumbnailURL(vault.attachment(cmd.id, cmd.fileId, true))
+    case 'readMarkdownAttachment':
+      return vault.readMarkdownAttachment(cmd.id, cmd.fileId)
+    case 'saveMarkdownAttachment': {
+      const saved = vault.saveMarkdownAttachment(cmd.id, cmd.fileId, cmd.revision, cmd.text)
+      update()
+      return saved
+    }
     case 'exportAttachment': {
       const file = vault.get(cmd.id).objects.find((o) => o.file?.id === cmd.fileId)?.file
       if (!file) return
@@ -2101,21 +2647,60 @@ async function command(cmd: Command) {
       if (validWebLink(url)) return shell.openExternal(new URL(url).href)
       return false
     }
+    case 'openWebLink': {
+      if (validWebLink(cmd.url)) return shell.openExternal(new URL(cmd.url).href)
+      return false
+    }
     case 'save': {
       const old = vault.get(cmd.id)
       if (old.status === 'recording') return false
       if (old.updatedAt !== cmd.revision)
         throw Error('Запись обновилась на другом устройстве. Скопируйте черновик перед закрытием.')
-      const { title, notes, segments, objects, createdAt, endedAt } = { ...old, ...cmd.patch }
-      const saved = vault.update(cmd.id, {
+      const { title, description, notes, segments, objects, createdAt, endedAt } = {
+        ...old,
+        ...cmd.patch,
+      }
+      if (
+        objects.some(
+          (obj) =>
+            !topicEnabled(vault.prefs, obj) &&
+            !old.objects.some(
+              (previous) =>
+                previous.id === obj.id &&
+                previous.type === obj.type &&
+                previous.customType === obj.customType,
+            ),
+        )
+      )
+        throw Error(
+          t(
+            'Этот тип объектов выключен в настройках функций.',
+            'This object type is disabled in Features settings.',
+          ),
+        )
+      const patch: Partial<Entry> = {
         title,
         ...(title !== old.title ? { titleSource: 'manual' as const } : {}),
+        description,
+        ...(description !== old.description ? { descriptionSource: 'manual' as const } : {}),
         notes,
         segments,
         objects,
         createdAt,
         endedAt,
-      })
+      }
+      const updatesLinks =
+        cmd.unlinkRelations?.length ||
+        old.objects.some((o) => !objects.some((next) => next.id === o.id))
+      if (updatesLinks && syncing)
+        throw Error(t('Дождитесь окончания синхронизации.', 'Wait for sync to finish.'))
+      const saved = updatesLinks
+        ? vault.unlinkRelations(cmd.unlinkRelations ?? [], jobs.analyzing, {
+            id: cmd.id,
+            patch,
+            newTypes: cmd.newTypes,
+          })
+        : vault.update(cmd.id, patch, cmd.newTypes)
       update()
       return saved
     }
@@ -2129,47 +2714,96 @@ async function command(cmd: Command) {
         jobs.analyzing.has(cmd.id)
       )
         throw Error('Дождитесь окончания обработки')
-      vault.remove(cmd.id)
+      if (vault.get(cmd.id).objectRecord) {
+        if (syncing) throw Error(t('Дождитесь окончания синхронизации.', 'Wait for sync to finish.'))
+        vault.unlinkRelations([], jobs.analyzing, { id: cmd.id, remove: true })
+      } else vault.remove(cmd.id)
       break
     }
   }
   update()
 }
+async function resetMacPermission(resource: string) {
+  await new Promise<void>((resolve, reject) => {
+    execFile('/usr/bin/tccutil', ['reset', resource, appId], { timeout: 8000 }, (err) => {
+      if (err)
+        reject(
+          Error(
+            t(
+              'Не удалось обновить разрешение. Удалите Resona из списка macOS и добавьте заново.',
+              'Could not reset permission. Remove and re-add Resona in System Settings.',
+            ),
+          ),
+        )
+      else resolve()
+    })
+  })
+}
 async function startup() {
+  if (testBuild) {
+    const running = regularInstanceProbe(originalProfile)
+    if (usingOriginal) {
+      releaseOriginal = claimOriginal(originalProfile, running)
+      previewLibrary = !releaseOriginal
+      if (releaseOriginal) app.once('will-quit', releaseOriginal)
+    }
+    const stopWatching = watchRegularInstance(originalProfile, setShortcutPriority, running)
+    app.once('will-quit', stopWatching)
+  } else await waitForOriginal(profile)
   const systemLanguage =
     app.commandLine.getSwitchValue('lang') || app.getPreferredSystemLanguages()[0] || app.getLocale()
   openingLanguage = /^ru(?:[-_]|$)/i.test(systemLanguage) ? 'ru' : 'en'
   setUiLanguage(openingLanguage)
   dir = join(app.getPath('userData'), 'models')
   loginState = login.read()
-  // Explicit test profiles must never share the user's Documents library.
-  const root = libraryLocation(
-    app.getPath('userData'),
-    isolatedProfile ? undefined : app.getPath('documents'),
-  )
   await updates.restore()
-  openingProtection = Vault.protection(root)
-  if (Vault.isNew(root) || process.argv.includes('--onboarding')) bootPhase = 'setup'
-  try {
-    const marker = JSON.parse(readFileSync(join(app.getPath('userData'), 'installation.json'), 'utf8'))
-    if (marker.pendingAccess === true) {
-      bootPhase = 'setup'
-      setupAccess = true
-      setupMicId = typeof marker.micId === 'string' ? marker.micId : undefined
-      setupHotkey = initialDictationShortcut(marker.hotkey, process.platform, !!marker.handsFreeHotkey)
-      setupHandsFreeHotkey = initialHandsFreeShortcut(marker.handsFreeHotkey, setupHotkey)
+  let root = ''
+  if (usingOriginal) {
+    try {
+      original = selectedLibrary(profile, originalProfile)
+      if (!original) throw Error(t('Выберите библиотеку заново.', 'Select the library again.'))
+      root = original.root
+      openingProtection = Vault.protection(root)
+      configureModelFallback(dir, original.models)
+      setupAccess = false
+    } catch (error) {
+      startupError = errorText(error)
     }
-    openingLanguage = marker.language === 'ru' ? 'ru' : 'en'
-    setUiLanguage(openingLanguage)
-    // Installations through 0.1.20 have a setup marker but no app version.
-    // Wait until the library is unlocked and setup is complete to consume it.
-    pendingReleaseNotes =
-      bootPhase === 'opening' &&
-      !setupAccess &&
-      (typeof marker.appVersion !== 'string' ||
-        compareVersions(app.getVersion(), marker.appVersion) > 0)
-  } catch {
-    bootPhase = 'setup'
+  } else {
+    // Explicit test profiles must never share the user's Documents library.
+    root = libraryLocation(
+      app.getPath('userData'),
+      isolatedProfile ? undefined : app.getPath('documents'),
+    )
+    openingProtection = Vault.protection(root)
+    if (Vault.isNew(root) || process.argv.includes('--onboarding')) bootPhase = 'setup'
+    try {
+      const marker = JSON.parse(
+        readFileSync(join(app.getPath('userData'), 'installation.json'), 'utf8'),
+      )
+      if (marker.pendingAccess === true) {
+        bootPhase = 'setup'
+        setupAccess = true
+        setupMicId = typeof marker.micId === 'string' ? marker.micId : undefined
+        setupHotkey = initialDictationShortcut(
+          marker.hotkey,
+          process.platform,
+          !!marker.handsFreeHotkey,
+        )
+        setupHandsFreeHotkey = initialHandsFreeShortcut(marker.handsFreeHotkey, setupHotkey)
+      }
+      openingLanguage = marker.language === 'ru' ? 'ru' : 'en'
+      setUiLanguage(openingLanguage)
+      // Installations through 0.1.20 have a setup marker but no app version.
+      // Wait until the library is unlocked and setup is complete to consume it.
+      pendingReleaseNotes =
+        bootPhase === 'opening' &&
+        !setupAccess &&
+        (typeof marker.appVersion !== 'string' ||
+          compareVersions(app.getVersion(), marker.appVersion) > 0)
+    } catch {
+      bootPhase = 'setup'
+    }
   }
 
   ipcMain.handle('resona', async (e, cmd: Command) => {
@@ -2181,6 +2815,56 @@ async function startup() {
     if (changingProtection && cmd.op !== 'snapshot') throw waitForConversion()
     if (updateInstalling && cmd.op !== 'snapshot' && !(cmd.op === 'updates' && cmd.action === 'status'))
       throw waitForUpdate()
+    if (
+      shortcutsReserved &&
+      (cmd.op === 'captureDictation' ||
+        cmd.op === 'captureKeys' ||
+        ((cmd.op === 'access' || cmd.op === 'repairAccess') && cmd.what === 'keys'))
+    )
+      return null
+    if (__RESONA_TEST_TOOLS__ && (cmd.op === 'switchWorkspace' || cmd.op === 'testWorkspace')) {
+      if (!testBuild || e.sender !== library.webContents) return false
+      if (cmd.op === 'switchWorkspace' && typeof cmd.preview !== 'boolean') return false
+      if (
+        cmd.op === 'testWorkspace' &&
+        (!library.isFocused() || usingOriginal || !setupComplete() || cmd.confirmed !== true)
+      )
+        return false
+      if (
+        recorder ||
+        finalizingCapture ||
+        jobs?.busy ||
+        syncing ||
+        imports?.busy ||
+        summarizing ||
+        recipes?.busy ||
+        checkingVoice ||
+        transfers.size ||
+        cleaningModels ||
+        unlocking ||
+        draining ||
+        quitting ||
+        ['verifying', 'installing'].includes(updates.state.phase)
+      )
+        throw Error(
+          t('Дождитесь окончания записи и обработки.', 'Wait for recording and processing to finish.'),
+        )
+      if (cmd.op === 'testWorkspace') {
+        if (cmd.action === 'onboarding') {
+          vault.settings({ ...vault.prefs, onboarded: false, modelsReviewed: false })
+        } else if (cmd.action === 'resetAccess') {
+          if (!(await updates.clearCache())) throw waitForUpdate()
+          if (mac && app.isPackaged) {
+            for (const resource of ['Microphone', 'ScreenCapture', 'Accessibility', 'ListenEvent'])
+              await resetMacPermission(resource)
+          }
+          await testUpdateAccess?.clear()
+        } else return false
+      } else selectLibrary(profile, originalProfile, cmd.preview)
+      app.relaunch()
+      app.quit()
+      return true
+    }
     if (cmd.op === 'discardRecording' && !BrowserWindow.fromWebContents(e.sender)?.isVisible())
       return false
     if (cmd.op === 'revealApp' || cmd.op === 'moveToApplications') {
@@ -2193,6 +2877,21 @@ async function startup() {
         return false
       return app.moveToApplicationsFolder({ conflictHandler: () => false })
     }
+    if (
+      (cmd.op === 'install' || cmd.op === 'removeModel' || cmd.op === 'cancelInstall') &&
+      cmd.id === 'cuda' &&
+      e.sender !== library.webContents
+    )
+      return false
+    if (cmd.op === 'permissionSettings') {
+      if (
+        e.sender !== library.webContents ||
+        !['mic', 'system', 'keys'].includes(cmd.what) ||
+        (cmd.what === 'keys' && shortcutsReserved)
+      )
+        return
+      return openAccessSettings(cmd.what)
+    }
     if (cmd.op === 'repairAccess' || (cmd.op === 'restart' && !startupError)) {
       if (!mac || e.sender !== library.webContents || !library.isFocused()) return false
       if (
@@ -2201,6 +2900,7 @@ async function startup() {
         jobs?.analyzing.size ||
         changingProtection ||
         summarizing ||
+        recipes?.busy ||
         syncing ||
         imports?.busy ||
         checkingVoice ||
@@ -2243,25 +2943,7 @@ async function startup() {
           : what === 'system'
             ? 'ScreenCapture'
             : 'Microphone'
-      await new Promise<void>((resolve, reject) => {
-        execFile(
-          '/usr/bin/tccutil',
-          ['reset', resource, 'run.devos.resona'],
-          { timeout: 8000 },
-          (err) => {
-            if (err)
-              reject(
-                Error(
-                  t(
-                    'Не удалось обновить разрешение. Удалите Resona из списка macOS и добавьте заново.',
-                    'Could not reset permission. Remove and re-add Resona in System Settings.',
-                  ),
-                ),
-              )
-            else resolve()
-          },
-        )
-      })
+      await resetMacPermission(resource)
       await request(what, true)
       await refreshPermissions()
       return true
@@ -2290,8 +2972,9 @@ async function startup() {
           pendingSetup = undefined
           return true
         } catch (error) {
-          if (error instanceof PasswordError) return false
-          if (error instanceof KeyStoreUnavailable) bootPhase = 'locked'
+          if (error instanceof PasswordError && recovering) return false
+          if (error instanceof KeyStoreUnavailable || error instanceof PasswordError)
+            bootPhase = 'locked'
           else startupError = errorText(error)
           library.webContents.send('boot', bootState())
         } finally {
@@ -2338,13 +3021,15 @@ async function startup() {
         if (cmd.op === 'access') await request(cmd.what)
         return refreshPermissions()
       } else if (cmd.op === 'check') {
-        await Promise.all([checkAudio(setupMicId ?? ''), checkSetupKeys()])
+        if (cmd.source) await checkAudio(setupMicId ?? '', cmd.source)
+        else await Promise.all([checkAudio(setupMicId ?? ''), checkSetupKeys()])
       } else if (cmd.op === 'initialize') {
         openingLanguage = cmd.language === 'en' ? 'en' : 'ru'
         if (bootPhase === 'setup')
           pendingSetup = {
             language: openingLanguage,
             skip: cmd.skip === true,
+            goal: cmd.goal === 'dictation' || cmd.goal === 'combined' ? cmd.goal : undefined,
             hotkey: setupHotkey,
             handsFreeHotkey: setupHandsFreeHotkey,
             micId: setupMicId,
@@ -2361,7 +3046,20 @@ async function startup() {
     }
     if (cmd.op === 'guide' && e.sender === library.webContents) {
       const file = (cmd.doc === 'INSTALL' ? 'INSTALL' : 'GUIDE') + t('.ru.md', '.md')
-      return shell.openExternal('https://github.com/davidyich/resona/blob/main/' + file)
+      return shell.openExternal(
+        'https://github.com/' + (testBuild ? testRepo : 'davidyich/resona') + '/blob/main/' + file,
+      )
+    }
+    if (__RESONA_TEST_TOOLS__ && cmd.op === 'testUpdateAccess') {
+      if (!testUpdateAccess || e.sender !== library.webContents || !setupComplete()) return
+      if (cmd.action === 'status') return testUpdateAccess.saved
+      if (cmd.action === 'create')
+        return shell.openExternal('https://github.com/settings/personal-access-tokens/new')
+      if (cmd.action !== 'save' && cmd.action !== 'clear') return
+      if (!(await updates.clearCache())) throw waitForUpdate()
+      if (cmd.action === 'save') await testUpdateAccess.save(cmd.token)
+      else await testUpdateAccess.clear()
+      return true
     }
     if (cmd.op === 'updates') {
       if (e.sender !== library.webContents || !setupComplete()) return
@@ -2372,7 +3070,15 @@ async function startup() {
       return libraryUpdates.next(snapshot(), true)
     }
     if (
-      (['ask', 'search', 'reviewObjects', 'createObject', 'dropFiles'].includes(cmd.op) ||
+      ([
+        'ask',
+        'search',
+        'linkObject',
+        'unlinkRelations',
+        'reviewObjects',
+        'createObject',
+        'dropFiles',
+      ].includes(cmd.op) ||
         cmd.op === 'changeTopicType' ||
         cmd.op === 'setStartup' ||
         cmd.op === 'startupSettings' ||
@@ -2385,12 +3091,15 @@ async function startup() {
         cmd.op === 'cleanupModels' ||
         cmd.op === 'libraryEncryption' ||
         cmd.op === 'exportAttachment' ||
+        cmd.op === 'readMarkdownAttachment' ||
+        cmd.op === 'saveMarkdownAttachment' ||
         cmd.op === 'openLink' ||
         cmd.op === 'connectSync' ||
         cmd.op === 'copyPhrase' ||
         cmd.op === 'copyLibraryPassword' ||
         cmd.op === 'libraryPassword' ||
         cmd.op === 'probe' ||
+        (__RESONA_TEST_TOOLS__ && usingOriginal && cmd.op === 'install') ||
         cmd.op === 'removeModel' ||
         cmd.op === 'captureDictation' ||
         cmd.op === 'dictate' ||
@@ -2416,6 +3125,7 @@ let draining: Promise<void> | undefined
 function prepareQuit() {
   return (draining ??= (async () => {
     summaries?.cancel()
+    recipes?.cancel()
     stopCLI?.()
     index.clear()
     shortcuts.unregister()
@@ -2439,11 +3149,15 @@ function prepareQuit() {
 
 async function openLibrary(root: string, setup?: SetupChoice, password?: string) {
   const first = Vault.isNew(root)
-  vault = await Vault.open(root, safeStorage, password)
+  vault =
+    original && previewLibrary
+      ? await Vault.preview(original, profile, safeStorage, password)
+      : await Vault.open(root, safeStorage, password, testBuild ? profile : undefined)
   if (setup) {
     const old = vault.prefs
     vault.settings({
       ...old,
+      ...onboardingFeatures(setup.goal),
       onboarded: true,
       modelsReviewed: setup.skip,
       // An existing library keeps the user's explicit model, even on a UI language change.
@@ -2458,7 +3172,12 @@ async function openLibrary(root: string, setup?: SetupChoice, password?: string)
     if (vault.prefs.micId !== (setupMicId ?? '')) verified.mic = signal.mic = false
     rememberInstall(vault.prefs.uiLanguage)
   }
-  rememberLibrary(app.getPath('userData'), root)
+  if (vault.passwordLinkFailed)
+    notice = t(
+      'Не удалось объединить пароли. Повторите синхронизацию в разделе «Данные».',
+      'Could not link the passwords. Retry sync under Data.',
+    )
+  if (!usingOriginal) rememberLibrary(profile, root)
   const prefs = vault.prefs
   const hotkey = initialDictationShortcut(prefs.hotkey, process.platform, !!prefs.handsFreeHotkey)
   const handsFreeHotkey = initialHandsFreeShortcut(
@@ -2481,6 +3200,7 @@ async function openLibrary(root: string, setup?: SetupChoice, password?: string)
   setUiLanguage(vault.prefs.uiLanguage)
   nativeTheme.themeSource = vault.prefs.theme
   models = await listModels(dir)
+  refreshCuda()
   keys = new Keys(keyEvent)
   jobs = new Jobs(vault, dir, update, alertUser, (data) => {
     broadcast('progress', data)
@@ -2528,9 +3248,12 @@ async function openLibrary(root: string, setup?: SetupChoice, password?: string)
       !syncing &&
       !recorder &&
       !jobs.analyzing.size
-    )
+    ) {
       void summaries?.tick()
+      void recipes?.tick()
+    }
   }
+  recipes = new Recipes(vault, update, alertUser)
   checkSummaries()
   setInterval(checkSummaries, 60000).unref()
 }

@@ -23,3 +23,27 @@ if (process.platform === 'darwin') {
     { stdio: 'inherit' },
   )
 }
+
+if (process.platform === 'win32') {
+  mkdirSync('native/bin', { recursive: true })
+  execFileSync(
+    'cl.exe',
+    [
+      '/nologo',
+      '/std:c++20',
+      '/EHsc',
+      '/O2',
+      '/MT',
+      '/LD',
+      '/Fo:native/bin/material.obj',
+      'native/window/material.cpp',
+      '/link',
+      '/OUT:native/bin/resona_window.dll',
+      'windowsapp.lib',
+      'user32.lib',
+      'dwmapi.lib',
+      'CoreMessaging.lib',
+    ],
+    { stdio: 'inherit' },
+  )
+}

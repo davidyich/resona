@@ -10,7 +10,12 @@ import { GitHubIcon } from './github-icon'
 import './support.css'
 
 type Action = Extract<Command, { op: 'updates' }>['action']
-type Props = { page: SupportPage; mac: boolean; open: (page?: SupportPage) => void }
+type Props = {
+  page: SupportPage
+  mac: boolean
+  testBuild: boolean
+  open: (page?: SupportPage) => void
+}
 
 function GitHubButton({ onClick }: { onClick: () => void }) {
   return (
@@ -73,7 +78,6 @@ export function WhatsNew({
 }) {
   const [error, fail] = useState('')
   const openLink = (url: string) => void call({ op: 'openReleaseLink', url }, fail)
-  const releases = 'https://github.com/davidyich/resona/releases'
   return (
     <Modal title={t('Что нового в Resona ', 'What’s new in Resona ') + version} close={close}>
       <div className="support update-view">
@@ -81,7 +85,7 @@ export function WhatsNew({
         {error && <p role="alert">{error}</p>}
         <div className="actions">
           <GitHubButton
-            onClick={() => openLink(version.includes('-') ? releases : releases + '/tag/v' + version)}
+            onClick={() => void call({ op: 'updates', action: 'installedRelease' }, fail)}
           />
           <button className="secondary" onClick={close}>
             {t('Закрыть', 'Close')}
@@ -92,7 +96,17 @@ export function WhatsNew({
   )
 }
 
-function Help({ mac, version, check }: { mac: boolean; version: string; check: () => void }) {
+function Help({
+  mac,
+  version,
+  check,
+  testBuild,
+}: {
+  mac: boolean
+  version: string
+  check: () => void
+  testBuild: boolean
+}) {
   const topics = [
     [
       t('Запись и микрофон', 'Recording and microphone'),
@@ -125,16 +139,21 @@ function Help({ mac, version, check }: { mac: boolean; version: string; check: (
     [
       t('Данные и синхронизация', 'Data and sync'),
       t(
-        'В «Настройки → Данные» можно зашифровать библиотеку и подключить приватный репозиторий GitHub. Библиотека и новый зашифрованный архив используют один пароль. Сохраните его в менеджере паролей. Автосинхронизация нового подключения работает каждые две минуты. Интервал можно изменить или выключить обмен.',
-        'In Settings → Data, encrypt the library or connect a private GitHub repository. The protected library and a new encrypted archive share one password. Save it in your password manager. New connections sync every two minutes. You can change the interval or turn auto-sync off.',
+        'В «Настройки → Данные» можно зашифровать библиотеку и подключить приватный репозиторий GitHub или свой сервер Cloudflare. Библиотека и новый зашифрованный архив используют один пароль. Сохраните его в менеджере паролей. Автосинхронизация нового подключения работает каждые две минуты. Интервал можно изменить или выключить обмен.',
+        'In Settings → Data, encrypt the library or connect a private GitHub repository or your own Cloudflare server. The protected library and a new encrypted archive share one password. Save it in your password manager. New connections sync every two minutes. You can change the interval or turn auto-sync off.',
       ),
     ],
     [
       t('Обновления', 'Updates'),
-      t(
-        'Resona проверяет публичные выпуски на GitHub по вашему запросу. Вход не нужен. Записи и ключи остаются на устройстве.',
-        'Resona checks public GitHub releases on request. No sign-in is required. Recordings and keys stay on your device.',
-      ),
+      testBuild
+        ? t(
+            'Resona Test проверяет тестовые выпуски в приватном репозитории resona-work. Используйте GitHub CLI или отдельный токен для чтения этого репозитория.',
+            'Resona Test checks the private resona-work repository for beta releases. Use GitHub CLI or a separate token with read access to that repository.',
+          )
+        : t(
+            'Resona проверяет публичные выпуски на GitHub по вашему запросу. Вход не нужен. Записи и ключи остаются на устройстве.',
+            'Resona checks public GitHub releases on request. No sign-in is required. Recordings and keys stay on your device.',
+          ),
     ],
   ]
   return (
@@ -163,7 +182,7 @@ function Help({ mac, version, check }: { mac: boolean; version: string; check: (
       </section>
       <div className="support-version">
         <span>
-          Resona {version} · {mac ? 'macOS' : 'Windows'}
+          {testBuild ? 'Resona Test' : 'Resona'} {version} · {mac ? 'macOS' : 'Windows'}
         </span>
         <button className="secondary" onClick={check}>
           <RefreshCw size={15} />
@@ -174,7 +193,37 @@ function Help({ mac, version, check }: { mac: boolean; version: string; check: (
   )
 }
 
-export function Support({ page, mac, open }: Props) {
+export function Support({ page, mac, testBuild, open }: Props) {
+  const [accessOpen, showAccess] = useState<boolean>()
+  const [token, changeToken] = useState('')
+  const [saved, markSaved] = useState<boolean>()
+  const [replacing, replaceToken] = useState(false)
+  const [saving, setSaving] = useState(false)
+  useEffect(() => {
+    if (__RESONA_TEST_TOOLS__ && testBuild)
+      void call<boolean>({ op: 'testUpdateAccess', action: 'status' }).then((value) =>
+        markSaved(!!value),
+      )
+  }, [testBuild])
+  const changeAccess = __RESONA_TEST_TOOLS__
+    ? async (clear: boolean) => {
+        if (saving || (!clear && !token.trim())) return
+        setSaving(true)
+        fail('')
+        const result = await call<boolean>(
+          clear
+            ? { op: 'testUpdateAccess', action: 'clear' }
+            : { op: 'testUpdateAccess', action: 'save', token: token.trim() },
+          fail,
+        )
+        setSaving(false)
+        if (!result) return
+        markSaved(!clear)
+        changeToken('')
+        replaceToken(false)
+        showAccess(true)
+      }
+    : undefined
   const [state, set] = useState<UpdateState>({ installed: '', phase: 'idle' })
   const [error, fail] = useState('')
   function run(action: Action) {
@@ -205,6 +254,7 @@ export function Support({ page, mac, open }: Props) {
   const working =
     phase === 'checking' || phase === 'downloading' || phase === 'verifying' || phase === 'installing'
   const ready = phase === 'ready'
+  const access = __RESONA_TEST_TOOLS__ && testBuild && (accessOpen ?? issue === 'access') && !working
   const restart = state.installation === 'restart'
   const zip = state.name?.endsWith('.zip')
   const localizedNotes = notes ? releaseNotes(notes, uiLanguage()) : ''
@@ -213,7 +263,7 @@ export function Support({ page, mac, open }: Props) {
     return (
       <Modal title={t('Помощь по Resona', 'Resona help')} close={close}>
         <div className="support">
-          <Help mac={mac} version={installed} check={() => open('updates')} />
+          <Help mac={mac} testBuild={testBuild} version={installed} check={() => open('updates')} />
         </div>
       </Modal>
     )
@@ -247,29 +297,55 @@ export function Support({ page, mac, open }: Props) {
     idle: t('Версия Resona', 'Resona version'),
     checking: t('Проверяем GitHub…', 'Checking GitHub…'),
     current: t('Обновлений нет', 'Up to date'),
-    available: t('Доступна Resona ', 'Resona available · ') + latest,
+    available:
+      (testBuild
+        ? t('Доступна Resona Test ', 'Resona Test available · ')
+        : t('Доступна Resona ', 'Resona available · ')) + latest,
     downloading: t('Загрузка', 'Downloading') + ' · ' + percent + '%',
     verifying: t('Проверяем файл…', 'Verifying file…'),
     installing: t('Готовим обновление и перезапуск…', 'Preparing update and restart…'),
     ready: t('Пакет проверен', 'Package verified'),
-    error: t('Проверка не завершена', 'Check incomplete'),
+    error:
+      testBuild && issue === 'access'
+        ? t('Нужен доступ к resona-work', 'Access to resona-work required')
+        : t('Проверка не завершена', 'Check incomplete'),
   }
-  const instruction = mac
-    ? t(
-        'При открытии образа Resona закроется. Перетащите приложение по стрелке в «Программы», подтвердите замену и откройте Resona оттуда.',
-        'Resona will quit when the disk image opens. Drag the app along the arrow to Applications, confirm replacement and reopen Resona from there.',
-      )
-    : zip
+  const instruction = testBuild
+    ? mac
       ? t(
-          'Resona закроется. Распакуйте архив в новую папку и запустите Resona.exe.',
-          'Resona will quit. Extract the archive to a new folder and run Resona.exe.',
+          'Откройте образ и перетащите Resona Test в «Программы» с заменой. Обычная Resona останется на месте.',
+          'Open the disk image and drag Resona Test into Applications to replace it. The regular Resona app stays in place.',
         )
-      : t(
-          'При запуске установщика Resona закроется. Подтвердите установку и оставьте «Запустить Resona» включённым на последнем шаге.',
-          'Resona will quit when the installer starts. Confirm installation and leave Run Resona selected on the final step.',
+      : zip
+        ? t(
+            'Распакуйте архив в новую папку и запустите Resona Test.exe.',
+            'Extract the ZIP to a new folder and run Resona Test.exe.',
+          )
+        : t(
+            'Resona Test закроется. Завершите установку и снова откройте Resona Test.',
+            'Resona Test will quit. Finish the installation and reopen Resona Test.',
+          )
+    : mac
+      ? t(
+          'При открытии образа Resona закроется. Перетащите приложение по стрелке в «Программы», подтвердите замену и откройте Resona оттуда.',
+          'Resona will quit when the disk image opens. Drag the app along the arrow to Applications, confirm replacement and reopen Resona from there.',
         )
+      : zip
+        ? t(
+            'Resona закроется. Распакуйте архив в новую папку и запустите Resona.exe.',
+            'Resona will quit. Extract the archive to a new folder and run Resona.exe.',
+          )
+        : t(
+            'При запуске установщика Resona закроется. Подтвердите установку и оставьте «Запустить Resona» включённым на последнем шаге.',
+            'Resona will quit when the installer starts. Confirm installation and leave Run Resona selected on the final step.',
+          )
   return (
-    <Modal title={t('Обновления', 'Updates')} close={close}>
+    <Modal
+      title={
+        testBuild ? t('Обновления Resona Test', 'Resona Test updates') : t('Обновления', 'Updates')
+      }
+      close={close}
+    >
       <div className="support update-view">
         <div className="update-summary" role="status">
           {working ? <Spinner /> : ready || phase === 'current' ? <CheckCircle2 /> : <Download />}
@@ -277,7 +353,9 @@ export function Support({ page, mac, open }: Props) {
             <strong>{heading[phase]}</strong>
             <p>
               {t('Установлена', 'Installed')} {installed}
-              {preview && t(' · Предварительный выпуск', ' · Preview release')}
+              {testBuild
+                ? t(' · Тестовый канал', ' · Beta channel')
+                : preview && t(' · Предварительный выпуск', ' · Preview release')}
             </p>
           </div>
         </div>
@@ -291,12 +369,14 @@ export function Support({ page, mac, open }: Props) {
             <i style={{ transform: 'scaleX(' + percent / 100 + ')' }} />
           </div>
         )}
-        {['current', 'available', 'downloading', 'ready'].includes(phase) && localizedNotes && (
-          <ReleaseNotes
-            text={localizedNotes}
-            openLink={(url) => void call({ op: 'openReleaseLink', url }, fail)}
-          />
-        )}
+        {!access &&
+          ['current', 'available', 'downloading', 'ready'].includes(phase) &&
+          localizedNotes && (
+            <ReleaseNotes
+              text={localizedNotes}
+              openLink={(url) => void call({ op: 'openReleaseLink', url }, fail)}
+            />
+          )}
         {ready && (
           <p>
             {restart
@@ -307,7 +387,7 @@ export function Support({ page, mac, open }: Props) {
               : instruction}
           </p>
         )}
-        {phase === 'available' && !restart && (
+        {phase === 'available' && !restart && !access && (
           <p className="update-installation-note">
             {t(
               'Сборки без доверенной подписи обновляются вручную. На Mac автоматический перезапуск доступен для проверенных Apple выпусков того же издателя. Записи, настройки и модели сохраняются.',
@@ -315,7 +395,76 @@ export function Support({ page, mac, open }: Props) {
             )}
           </p>
         )}
-        {issue && <p role="alert">{issues[issue]}</p>}
+        {__RESONA_TEST_TOOLS__ && access && (
+          <form
+            className="update-access"
+            onSubmit={(event) => {
+              event.preventDefault()
+              void changeAccess?.(false)
+            }}
+          >
+            <p>
+              {t(
+                'Войдите в GitHub CLI или создайте отдельный токен для davidyich/resona-work с правом Contents → Read-only. Токен хранится только на этом устройстве.',
+                'Sign in to GitHub CLI or create a separate token for davidyich/resona-work with Contents → Read-only. The token stays on this device.',
+              )}
+            </p>
+            {saved !== undefined && (
+              <p role="status">
+                {saved ? t('Токен сохранён', 'Token saved') : t('Токен не сохранён', 'No saved token')}
+              </p>
+            )}
+            {saved !== undefined && (!saved || replacing) && (
+              <div className="update-token">
+                <input
+                  type="password"
+                  aria-label={t('Токен для обновлений', 'Update token')}
+                  value={token}
+                  onChange={(e) => changeToken(e.target.value)}
+                  maxLength={1024}
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+                <button type="submit" className="primary" disabled={saving || !token.trim()}>
+                  {t('Сохранить', 'Save')}
+                </button>
+              </div>
+            )}
+            <div className="update-token-links">
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => void call({ op: 'testUpdateAccess', action: 'create' }, fail)}
+              >
+                {t('Создать токен', 'Create token')} <ArrowUpRight size={14} />
+              </button>
+              {saved && (
+                <>
+                  <button
+                    type="button"
+                    className="secondary"
+                    disabled={saving}
+                    onClick={() => {
+                      replaceToken(!replacing)
+                      changeToken('')
+                    }}
+                  >
+                    {replacing ? t('Отменить замену', 'Cancel replacement') : t('Заменить', 'Replace')}
+                  </button>
+                  <button
+                    type="button"
+                    className="secondary"
+                    disabled={saving}
+                    onClick={() => void changeAccess?.(true)}
+                  >
+                    {t('Удалить', 'Remove')}
+                  </button>
+                </>
+              )}
+            </div>
+          </form>
+        )}
+        {issue && !(testBuild && issue === 'access') && <p role="alert">{issues[issue]}</p>}
         {error && (
           <p className="failed" role="alert">
             {error}
@@ -323,6 +472,21 @@ export function Support({ page, mac, open }: Props) {
         )}
         <div className="actions">
           <GitHubButton onClick={() => run('releases')} />
+          {__RESONA_TEST_TOOLS__ && testBuild && (
+            <button
+              type="button"
+              className="quiet"
+              disabled={working || saving}
+              aria-expanded={access}
+              onClick={() => {
+                showAccess(!access)
+                replaceToken(false)
+                changeToken('')
+              }}
+            >
+              {t('Доступ', 'Access')}
+            </button>
+          )}
           {working ? (
             phase !== 'verifying' &&
             phase !== 'installing' && (
@@ -339,6 +503,19 @@ export function Support({ page, mac, open }: Props) {
                   : zip
                     ? t('Открыть архив', 'Open ZIP')
                     : t('Запустить установщик', 'Run installer')}
+            </button>
+          ) : access ? (
+            <button
+              className="secondary"
+              disabled={saving}
+              onClick={() => {
+                showAccess(undefined)
+                replaceToken(false)
+                changeToken('')
+                run('check')
+              }}
+            >
+              {t('Проверить', 'Check')}
             </button>
           ) : phase === 'available' && bytes ? (
             <button className="primary" onClick={() => run('download')}>

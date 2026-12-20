@@ -16,9 +16,11 @@ extraResources:
       - keys.exe
       - ffmpeg
       - ffmpeg.exe
+      - zlib1.dll
       - libresona_audio.dylib
       - libresona_window.dylib
       - resona_audio.dll
+      - resona_window.dll
 asar: false
 npmRebuild: false
 mac:

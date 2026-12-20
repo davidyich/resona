@@ -7,10 +7,12 @@ import {
   maxRecordingNotes,
   type AttachmentInput,
   type Entry,
+  type RecordingMention,
   type Topic,
 } from './domain'
 import { t } from './i18n'
 import { linkObjects } from './materials'
+import { validRecordingMentions } from './recording-mentions'
 import type { Vault } from './vault'
 
 const mediaTypes: Record<string, string> = {
@@ -69,7 +71,9 @@ export function thumbnailURL(preview?: Buffer) {
 /** One owner for drafts from both windows and for capture finalization, including hotkey stops. */
 export class RecordingDetails {
   private timer?: ReturnType<typeof setTimeout>
-  private patch: Partial<Pick<Entry, 'title' | 'titleSource' | 'recordingNotes'>> = {}
+  private patch: Partial<
+    Pick<Entry, 'title' | 'titleSource' | 'recordingNotes' | 'recordingMentions'>
+  > = {}
   private previews = new Map<string, string>()
   private pending = Promise.resolve()
   private closing = false
@@ -99,7 +103,7 @@ export class RecordingDetails {
       ),
     }
   }
-  edit({ title, notes }: { title?: string; notes?: string }) {
+  edit({ title, notes, mentions }: { title?: string; notes?: string; mentions?: RecordingMention[] }) {
     const entry = this.current()
     if (typeof title === 'string') {
       const name = title.trim().replace(/\s+/gu, ' ').slice(0, 240)
@@ -107,7 +111,13 @@ export class RecordingDetails {
         name || (entry.kind === 'note' ? t('Голосовая заметка', 'Voice note') : t('Встреча', 'Meeting'))
       this.patch.titleSource = name ? 'manual' : 'default'
     }
-    if (typeof notes === 'string') this.patch.recordingNotes = notes.slice(0, maxRecordingNotes)
+    if (typeof notes === 'string') {
+      this.patch.recordingNotes = notes.slice(0, maxRecordingNotes)
+      this.patch.recordingMentions =
+        mentions?.length && validRecordingMentions(this.patch.recordingNotes, mentions)
+          ? mentions
+          : undefined
+    }
     // Coalesce writes during continuous typing, with a bounded delay even if
     // the field stays focused. The latest patch is visible across windows.
     this.timer ??= setTimeout(() => {

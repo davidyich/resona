@@ -82,6 +82,10 @@
     --surface-popup: color-mix(in srgb, var(--bg) 81%, transparent);
     --glass-field: light-dark(rgb(0 0 0 / 0.065), rgb(255 255 255 / 0.095));
     --glass-hover: light-dark(rgb(0 0 0 / 0.105), rgb(255 255 255 / 0.15));
+    /* All panels and interactive rows tint the surface beneath them. */
+    --panel: var(--glass-field);
+    --hover: var(--glass-hover);
+    --active: var(--glass-hover);
     --field-surface: var(--glass-field);
     --selected-fill: light-dark(rgb(255 255 255 / 0.91), rgb(255 255 255 / 0.16));
     --tab-selected: light-dark(var(--control-hover), var(--frost));
@@ -93,11 +97,9 @@
     --active: var(--control-hover);
     --hover: var(--control-fill);
   }
-  .shell.windows.glass main {
-    background: light-dark(rgb(255 255 255 / 0.94), color-mix(in srgb, var(--bg) 73%, transparent));
-  }
+  .shell.windows.glass main,
   .shell.windows.glass:not(.drawer) aside {
-    background: light-dark(rgb(255 255 255 / 0.83), color-mix(in srgb, var(--bg) 68%, transparent));
+    background: light-dark(rgb(255 255 255 / 0.94), color-mix(in srgb, var(--bg) 73%, transparent));
   }
   :root[data-glass='true']
     :is(
@@ -107,7 +109,13 @@
       .field textarea:enabled,
       .vocabulary-fields :is(input, textarea),
       .modal
-        :is(input, textarea):not(.rs-datetime input, [type='checkbox'], [type='radio'], [type='range']),
+        :is(input, textarea):not(
+          .rs-datetime input,
+          .note-reference-search input,
+          [type='checkbox'],
+          [type='radio'],
+          [type='range']
+        ),
       .key-entry:enabled:not([aria-pressed='true'])
     ):not(.toolbar-language *) {
     background: var(--glass-field);
@@ -147,7 +155,13 @@
     color: var(--ink);
     box-shadow: none;
   }
-  :root[data-glass='true'] button.secondary:disabled {
+  :root[data-glass='true'] button.primary:enabled:not(.danger) {
+    background: color-mix(in srgb, var(--accent-ink) 88%, transparent);
+    &:is(:hover, :focus-visible) {
+      background: color-mix(in srgb, var(--accent-ink) 96%, transparent);
+    }
+  }
+  :root[data-glass='true'] :is(button.primary, button.secondary):disabled {
     background: var(--control-fill);
     color: var(--muted);
     box-shadow: none;
@@ -227,7 +241,14 @@
   background: color-mix(in srgb, var(--floating-fill) 40%, var(--floating-solid));
   box-shadow: 0 2px 6px light-dark(rgb(0 0 0 / 0.16), rgb(0 0 0 / 0.32));
 }
+/* Keep the outer pixels clear for the desktop, including at fractional DPI. */
+:root.mini[data-platform='win32'] .recorder.floating .surface {
+  box-shadow: inset 0 0 0 1px light-dark(rgb(0 0 0 / 0.13), rgb(255 255 255 / 0.16));
+}
 @media (prefers-reduced-transparency: no-preference) {
+  :root.mini[data-glass='true'] :is(.audio-sources, .rs-control .rs-popover) {
+    background: var(--floating-fill);
+  }
   :root.mini[data-glass='true'] .toast[data-material] {
     background: color-mix(in srgb, var(--ink) 72%, transparent);
     backdrop-filter: none;
@@ -236,6 +257,14 @@
   :root.mini[data-glass='true'] :is(.audio-sources, .rs-popover, .hint-bubble, dialog)[data-material] {
     background: light-dark(rgb(255 255 255 / 0.34), rgb(24 24 24 / 0.44));
     backdrop-filter: none;
+  }
+  /* During recording the source picker sits over the notes, inside the widget. */
+  :root.mini[data-glass='true'] .recording-workspace :is(.audio-sources, .rs-popover)[data-material] {
+    background: var(--floating-fill);
+    backdrop-filter: var(--floating-filter);
+  }
+  :root.mini[data-platform='win32'][data-glass='true'] .recorder[data-material] .surface {
+    background: light-dark(rgb(255 255 255 / 0.8), rgb(24 24 24 / 0.78));
   }
 }
 
@@ -274,11 +303,6 @@
   background: var(--floating-fill);
   backdrop-filter: var(--floating-filter);
   box-shadow: var(--floating-edge);
-}
-@media (prefers-reduced-transparency: no-preference) {
-  :root[data-glass='true'] .library-results {
-    backdrop-filter: var(--floating-filter) url(#opaque-blur);
-  }
 }
 .toggle {
   background: color-mix(in srgb, var(--muted) 69%, var(--bg));
@@ -367,6 +391,10 @@
   background: #fff;
 }
 
+.shell.windows {
+  --brand-size: 22px;
+  --brand-inset: calc((var(--title-height) - var(--brand-size)) / 2);
+}
 .shell.windows aside {
   --island-radius: 17px;
 }
@@ -380,7 +408,7 @@
   margin-right: auto;
 }
 .shell.windows .chrome .wordmark {
-  padding-inline-start: 0;
+  padding-inline-start: calc(var(--brand-inset) - var(--rail-inset) - var(--island-inset));
   font: var(--text-body-strong);
   gap: 5px;
   display: flex;
@@ -395,7 +423,7 @@
 }
 .aside-nav .chrome button.sidebar-version {
   flex: none;
-  margin-inline: auto;
+  margin-inline-start: auto;
   padding: 1px 6px;
   border-radius: 999px;
   background: var(--control-fill);
@@ -409,7 +437,7 @@
   background: var(--control-hover);
 }
 .sidebar-version:focus-visible {
-  box-shadow: 0 0 0 2px var(--accent-ink);
+  background: var(--control-hover);
 }
 .shell .chrome:has(.sidebar-version) :is(.frame-buttons, .wordmark) {
   margin-right: 0;
@@ -420,15 +448,14 @@
   }
 }
 .windows .wordmark .brand {
-  width: 22px;
-  height: 22px;
+  width: var(--brand-size);
+  height: var(--brand-size);
 }
 .windows .toolbar {
   --toolbar-control-height: 32px;
 }
 .windows.setup .toolbar {
-  padding-inline: calc((var(--title-height) - 22px) / 2)
-    calc((var(--title-height) - var(--toolbar-control-height)) / 2);
+  padding-inline: var(--brand-inset) calc((var(--title-height) - var(--toolbar-control-height)) / 2);
 }
 .windows .frame-buttons {
   display: flex;
@@ -482,10 +509,25 @@ button.primary:hover:enabled {
   }
 }
 
-.meta .import-origin {
-  padding: 2px 8px;
+.kind .import-origin {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
   border-radius: 999px;
   font: var(--text-caption);
   color: var(--muted);
   background: var(--control-fill);
+  white-space: nowrap;
+  cursor: help;
+}
+.kind .import-origin[data-incomplete] {
+  color: light-dark(#85520c, #eac286);
+  background: light-dark(#94611812, #eac28616);
+}
+.kind .import-origin svg {
+  color: inherit;
+}
+.kind .import-origin:focus-visible {
+  box-shadow: 0 0 0 2px var(--control-hover);
 }

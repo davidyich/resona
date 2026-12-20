@@ -1,27 +1,40 @@
+import { NoteEditor, type NoteEditorHandle } from './note-editor'
+import { RecordingNotePreview } from './note-markdown'
+import { summaryLabel } from './entry-label'
+import { assistantAvailable } from './assistant-mentions'
 import { TranscribeButton } from './transcribe-button'
 import type { MeetingModel } from '../speech/types'
 import { modelNames } from './common'
+import { RecordingObjectPicker } from './recording-object-picker'
 import { Suggestions, pendingItems } from './suggestions'
 import { validWebLink } from '../desktop/materials'
 import { MaterialAction, FileThumbnail } from './materials'
 import { useBrowserNavigation } from './navigation'
 import { editParagraph, transcriptGroups } from './transcript'
-import { Select, Range, DateTime, Segments } from './controls'
-import { createPortal } from 'react-dom'
+import { Select, Range, DatePopover, Segments } from './controls'
+import { recordingDescription, maxRecordingDescription } from '../desktop/recording-description'
 import {
   memo,
   useEffect,
+  useId,
   useImperativeHandle,
   useMemo,
   useRef,
   useState,
   type FormEvent,
-  type ReactNode,
   type Ref,
 } from 'react'
 import {
+  Eye,
+  Pencil,
+  ArrowLeft,
+  ArrowRight,
   ArrowUpRight,
   CalendarClock,
+  ChevronDown,
+  FileText,
+  Unlink,
+  Link2,
   List,
   Monitor,
   Network,
@@ -39,6 +52,7 @@ import {
   topicName,
   dictationText,
   type Channel,
+  type NoteEdit,
   type Entry,
   type Segment,
   type Snapshot,
@@ -57,6 +71,9 @@ import {
   topicAliases,
   normalizeTopicText,
   objectIndex,
+  recordingCatalog,
+  linkSuggestion,
+  referenceTopic,
   topicKey,
   topicEnabled,
   topicTypeKey,
@@ -70,7 +87,6 @@ import {
   date,
   IconButton,
   KindIcon,
-  singular,
   Modal,
   stamp,
   time,
@@ -81,15 +97,24 @@ import {
 import { TaskFields, TaskStatus } from './task-fields'
 import { ObjectRelations } from './object-relations'
 import './objects.css'
-import { saveTopic } from './topic-actions'
-import { TopicTypes } from './topic-types'
+import { saveTopic, type UnlinkRelation } from './topic-actions'
+import { objectMentionIds, unlinkObjectMentions } from '../desktop/object-mentions'
+import type { NewTopicType } from '../desktop/topic-types'
+import { TypeDescriptionField, TopicTypes } from './topic-types'
 import { TopicSymbol, typeSelectIcons } from './topic-symbol'
-import { ObjectGraph } from './objects-map'
+import { ObjectGraph, type GraphDraft } from './objects-map'
 import { ObjectDelete } from './objects-delete'
 import './detail.css'
 
-type Patch = Partial<Pick<Entry, 'title' | 'notes' | 'segments' | 'objects' | 'createdAt' | 'endedAt'>>
-type Draft = { base: Patch; patch: Patch }
+type Patch = Partial<
+  Pick<Entry, 'title' | 'description' | 'notes' | 'segments' | 'objects' | 'createdAt' | 'endedAt'>
+>
+type Draft = {
+  base: Patch
+  patch: Patch
+  newTypes?: NewTopicType[]
+  unlinkRelations?: UnlinkRelation[]
+}
 type Tab = 'transcript' | 'notes' | 'objects'
 type AudioTrack = 'mix' | Channel
 type PlayerHandle = { seek: (at: number) => void }
@@ -101,7 +126,11 @@ export function pruneDrafts(entries: Entry[]) {
   for (const id of drafts.keys()) if (!present.has(id)) drafts.delete(id)
 }
 export type ObjectPath = { entryId: string; topicId: string }[]
-export type DetailNavigation = { back: () => boolean; forward: () => boolean }
+export type DetailNavigation = {
+  back: () => boolean
+  forward: () => boolean
+  applyNoteEdit: (request: NoteEdit, result: string) => boolean
+}
 function trackName(track: AudioTrack) {
   return {
     mix: t('Все дорожки', 'All tracks'),
@@ -127,54 +156,6 @@ function speakerName(segment: Segment, entry: Entry) {
 function dateInput(ms: number) {
   const local = new Date(ms)
   return new Date(ms - local.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
-}
-
-function DateEditor({
-  entry,
-  close,
-  save,
-}: {
-  entry: Entry
-  close: () => void
-  save: (patch: Patch) => void
-}) {
-  const [start, setStart] = useState(dateInput(entry.createdAt))
-  function submit(event: FormEvent) {
-    event.preventDefault()
-    const value = new Date(start).getTime()
-    if (!Number.isFinite(value)) return
-    const patch: Patch = {}
-    if (start !== dateInput(entry.createdAt)) {
-      patch.createdAt = value
-      if (typeof entry.endedAt === 'number') patch.endedAt = entry.endedAt + value - entry.createdAt
-    }
-    save(patch)
-    close()
-  }
-  return (
-    <Modal title={t('Дата и время', 'Date and time')} close={close}>
-      <form className="rd-form" onSubmit={submit}>
-        <DateTime
-          aria-label={
-            entry.kind === 'meeting'
-              ? t('Начало встречи', 'Meeting start')
-              : t('Дата и время', 'Date and time')
-          }
-          type="datetime-local"
-          value={start}
-          onChange={(event) => setStart(event.target.value)}
-          required
-          autoFocus
-        />
-        <div className="actions">
-          <button type="button" className="secondary" onClick={close}>
-            {t('Отмена', 'Cancel')}
-          </button>
-          <button className="primary">{t('Готово', 'Done')}</button>
-        </div>
-      </form>
-    </Modal>
-  )
 }
 
 const Player = memo(function Player({
@@ -378,11 +359,14 @@ export function TopicEditor({
   topic,
   row,
   initialType,
+  graphDraft,
   initialSchedule,
+  initialUnlinks,
   entries,
   remove,
   navigation,
   jumpToSource,
+  openEntry,
   locked = false,
   close,
   save,
@@ -392,11 +376,14 @@ export function TopicEditor({
   topic?: Topic
   row?: number
   initialType?: string
+  graphDraft?: GraphDraft
   initialSchedule?: number
+  initialUnlinks?: UnlinkRelation[]
   entries: Entry[]
   locked?: boolean
   remove?: () => void
   jumpToSource?: () => void
+  openEntry?: (id: string) => void
   navigation?: {
     openSource: (item: TopicOccurrence, evidence?: TopicEvidence) => void
     inspect: (key: string, occurrence?: TopicOccurrence) => void
@@ -404,11 +391,17 @@ export function TopicEditor({
     forward?: () => void
   }
   close: () => void
-  save: (topic: Topic) => boolean | Promise<boolean>
+  save: (
+    topic: Topic,
+    typeDescription?: string,
+    unlinkRelations?: UnlinkRelation[],
+  ) => boolean | Promise<boolean>
 }) {
   const sources = entry?.objectRecord ? undefined : entry
   const [type, setType] = useState(topic ? topicTypeKey(topic) : (initialType ?? 'term'))
   const [customType, setCustomType] = useState('')
+  const [typeDescription, setTypeDescription] = useState('')
+  const typeDescriptionId = useId()
   const [title, setTitle] = useState(topic?.title ?? '')
   const [url, setUrl] = useState(topic?.url ?? '')
   const [description, setDescription] = useState(topic?.description ?? '')
@@ -429,18 +422,41 @@ export function TopicEditor({
     tags: topic?.tags,
   })
   const [taskFields, setTaskFields] = useState(initialFields.current)
-  const [related, setRelated] = useState(topic?.related ?? [])
+  const [related, setRelated] = useState(topic?.related ?? (graphDraft ? [graphDraft.sourceId] : []))
+  const [unlinked, setUnlinked] = useState<UnlinkRelation[]>(initialUnlinks ?? [])
   const [created, setCreated] = useState<Topic[]>([])
   const persisted = useRef(new Set<string>())
   const [saving, setSaving] = useState(false)
   const names = customTypeNames(entries, prefs.topicStyles)
   if (topic?.customType && !names.includes(topic.customType)) names.push(topic.customType)
-  const labels = typeOptions(names)
+  const labels = typeOptions(prefs.showObjects ? names : [])
   const index = useMemo(
-    () => objectIndex(entries, prefs),
-    [entries, prefs.showObjects, prefs.showTasks],
+    () =>
+      objectIndex(
+        topic
+          ? entries.map((record) =>
+              record.id !== entry?.id || record.deleted
+                ? record
+                : {
+                    ...record,
+                    objects: record.objects.map((item) =>
+                      item.id === topic.id ? { ...item, description, related } : item,
+                    ),
+                  },
+            )
+          : entries,
+        prefs,
+      ),
+    [entries, prefs.showObjects, prefs.showTasks, topic?.id, entry?.id, description, related],
   )
   const group = topic ? index.groups.get(topicKey(topic)) : undefined
+  const mentions = useMemo(
+    () => (navigation && group ? topicSources(group) : []),
+    [!!navigation, group],
+  )
+  const [sourceExpanded, setSourceExpanded] = useState(false)
+  const sourcePanelId = useId()
+  const hasSource = !!((sources && !navigation) || mentions.length)
   const catalog = [...index.groups.values()].filter((group) => group.key !== (topic && topicKey(topic)))
   // Use the canonical occurrence ID for the combobox, retaining unknown or hidden links.
   const linked = related.map((id) => index.groups.get(index.byId.get(id) ?? '')?.primary.topic.id ?? id)
@@ -449,23 +465,42 @@ export function TopicEditor({
       [...catalog.map((group) => group.primary.topic), ...created].map((object) => [object.id, object]),
     ).values(),
   ].sort((a, b) => a.title.localeCompare(b.title, locale()))
-  const incoming = [...(group?.links ?? [])]
+  const incoming = [
+    ...new Set([
+      ...(group?.links ?? []),
+      ...objectMentionIds(description).flatMap((id) => index.byId.get(id) ?? []),
+    ]),
+  ]
+    .filter((key) => key !== group?.key)
     .map((key) => index.groups.get(key)!.primary.topic)
     .filter(
       (target) =>
         !linked.includes(target.id) &&
-        !topic?.related?.some((id) => index.byId.get(id) === topicKey(target)),
+        !unlinked.some((pair) => index.byId.get(pair.targetId) === topicKey(target)),
     )
+  function unlink(id: string) {
+    const key = index.byId.get(id)
+    const ids = new Set(index.groups.get(key ?? '')?.occurrences.map(({ topic }) => topic.id) ?? [id])
+    setDescription((value) => unlinkObjectMentions(value, ids))
+    if (topic && key)
+      setUnlinked((pairs) =>
+        pairs.some((pair) => pair.targetId === id)
+          ? pairs
+          : [...pairs, { sourceId: topic.id, targetId: id }],
+      )
+  }
   const dirty = !topic
     ? !!(
         title ||
         description ||
         aliases ||
         related.length ||
+        typeDescription ||
         customType ||
         differs(taskFields, initialFields.current)
       )
-    : type !== topicTypeKey(topic) ||
+    : unlinked.length > 0 ||
+      type !== topicTypeKey(topic) ||
       url !== (topic.url ?? '') ||
       title !== topic.title ||
       description !== (topic.description ?? '') ||
@@ -490,8 +525,13 @@ export function TopicEditor({
   const validAliases =
     parsedAliases.length <= maxTopicAliases &&
     parsedAliases.every((alias) => alias.length <= maxTopicTitle)
+  const createsType =
+    type === newCustomType &&
+    !names.some((name) => normalizeTopicText(name) === normalizeTopicText(customType))
   const canSave =
+    (!createsType || !!typeDescription.trim()) &&
     !locked &&
+    description.length <= maxTopicDescription &&
     validAliases &&
     (type !== 'link' || validWebLink(url.trim())) &&
     (type !== 'task' || taskValid) &&
@@ -516,7 +556,7 @@ export function TopicEditor({
         customName)
       : undefined
     const next: Topic = {
-      id: topic?.id ?? crypto.randomUUID(),
+      id: topic?.id ?? graphDraft?.id ?? crypto.randomUUID(),
       title: title.trim() || t('Новая задача', 'New task'),
       type: name ? 'custom' : (type as TopicType),
       ...(type === 'file' ? { file: topic?.file } : {}),
@@ -539,7 +579,7 @@ export function TopicEditor({
         if (!(await saveTopic(undefined, object))) return
         persisted.current.add(object.id)
       }
-      if (await save(next)) close()
+      if (await save(next, createsType ? typeDescription.trim() : undefined, unlinked)) close()
     } finally {
       setSaving(false)
     }
@@ -578,7 +618,7 @@ export function TopicEditor({
                 autoFocus
               />
               <div className="object-editor-types">
-                {type !== 'task' && (
+                {(type !== 'task' || graphDraft) && (
                   <Select
                     aria-label={t('Тип объекта', 'Object type')}
                     disabled={type === 'file'}
@@ -589,7 +629,7 @@ export function TopicEditor({
                     {builtInTopicTypes
                       .filter(
                         (value) =>
-                          (value !== 'task' || prefs.showTasks) &&
+                          topicEnabled(prefs, { type: value }) &&
                           (value !== 'file' || topic?.type === 'file') &&
                           (value !== 'fact' || topic?.type === 'fact'),
                       )
@@ -603,10 +643,12 @@ export function TopicEditor({
                         {name}
                       </option>
                     ))}
-                    <option value={newCustomType}>{t('Новый тип…', 'New type…')}</option>
+                    {prefs.showObjects && (
+                      <option value={newCustomType}>{t('Новый тип…', 'New type…')}</option>
+                    )}
                   </Select>
                 )}
-                {type === 'task' && (
+                {type === 'task' && !graphDraft && (
                   <TaskStatus topic={progress} statuses={prefs.taskStatuses} onChange={setProgress} />
                 )}
                 <IconButton label={t('Закрыть', 'Close')} onClick={close}>
@@ -614,6 +656,9 @@ export function TopicEditor({
                 </IconButton>
               </div>
             </div>
+            {type === 'task' && graphDraft && (
+              <TaskStatus topic={progress} statuses={prefs.taskStatuses} onChange={setProgress} />
+            )}
             {type === 'link' && (
               <input
                 aria-label={t('Адрес ссылки', 'Link URL')}
@@ -626,7 +671,27 @@ export function TopicEditor({
               />
             )}
             {entry && topic && (topic.file || (type === 'link' && topic.url && topic.url === url)) && (
-              <MaterialAction entryId={entry.id} topic={topic} />
+              <MaterialAction
+                entryId={entry.id}
+                topic={topic}
+                entries={entries}
+                openEntry={openEntry && ((id) => leave(() => openEntry(id)))}
+                openObject={
+                  navigation &&
+                  ((entryId, topicId) => {
+                    const record = entries.find((item) => item.id === entryId)
+                    const object = record?.objects.find((item) => item.id === topicId)
+                    if (record && object)
+                      leave(() =>
+                        navigation.inspect(topicKey(object), {
+                          entry: record,
+                          topic: object,
+                          when: record.createdAt + object.at,
+                        }),
+                      )
+                  })
+                }
+              />
             )}
             {type === newCustomType && (
               <label className="object-custom-type">
@@ -647,14 +712,38 @@ export function TopicEditor({
                 </small>
               </label>
             )}
-            <textarea
-              aria-label={t('Описание', 'Description')}
-              placeholder={t('Описание', 'Description')}
+            {createsType && (
+              <TypeDescriptionField
+                value={typeDescription}
+                onChange={setTypeDescription}
+                required
+                id={typeDescriptionId}
+              />
+            )}
+            <NoteEditor
+              editing
+              label={t('Описание', 'Description')}
               value={description}
-              rows={3}
-              maxLength={maxTopicDescription}
-              onChange={(event) => setDescription(event.target.value)}
+              onChange={(value) => {
+                setDescription(value)
+                const mentioned = new Set(objectMentionIds(value).map((id) => index.byId.get(id)))
+                setUnlinked((pairs) =>
+                  pairs.filter((pair) => !mentioned.has(index.byId.get(pair.targetId))),
+                )
+              }}
+              disabled={saving || locked}
+              entryId={entry?.id ?? ''}
+              excludedTopicId={topic?.id}
+              entries={entries}
             />
+            {description.length > maxTopicDescription && (
+              <small role="alert">
+                {t(
+                  `Описание: не более ${maxTopicDescription} символов.`,
+                  `Description: up to ${maxTopicDescription} characters.`,
+                )}
+              </small>
+            )}
             {type !== 'task' && (
               <input
                 aria-label={t('Алиасы', 'Aliases')}
@@ -681,14 +770,25 @@ export function TopicEditor({
                 incoming={incoming}
                 tasksEnabled={prefs.showTasks}
                 inspect={
-                  navigation ? (target) => leave(() => navigation.inspect(topicKey(target))) : undefined
+                  navigation
+                    ? (target) =>
+                        leave(() =>
+                          navigation.inspect(
+                            topicKey(target),
+                            index.groups.get(topicKey(target))?.primary,
+                          ),
+                        )
+                    : undefined
                 }
                 created={created}
                 value={[...new Set(linked)]}
                 customTypes={names}
                 styles={prefs.topicStyles}
                 disabled={saving}
+                onRemoveIncoming={unlink}
                 onChange={(ids) => {
+                  for (const id of linked.filter((id) => !ids.includes(id))) unlink(id)
+                  setUnlinked((pairs) => pairs.filter((pair) => !ids.includes(pair.targetId)))
                   // Keep the original occurrence IDs for links that did not change.
                   const retained = related.filter((_, n) => ids.includes(linked[n]))
                   setRelated([...retained, ...ids.filter((id) => !linked.includes(id))])
@@ -707,26 +807,6 @@ export function TopicEditor({
                 }}
               />
             )}
-            {sources && !navigation && (
-              <details className="object-source-preview" aria-label={t('Источник', 'Source')}>
-                <summary>{t('Источник', 'Source')}</summary>
-                {jumpToSource && sourceSegment ? (
-                  <button type="button" onClick={() => leave(jumpToSource)}>
-                    <ArrowUpRight size={14} />
-                    <strong>{sources.title}</strong>
-                    <time>{time(topic?.at ?? sourceSegment.start)}</time>
-                  </button>
-                ) : (
-                  <strong>{sources.title}</strong>
-                )}
-                {sourceSegment && <p>{sourceSegment.text}</p>}
-                {topic?.noteQuote && (
-                  <p>
-                    {t('Из заметок во время записи', 'From recording notes')} · {topic.noteQuote}
-                  </p>
-                )}
-              </details>
-            )}
           </fieldset>
           {(navigation?.back || navigation?.forward) && (
             <nav className="object-detail-nav" aria-label={t('История объектов', 'Object history')}>
@@ -736,7 +816,7 @@ export function TopicEditor({
                 onClick={() => leave(navigation.back)}
                 aria-keyshortcuts="Meta+[ Alt+ArrowLeft"
               >
-                {t('← Назад', '← Back')}
+                <ArrowLeft size={14} /> {t('Назад', 'Back')}
               </button>
               <button
                 type="button"
@@ -744,63 +824,95 @@ export function TopicEditor({
                 onClick={() => leave(navigation.forward)}
                 aria-keyshortcuts="Meta+] Alt+ArrowRight"
               >
-                {t('Вперёд →', 'Forward →')}
+                {t('Вперёд', 'Forward')} <ArrowRight size={14} />
               </button>
             </nav>
           )}
 
-          {navigation && group && !!topicSources(group).length && (
-            <details className="object-source-preview">
-              <summary>{mentionCount(topicSources(group).length)}</summary>
-              {topicSources(group).map((item) => {
-                const selected = item.entry.id === entry?.id && item.topic.id === topic?.id
-                const preview =
-                  selected && !item.topic.evidence?.length ? sourceSegment?.text : undefined
-                return (
-                  <div key={item.entry.id + ':' + item.topic.id}>
-                    <button type="button" onClick={() => leave(() => navigation.openSource(item))}>
-                      <ArrowUpRight size={14} />
-                      <strong>{item.entry.title}</strong>
-                      {item.topic.channel && item.entry.kind !== 'dictation' && (
-                        <time>{time(item.topic.at)}</time>
-                      )}
+          {hasSource && (
+            <section
+              id={sourcePanelId}
+              className="object-source-preview"
+              hidden={!sourceExpanded}
+              aria-label={t('Источники', 'Sources')}
+            >
+              {sources && !navigation && (
+                <div>
+                  {jumpToSource ? (
+                    <button type="button" onClick={() => leave(jumpToSource)}>
+                      <strong>{sources.title}</strong>
+                      {sourceSegment && <time>{time(topic?.at ?? sourceSegment.start)}</time>}
                     </button>
-                    {!selected && (
-                      <button
-                        type="button"
-                        className="object-source-occurrence"
-                        onClick={() => leave(() => navigation.inspect(group.key, item))}
-                      >
-                        <ObjectSymbol
-                          styles={prefs.topicStyles}
-                          topic={item.topic}
-                          entryId={item.entry.id}
-                        />
-                        {item.topic.title}
+                  ) : (
+                    <strong>{sources.title}</strong>
+                  )}
+                  {topic?.file && (
+                    <p>
+                      <FileText size={14} aria-hidden /> {topic.file.name}
+                    </p>
+                  )}
+                  {sourceSegment && <p>{sourceSegment.text}</p>}
+                  {topic?.noteQuote && (
+                    <p>
+                      {t('Из заметок во время записи', 'From recording notes')} · {topic.noteQuote}
+                    </p>
+                  )}
+                </div>
+              )}
+              {navigation &&
+                group &&
+                mentions.map((item) => {
+                  const selected = item.entry.id === entry?.id && item.topic.id === topic?.id
+                  const preview =
+                    !item.topic.evidence?.length && hasTopicSegment(item.topic, item.entry)
+                      ? item.entry.segments[
+                          segmentIndex(item.entry.segments, item.topic.at, item.topic.channel)
+                        ]?.text
+                      : undefined
+                  return (
+                    <div key={item.entry.id + ':' + item.topic.id}>
+                      <button type="button" onClick={() => leave(() => navigation.openSource(item))}>
+                        <strong>{item.entry.title}</strong>
+                        {!item.topic.evidence?.length &&
+                          item.topic.channel &&
+                          item.entry.kind !== 'dictation' && <time>{time(item.topic.at)}</time>}
                       </button>
-                    )}
-                    {preview && <p>{preview}</p>}
-                    {item.topic.noteQuote && (
-                      <p>
-                        {t('Из заметок во время записи', 'From recording notes')} ·{' '}
-                        {item.topic.noteQuote}
-                      </p>
-                    )}
-                    {item.topic.evidence?.map((quote, i) => (
-                      <button
-                        key={i}
-                        className="object-source-quote"
-                        type="button"
-                        onClick={() => leave(() => navigation.openSource(item, quote))}
-                      >
-                        {item.entry.kind !== 'dictation' && <time>{time(quote.at)}</time>}
-                        <span>{quote.quote}</span>
-                      </button>
-                    ))}
-                  </div>
-                )
-              })}
-            </details>
+                      {item.topic.file && (
+                        <p>
+                          <FileText size={14} aria-hidden /> {item.topic.file.name}
+                        </p>
+                      )}
+                      {!selected && !item.reference && (
+                        <button
+                          type="button"
+                          className="object-source-occurrence"
+                          onClick={() => leave(() => navigation.inspect(group.key, item))}
+                        >
+                          {item.topic.title}
+                        </button>
+                      )}
+                      {preview && <p>{preview}</p>}
+                      {item.topic.noteQuote && (
+                        <p>
+                          {t('Из заметок во время записи', 'From recording notes')} ·{' '}
+                          {item.topic.noteQuote}
+                        </p>
+                      )}
+                      {item.topic.evidence?.map((quote, i) => (
+                        <button
+                          key={i}
+                          className="object-source-quote"
+                          type="button"
+                          onClick={() => leave(() => navigation.openSource(item, quote))}
+                        >
+                          {item.entry.kind !== 'dictation' && <time>{time(quote.at)}</time>}
+                          <span>{quote.quote}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )
+                })}
+            </section>
           )}
           {locked && (
             <p role="status">
@@ -817,19 +929,35 @@ export function TopicEditor({
           </p>
         )}
         <div className="actions">
-          {remove && (
-            <IconButton
-              className="object-delete"
-              label={
-                type === 'task'
-                  ? t('Удалить задачу', 'Delete task')
-                  : t('Удалить объект', 'Delete object')
-              }
-              disabled={saving || locked}
-              onClick={() => leave(remove)}
-            >
-              <Trash2 size={16} />
-            </IconButton>
+          {(remove || hasSource) && (
+            <div className="object-source-actions">
+              {remove && (
+                <IconButton
+                  className="object-delete"
+                  label={
+                    type === 'task'
+                      ? t('Удалить задачу', 'Delete task')
+                      : t('Удалить объект', 'Delete object')
+                  }
+                  disabled={saving || locked}
+                  onClick={() => leave(remove)}
+                >
+                  <Trash2 size={16} />
+                </IconButton>
+              )}
+              {hasSource && (
+                <button
+                  type="button"
+                  className="secondary disclosure-button"
+                  aria-expanded={sourceExpanded}
+                  aria-controls={sourcePanelId}
+                  onClick={() => setSourceExpanded(!sourceExpanded)}
+                >
+                  {mentions.length > 1 ? mentionCount(mentions.length) : t('Источник', 'Source')}
+                  <ChevronDown size={15} aria-hidden />
+                </button>
+              )}
+            </div>
           )}
           <button type="button" className="secondary" disabled={saving} onClick={close}>
             {t('Отмена', 'Cancel')}
@@ -897,137 +1025,11 @@ function TranscriptParagraph({
   )
 }
 
-function Rewrite({
-  id,
-  notes,
-  close,
-  apply,
-}: {
-  id: string
-  notes: string
-  close: () => void
-  apply: (text: string) => void
-}) {
-  const [instruction, setInstruction] = useState('')
-  const [mode, setMode] = useState<'replace' | 'append'>('replace')
-  const append = mode === 'append'
-  const [candidate, setCandidate] = useState('')
-  const [working, setWorking] = useState(false)
-  async function submit(event: FormEvent) {
-    event.preventDefault()
-    if (!instruction.trim() || working) return
-    setWorking(true)
-    const result = await call<string>({
-      op: 'rewrite',
-      id,
-      notes,
-      mode,
-      instruction: instruction.trim(),
-    })
-    setWorking(false)
-    if (result?.trim()) setCandidate(result.trim())
-  }
-  return (
-    <Modal title={t('Правка заметки с ИИ', 'Edit note with AI')} close={close}>
-      <form className="rd-form" onSubmit={submit}>
-        <Segments
-          label={t('Действие с заметкой', 'Note action')}
-          value={mode}
-          disabled={working}
-          options={[
-            { id: 'replace', label: t('Изменить текст', 'Edit text') },
-            { id: 'append', label: t('Добавить блок', 'Add a block') },
-          ]}
-          onChange={(next) => {
-            if (next !== mode) {
-              setMode(next)
-              setCandidate('')
-            }
-          }}
-        />
-        <label>
-          <textarea
-            aria-label={
-              append
-                ? t('Что добавить?', 'What should we add?')
-                : t('Что изменить?', 'What should change?')
-            }
-            autoFocus
-            value={instruction}
-            rows={2}
-            placeholder={
-              append
-                ? t(
-                    'Например, составь список следующих шагов по встрече',
-                    'For example, list the next steps from this meeting',
-                  )
-                : t(
-                    'Например, сократи текст и выдели решения',
-                    'For example, shorten the note and highlight decisions',
-                  )
-            }
-            onChange={(event) => {
-              setInstruction(event.target.value)
-              setCandidate('')
-            }}
-            disabled={working}
-          />
-        </label>
-        {candidate && (
-          <div className="rd-preview">
-            {notes && !append && (
-              <section>
-                <h3>{t('Текущий текст', 'Current text')}</h3>
-                <div>{notes}</div>
-              </section>
-            )}
-            <section>
-              <h3>
-                {append
-                  ? t('В конце заметки', 'At the end of the note')
-                  : t('Предложение ИИ', 'AI suggestion')}
-              </h3>
-              <div>{candidate}</div>
-            </section>
-          </div>
-        )}
-        <div className="actions">
-          <button type="button" className="secondary" onClick={close}>
-            {t('Отмена', 'Cancel')}
-          </button>
-          {candidate ? (
-            <button
-              type="button"
-              className="primary"
-              onClick={() => {
-                const separator = notes.endsWith('\n') ? '\n' : '\n\n'
-                apply(
-                  append && notes
-                    ? notes + (notes.endsWith('\n\n') ? '' : separator) + candidate
-                    : candidate,
-                )
-                close()
-              }}
-            >
-              {append
-                ? t('Добавить в конец', 'Append to note')
-                : t('Применить к черновику', 'Apply to draft')}
-            </button>
-          ) : (
-            <button className="primary" disabled={!instruction.trim() || working}>
-              {working ? t('Готовим правку…', 'Preparing edit…') : t('Предпросмотр', 'Preview')}
-            </button>
-          )}
-        </div>
-      </form>
-    </Modal>
-  )
-}
-
 type Dialog =
-  | { kind: 'date' | 'rewrite' | 'delete' }
+  | { kind: 'delete' }
   | { kind: 'transcribe'; model: MeetingModel }
-  | { kind: 'topic'; topic?: Topic; row?: number }
+  | { kind: 'linked'; item: TopicOccurrence }
+  | { kind: 'topic'; topic?: Topic; row?: number; link?: true }
 
 export function Detail({
   setupModel,
@@ -1035,25 +1037,27 @@ export function Detail({
   e,
   back,
   at,
-  dock,
   review,
   openSource,
+  sourceTopicId,
   channel,
   navigation,
+  editNote,
+  initialSection,
 }: {
   s: Snapshot
   e: Entry
   back: () => void
   at: number
-  dock?: ReactNode
   review?: boolean
-  openSource: (id: string) => void
+  openSource: (id: string, at?: number, review?: boolean, channel?: Channel) => void
+  sourceTopicId?: string
   channel?: Channel
   setupModel: () => void
   navigation?: Ref<DetailNavigation>
+  editNote: (request: NoteEdit) => void
+  initialSection?: 'notes' | 'transcript'
 }) {
-  const [dockHost, setDockHost] = useState<HTMLElement | null>(null)
-  useEffect(() => setDockHost(document.getElementById('detail-dock')), [])
   const sourceMeetings = useMemo(() => {
     if (!e.summarySources?.length) return []
     const byId = new Map(
@@ -1061,16 +1065,24 @@ export function Detail({
     )
     return e.summarySources.flatMap((id) => byId.get(id) ?? [])
   }, [e.summarySources, s.entries])
-  const notesFirst = e.kind !== 'dictation' && (s.prefs.autoIndex || !!e.analysisSummary)
+  const isSummary = !!(e.dayKey || e.digestKey)
+  const notesFirst = isSummary || (e.kind !== 'dictation' && (s.prefs.autoIndex || !!e.analysisSummary))
   const [draft, setDraft] = useState(() => drafts.get(e.id))
   const [saved, setSaved] = useState<Entry>()
   const [saving, setSaving] = useState(false)
   const [dialog, setDialog] = useState<Dialog | null>(null)
+  const [editingNote, setEditingNote] = useState(false)
+  const [meetingsExpanded, setMeetingsExpanded] = useState(false)
+  const meetingsId = useId()
+  const noteInput = useRef<NoteEditorHandle>(null)
   const [editing, setEditing] = useState(false)
+  const [editingDescription, setEditingDescription] = useState(false)
   const [deleting, setDeleting] = useState<Topic>()
   const [seekRequest, setSeekRequest] = useState(0)
   const followedRequest = useRef(0)
   const [tab, setTab] = useState<Tab>(() => {
+    if (initialSection && !isSummary) return initialSection
+    if (sourceTopicId) return 'objects'
     if (review && pendingItems(e, s).length) return 'objects'
     if (at >= 0 && e.segments.length) return 'transcript'
     return notesFirst ||
@@ -1085,15 +1097,54 @@ export function Detail({
   const followedAt = useRef<number | undefined>(undefined)
   const base = saved && saved.updatedAt > e.updatedAt ? saved : e
   const entry = draft ? { ...base, ...draft.patch } : base
+  const sourceRow = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (initialSection && !isSummary) setTab(initialSection)
+  }, [initialSection, isSummary])
+  useEffect(() => {
+    if (sourceTopicId) setTab('objects')
+  }, [sourceTopicId])
+  useEffect(() => {
+    if (tab !== 'objects' || !sourceTopicId) return
+    sourceRow.current?.scrollIntoView({ block: 'center' })
+    sourceRow.current?.focus({ preventScroll: true })
+  }, [sourceTopicId, tab])
   // Freeze paragraph boundaries while editing, even if a paragraph grows past
   // the normal reading limit. Reflow only after save or discard.
   const sourceSegments = draft?.base.segments ?? entry.segments
   const transcript = useMemo(() => transcriptGroups(sourceSegments), [sourceSegments])
   const { showObjects, showTasks } = s.prefs
-  const pending = pendingItems(base, s)
-  const topics = entry.objects.filter(
-    (topic) => topicEnabled(s.prefs, topic) || topic.file || topic.url,
+  const catalog = useMemo(
+    () =>
+      tab === 'objects' && e.kind !== 'dictation' ? recordingCatalog(s.entries, s.prefs) : undefined,
+    [tab, e.kind, s.entries, showObjects, showTasks],
   )
+  const { choices, references, linked } = useMemo(() => {
+    const choices: Topic[] = []
+    const references = new Map<string, TopicOccurrence>()
+    const linked: Topic[] = []
+    if (catalog) {
+      const attached = new Set(base.objects.map(topicKey))
+      for (const link of base.objectLinks ?? []) {
+        const target = catalog.byId.get(link.topicId)
+        if (!target || attached.has(topicKey(target))) continue
+        attached.add(topicKey(target))
+        references.set(link.topicId, catalog.occurrence(target))
+        linked.push(referenceTopic(link, target))
+      }
+      for (const [key, topic] of catalog.titles) if (!attached.has(key)) choices.push(topic)
+    }
+    return { choices, references, linked }
+  }, [catalog, base.objects, base.objectLinks])
+  // A different recording may have added a match since this review was queued.
+  const pending = pendingItems(base, s).map((item) => {
+    const target = catalog?.lookup(item)
+    return target ? (linkSuggestion(item, target) ?? item) : item
+  })
+  const topics = [
+    ...entry.objects.filter((topic) => topicEnabled(s.prefs, topic) || topic.file || topic.url),
+    ...linked,
+  ]
   const hasMaterials = topics.some((topic) => topic.file || topic.url)
   const hasAudio = s.media.includes(e.id) && e.duration > 0
   const analyzing = s.analyzing.includes(e.id)
@@ -1136,7 +1187,12 @@ export function Detail({
       setDraft(undefined)
   }, [base, draft, e.id])
 
-  function stage(patch: Patch) {
+  function stage(
+    patch: Patch,
+    createdType?: NewTopicType,
+    removedLinks?: UnlinkRelation[],
+    relationSource?: string,
+  ) {
     // Keep only the edited fields, not every track and transcript of a renamed meeting.
     const original = { ...draft?.base }
     const changes = { ...draft?.patch, ...patch }
@@ -1147,7 +1203,24 @@ export function Detail({
         delete original[field]
       }
     }
-    keep(Object.keys(changes).length ? { base: original, patch: changes } : undefined)
+    const newTypes = [...(draft?.newTypes ?? []), ...(createdType ? [createdType] : [])].filter(
+      ({ name }) =>
+        changes.objects?.some(
+          (topic) =>
+            topic.type === 'custom' &&
+            topic.customType &&
+            normalizeTopicText(topic.customType) === normalizeTopicText(name),
+        ),
+    )
+    const unlinkRelations = [
+      ...(draft?.unlinkRelations ?? []).filter((pair) => pair.sourceId !== relationSource),
+      ...(removedLinks ?? []),
+    ]
+    keep(
+      Object.keys(changes).length || unlinkRelations.length
+        ? { base: original, patch: changes, newTypes, unlinkRelations }
+        : undefined,
+    )
   }
   async function rename(value: string) {
     setEditing(false)
@@ -1165,6 +1238,22 @@ export function Detail({
     if (updated) setSaved(updated)
     else stage({ title })
   }
+  async function describe(value: string) {
+    setEditingDescription(false)
+    const description = value.replace(/\s+/gu, ' ').trim().slice(0, maxRecordingDescription)
+    if (description === recordingDescription(entry)) return
+    if (draft) return stage({ description })
+    setSaving(true)
+    const updated = await call<Entry>({
+      op: 'save',
+      id: e.id,
+      revision: base.updatedAt,
+      patch: { description },
+    })
+    setSaving(false)
+    if (updated) setSaved(updated)
+    else stage({ description })
+  }
   async function save() {
     if (!draft || saving) return
     setSaving(true)
@@ -1173,11 +1262,16 @@ export function Detail({
       id: e.id,
       revision: base.updatedAt,
       patch: draft.patch,
+      newTypes: draft.newTypes,
+      unlinkRelations: draft.unlinkRelations,
     })
     setSaving(false)
     if (!updated) return
     setSaved(updated)
-    if (drafts.get(e.id) === draft) keep(undefined)
+    if (drafts.get(e.id) === draft) {
+      keep(undefined)
+      setEditingNote(false)
+    }
   }
   async function analyze() {
     try {
@@ -1213,6 +1307,21 @@ export function Detail({
     jump(topic.at, topic.channel)
   }
   useImperativeHandle(navigation, () => ({
+    applyNoteEdit(request, result) {
+      if (
+        locked ||
+        saving ||
+        conflicting ||
+        draft?.patch.segments ||
+        request.entryId !== base.id ||
+        request.revision !== base.updatedAt ||
+        request.notes !== entry.notes
+      )
+        return false
+      stage({ notes: result })
+      setTab('notes')
+      return true
+    },
     back() {
       const previous = objectJump.current
       if (!previous || previous.returned || tab !== 'transcript' || !(showObjects || showTasks))
@@ -1244,33 +1353,72 @@ export function Detail({
       setTab('transcript')
     }
   }
-  function putTopic(topic: Topic) {
+  async function changeLink(topic: Topic, linked: boolean) {
+    if (saving || draft || locked) return
+    setSaving(true)
+    try {
+      await call({
+        op: 'linkObject',
+        id: entry.id,
+        revision: base.updatedAt,
+        topicId: topic.id,
+        linked,
+      })
+    } finally {
+      setSaving(false)
+    }
+  }
+  function putTopic(topic: Topic, description?: string, unlinkRelations?: UnlinkRelation[]) {
     const exists = entry.objects.some((item) => item.id === topic.id)
-    stage({
-      objects: exists
-        ? entry.objects.map((item) => (item.id === topic.id ? topic : item))
-        : [...entry.objects, topic],
-    })
+    stage(
+      {
+        objects: exists
+          ? entry.objects.map((item) => (item.id === topic.id ? topic : item))
+          : [...entry.objects, topic],
+      },
+      topic.customType && description ? { name: topic.customType, description } : undefined,
+      unlinkRelations,
+      topic.id,
+    )
+  }
+
+  function openMention(entryId: string, topicId: string) {
+    const record = s.entries.find((item) => item.id === entryId)
+    const topic = record?.objects.find((item) => item.id === topicId)
+    if (record && topic)
+      setDialog({
+        kind: 'linked',
+        item: { entry: record, topic, when: record.createdAt + topic.at },
+      })
   }
 
   return (
     <article className="rd-page">
       <header className="rd-heading">
         <div className="rd-kicker">
-          <KindIcon kind={e.kind} />
-          <button
-            type="button"
+          <KindIcon entry={e} />
+          <DatePopover
             className="rd-date"
             disabled={saving}
-            onClick={() => setDialog({ kind: 'date' })}
-            data-hint={t('Изменить дату и время', 'Edit date and time')}
+            value={dateInput(entry.createdAt)}
+            label={t('Изменить дату и время', 'Edit date and time')}
+            onChange={(next) => {
+              const value = new Date(next).getTime()
+              if (!Number.isFinite(value) || value === entry.createdAt) return
+              stage({
+                createdAt: value,
+                ...(typeof entry.endedAt === 'number'
+                  ? { endedAt: entry.endedAt + value - entry.createdAt }
+                  : {}),
+              })
+            }}
           >
             <CalendarClock size={14} />
             <span>
               {date(entry.createdAt)} · {stamp(entry.createdAt)}
               {typeof entry.endedAt === 'number' ? ' – ' + stamp(entry.endedAt) : ''}
             </span>
-          </button>
+          </DatePopover>
           <div className="rd-heading-actions">
             {(hasAudio || busy(e)) && (
               <TranscribeButton
@@ -1294,12 +1442,20 @@ export function Detail({
             )}
             {!!entry.segments.length && (
               <button
-                className={entry.analysisSummary ? 'secondary' : 'primary'}
+                className="secondary rd-analysis-action"
                 disabled={locked || saving || !!draft}
                 onClick={() => void analyze()}
+                aria-label={
+                  analyzing ? t('Анализируем…', 'Analyzing…') : t('Анализ с ИИ', 'Analyze with AI')
+                }
+                data-hint={
+                  analyzing ? t('Анализируем…', 'Analyzing…') : t('Анализ с ИИ', 'Analyze with AI')
+                }
               >
                 <Sparkles size={14} />
-                {analyzing ? t('Анализируем…', 'Analyzing…') : t('Анализ с ИИ', 'Analyze with AI')}
+                <span>
+                  {analyzing ? t('Анализируем…', 'Analyzing…') : t('Анализ с ИИ', 'Analyze with AI')}
+                </span>
               </button>
             )}
             <IconButton
@@ -1348,40 +1504,45 @@ export function Detail({
             )}
           </h1>
         </div>
+        {editingDescription ? (
+          <textarea
+            className="rd-description-edit"
+            rows={1}
+            autoFocus
+            aria-label={t('Краткое описание', 'Short description')}
+            maxLength={maxRecordingDescription}
+            defaultValue={recordingDescription(entry)}
+            onBlur={(event) => void describe(event.currentTarget.value)}
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing) return
+              if (event.key === 'Escape') {
+                event.preventDefault()
+                event.currentTarget.value = recordingDescription(entry)
+                event.currentTarget.blur()
+              } else if (event.key === 'Enter' && !event.shiftKey) {
+                event.preventDefault()
+                event.currentTarget.blur()
+              }
+            }}
+          />
+        ) : (
+          <button
+            type="button"
+            className="rd-description-edit"
+            disabled={saving || locked}
+            data-empty={!recordingDescription(entry)}
+            onClick={() => setEditingDescription(true)}
+            aria-label={t('Изменить краткое описание', 'Edit short description')}
+          >
+            {recordingDescription(entry) || t('Добавить описание', 'Add description')}
+          </button>
+        )}
       </header>
 
-      {!!sourceMeetings.length && (
-        <details className="summary-meetings">
-          <summary>
-            {t('Встречи в выжимке', 'Meetings in this summary')} · {sourceMeetings.length}
-          </summary>
-          {sourceMeetings.map((item) => (
-            <button key={item.id} onClick={() => openSource(item.id)}>
-              <time>
-                {new Date(item.createdAt).toLocaleString(locale(), {
-                  day: 'numeric',
-                  month: 'short',
-                  hour: '2-digit',
-                  minute: '2-digit',
-                })}
-              </time>
-              {item.title}
-            </button>
-          ))}
-        </details>
-      )}
       {hasAudio && <Player entry={e} initialAt={at} handle={player} language={uiLanguage()} />}
       {!hasAudio && e.tracks.length > 0 && (
         <p className="rd-muted" role="status">
           {t('Аудио недоступно на этом устройстве.', 'Audio is unavailable on this device.')}
-        </p>
-      )}
-      {e.incompleteAudio === true && (
-        <p className="rd-muted" role="status">
-          {t(
-            'Импортирован весь доступный звук. Проверьте последние секунды записи.',
-            'All available audio was imported. Check the last few seconds of the recording.',
-          )}
         </p>
       )}
       {e.message && (
@@ -1400,7 +1561,14 @@ export function Detail({
               : t('Есть несохранённые изменения', 'Unsaved changes')}
           </span>
           <div className="rd-inline">
-            <button className="secondary" disabled={saving} onClick={() => keep(undefined)}>
+            <button
+              className="secondary"
+              disabled={saving}
+              onClick={() => {
+                keep(undefined)
+                setEditingNote(false)
+              }}
+            >
               {t('Сбросить', 'Discard')}
             </button>
             <button className="primary" disabled={saving || locked} onClick={() => void save()}>
@@ -1418,40 +1586,40 @@ export function Detail({
         <nav className="rd-tabs" aria-label={t('Разделы записи', 'Recording sections')}>
           {(
             [
-              ...(notesFirst
-                ? ([
-                    ['notes', t('Заметка', 'Note')],
-                    ['transcript', t('Расшифровка', 'Transcript')],
-                  ] as const)
-                : ([
-                    ['transcript', t('Расшифровка', 'Transcript')],
-                    ['notes', t('Заметка', 'Note')],
-                  ] as const)),
+              ...(isSummary
+                ? ([['notes', t('Содержание', 'Content')]] as const)
+                : notesFirst
+                  ? ([
+                      ['notes', t('Заметка', 'Note')],
+                      ['transcript', t('Расшифровка', 'Transcript')],
+                    ] as const)
+                  : ([
+                      ['transcript', t('Расшифровка', 'Transcript')],
+                      ['notes', t('Заметка', 'Note')],
+                    ] as const)),
               ['objects', showObjects || hasMaterials ? t('Объекты', 'Objects') : t('Задачи', 'Tasks')],
             ] as const
-          )
-            .filter(([id]) => id !== 'objects' || showObjects || showTasks || hasMaterials)
-            .map(([id, label]) => (
-              <button
-                key={id}
-                type="button"
-                aria-pressed={tab === id}
-                onClick={() => {
-                  if (tab !== id) objectJump.current = null
-                  setTab(id)
-                }}
-              >
-                {label}
-                {id === 'objects' && pending.length > 0 && (
-                  <span
-                    className="rd-pending-count"
-                    aria-label={t('Предложений', 'Suggestions') + ' ' + pending.length}
-                  >
-                    {pending.length}
-                  </span>
-                )}
-              </button>
-            ))}
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={tab === id}
+              onClick={() => {
+                if (tab !== id) objectJump.current = null
+                setTab(id)
+              }}
+            >
+              {label}
+              {id === 'objects' && pending.length > 0 && (
+                <span
+                  className="rd-pending-count"
+                  aria-label={t('Предложений', 'Suggestions') + ' ' + pending.length}
+                >
+                  {pending.length}
+                </span>
+              )}
+            </button>
+          ))}
         </nav>
         <div className="rd-tools">
           {tab === 'transcript' && entry.segments.length > 0 && (
@@ -1463,7 +1631,39 @@ export function Detail({
               }
             />
           )}
-          {tab === 'notes' && entry.notes && <CopyText text={entry.notes} />}
+          {tab === 'notes' && entry.notes && (
+            <>
+              <IconButton
+                className="rd-note-mode"
+                disabled={saving}
+                label={editingNote ? t('Просмотр', 'Preview') : t('Редактировать заметку', 'Edit note')}
+                onClick={() => {
+                  setEditingNote(!editingNote)
+                  if (!editingNote) requestAnimationFrame(() => noteInput.current?.focus())
+                }}
+              >
+                {editingNote ? <Eye size={16} /> : <Pencil size={15} />}
+              </IconButton>
+              <CopyText text={entry.notes} />
+            </>
+          )}
+          {tab === 'objects' && choices.length > 0 && (
+            <RecordingObjectPicker
+              choices={choices}
+              prefs={s.prefs}
+              disabled={saving || locked || !!draft}
+              onPick={(topic) => void changeLink(topic, true)}
+            />
+          )}
+          {tab === 'objects' && !showObjects && (
+            <IconButton
+              label={t('Добавить веб-ссылку', 'Add web link')}
+              disabled={saving}
+              onClick={() => setDialog({ kind: 'topic', link: true })}
+            >
+              <Link2 size={17} />
+            </IconButton>
+          )}
           {tab === 'objects' && (showObjects || showTasks) && (
             <IconButton
               label={
@@ -1551,39 +1751,90 @@ export function Detail({
         <section className="recording-context">
           <div>
             <strong>{t('Заметки во время записи', 'Notes taken during recording')}</strong>
-            <p>{entry.recordingNotes}</p>
+            <RecordingNotePreview
+              value={entry.recordingNotes}
+              mentions={entry.recordingMentions}
+              entries={s.entries}
+              openEntry={openSource}
+              openObject={openMention}
+            />
           </div>
           <CopyText text={entry.recordingNotes} />
         </section>
       )}
       {tab === 'notes' && (
-        <section className="rd-notes" aria-label={t('Заметка', 'Note')}>
-          <textarea
-            aria-label={t('Текст заметки', 'Note text')}
-            disabled={saving}
+        <section className="rd-notes" aria-label={e.dayKey ? summaryLabel(e) : t('Заметка', 'Note')}>
+          <NoteEditor
+            editing={editingNote || !entry.notes}
+            input={noteInput}
             value={entry.notes}
-            placeholder={t('Напишите заметку…', 'Write a note…')}
-            onChange={(event) => stage({ notes: event.target.value })}
+            disabled={saving}
+            entryId={entry.id}
+            entries={s.entries}
+            openEntry={openSource}
+            openObject={openMention}
+            onChange={(notes) => {
+              setEditingNote(true)
+              stage({ notes })
+            }}
           />
-          <div className="rd-commands">
-            <button
-              className="secondary"
-              disabled={
-                saving ||
-                !!draft?.patch.segments ||
-                (!entry.notes.trim() && !entry.recordingNotes?.trim() && !entry.segments.length)
-              }
-              data-hint={
-                draft?.patch.segments
-                  ? t('Сначала сохраните изменения расшифровки', 'Save transcript changes first')
-                  : undefined
-              }
-              onClick={() => setDialog({ kind: 'rewrite' })}
-            >
-              <Sparkles size={14} />
-              {t('Правка с ИИ', 'Edit with AI')}
-            </button>
-          </div>
+          {!!sourceMeetings.length && meetingsExpanded && (
+            <div id={meetingsId} className="summary-meeting-list">
+              {sourceMeetings.map((item) => (
+                <button type="button" key={item.id} onClick={() => openSource(item.id)}>
+                  <time>
+                    {new Date(item.createdAt).toLocaleString(locale(), {
+                      day: 'numeric',
+                      month: 'short',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
+                  </time>
+                  <span>{item.title}</span>
+                </button>
+              ))}
+            </div>
+          )}
+          {(sourceMeetings.length > 0 ||
+            (assistantAvailable(s) && entry.status === 'ready' && !entry.objectRecord)) && (
+            <div className="rd-note-footer">
+              {!!sourceMeetings.length && (
+                <button
+                  type="button"
+                  className="secondary disclosure-button"
+                  aria-expanded={meetingsExpanded}
+                  aria-controls={meetingsId}
+                  onClick={() => setMeetingsExpanded(!meetingsExpanded)}
+                >
+                  {t('Встречи в выжимке', 'Meetings in this summary')} · {sourceMeetings.length}
+                  <ChevronDown size={15} aria-hidden />
+                </button>
+              )}
+              {assistantAvailable(s) && entry.status === 'ready' && !entry.objectRecord && (
+                <button
+                  className="secondary rd-ai-edit"
+                  disabled={
+                    saving ||
+                    locked ||
+                    !!conflicting ||
+                    !!draft?.patch.segments ||
+                    (!entry.notes.trim() && !entry.recordingNotes?.trim() && !entry.segments.length)
+                  }
+                  data-hint={
+                    draft?.patch.segments
+                      ? t('Сначала сохраните изменения расшифровки', 'Save transcript changes first')
+                      : undefined
+                  }
+                  onClick={() =>
+                    editNote({ entryId: base.id, revision: base.updatedAt, notes: entry.notes })
+                  }
+                >
+                  <Sparkles size={14} />
+                  {t('Правка с ИИ', 'Edit with AI')}
+                </button>
+              )}
+            </div>
+          )}
         </section>
       )}
 
@@ -1598,12 +1849,19 @@ export function Detail({
           {topics.length ? (
             <ul className="rd-topics">
               {topics.map((topic) => {
+                const target = references.get(topic.id)
                 const row = hasTopicSegment(topic, entry)
                   ? segmentIndex(entry.segments, topic.at, topic.channel)
                   : -1
                 return (
                   <li key={topic.id} data-done={Boolean(topic.done)}>
-                    {topic.type === 'task' ? (
+                    {target ? (
+                      <TopicSymbol
+                        typeKey={topicTypeKey(topic)}
+                        styles={s.prefs.topicStyles}
+                        size={16}
+                      />
+                    ) : topic.type === 'task' ? (
                       <TaskStatus
                         checkbox
                         statuses={s.prefs.taskStatuses}
@@ -1616,10 +1874,14 @@ export function Detail({
                     )}
                     <button
                       className="rd-topic-text rd-topic-open"
+                      ref={topic.id === sourceTopicId ? sourceRow : undefined}
                       disabled={saving}
-                      onClick={() => setDialog({ kind: 'topic', topic })}
+                      onClick={() =>
+                        setDialog(target ? { kind: 'linked', item: target } : { kind: 'topic', topic })
+                      }
                     >
                       <strong>{topic.title}</strong>
+                      {target && <span className="rd-link-label">{t('Связано', 'Linked')}</span>}
                       <span>{topicLabel(topic)}</span>
                     </button>
                     <div className="rd-topic-actions">
@@ -1632,17 +1894,27 @@ export function Detail({
                           {time(topic.at)}
                         </button>
                       )}
-                      <IconButton
-                        label={
-                          topic.type === 'task'
-                            ? t('Удалить задачу', 'Delete task')
-                            : t('Удалить объект', 'Delete object')
-                        }
-                        disabled={saving}
-                        onClick={() => setDeleting(topic)}
-                      >
-                        <Trash2 size={14} />
-                      </IconButton>
+                      {target ? (
+                        <IconButton
+                          label={t('Отвязать от записи', 'Unlink from recording')}
+                          disabled={saving || locked || !!draft}
+                          onClick={() => void changeLink(topic, false)}
+                        >
+                          <Unlink size={14} />
+                        </IconButton>
+                      ) : (
+                        <IconButton
+                          label={
+                            topic.type === 'task'
+                              ? t('Удалить задачу', 'Delete task')
+                              : t('Удалить объект', 'Delete object')
+                          }
+                          disabled={saving}
+                          onClick={() => setDeleting(topic)}
+                        >
+                          <Trash2 size={14} />
+                        </IconButton>
+                      )}
                     </div>
                   </li>
                 )
@@ -1673,7 +1945,6 @@ export function Detail({
         </section>
       )}
 
-      {dialog?.kind === 'date' && <DateEditor entry={entry} close={close} save={stage} />}
       {deleting && (
         <ObjectDelete
           item={{ entry, topic: deleting, when: entry.createdAt + deleting.at }}
@@ -1684,12 +1955,43 @@ export function Detail({
           }}
         />
       )}
+      {dialog?.kind === 'linked' && (
+        <TopicEditor
+          key={dialog.item.entry.id + ':' + dialog.item.topic.id}
+          entry={dialog.item.entry}
+          topic={dialog.item.topic}
+          prefs={s.prefs}
+          entries={s.entries}
+          close={close}
+          locked={busy(dialog.item.entry) || s.analyzing.includes(dialog.item.entry.id)}
+          navigation={{
+            inspect: (_key, item) => {
+              if (item) setDialog({ kind: 'linked', item })
+            },
+            openSource: ({ entry: record, topic }, quote) => {
+              close()
+              const at = quote?.at ?? (hasTopicSegment(topic, record) ? topic.at : undefined)
+              const channel = quote?.channel ?? topic.channel
+              if (record.id !== entry.id) openSource(record.id, at, false, channel)
+              else if (at !== undefined) jump(at, channel)
+            },
+          }}
+          save={async (topic, description, unlinkRelations) =>
+            !!(await saveTopic(dialog.item, topic, description, unlinkRelations))
+          }
+        />
+      )}
       {dialog?.kind === 'topic' && (
         <TopicEditor
           prefs={s.prefs}
-          initialType={!showObjects ? 'task' : undefined}
+          initialType={dialog.link ? 'link' : !showObjects && showTasks ? 'task' : undefined}
           entry={entry}
-          topic={dialog.topic}
+          topic={entry.objects.find((topic) => topic.id === dialog.topic?.id) ?? dialog.topic}
+          initialUnlinks={draft?.unlinkRelations?.filter((pair) => pair.sourceId === dialog.topic?.id)}
+          openEntry={(id) => {
+            close()
+            openSource(id)
+          }}
           jumpToSource={
             dialog.topic && hasTopicSegment(dialog.topic, entry)
               ? () => followTopic(dialog.topic!, true)
@@ -1698,14 +2000,11 @@ export function Detail({
           row={dialog.row}
           close={close}
           entries={s.entries.map((record) => (record.id === entry.id ? entry : record))}
-          save={(topic) => {
-            putTopic(topic)
+          save={(topic, description, unlinkRelations) => {
+            putTopic(topic, description, unlinkRelations)
             return true
           }}
         />
-      )}
-      {dialog?.kind === 'rewrite' && (
-        <Rewrite id={e.id} notes={entry.notes} close={close} apply={(notes) => stage({ notes })} />
       )}
       {dialog?.kind === 'transcribe' && (
         <Modal title={t('Расшифровать снова?', 'Transcribe again?')} close={close}>
@@ -1753,7 +2052,6 @@ export function Detail({
           </div>
         </Modal>
       )}
-      {dockHost && createPortal(<div className="rd-dock">{dock}</div>, dockHost)}
     </article>
   )
 }
@@ -1770,7 +2068,7 @@ function mentionCount(count: number) {
 }
 
 function topicSources(group: TopicGroup) {
-  return group.occurrences.filter(({ entry }) => !entry.objectRecord)
+  return group.occurrences.filter(({ entry }) => !entry.objectRecord).sort((a, b) => b.when - a.when)
 }
 
 function ObjectSymbol({
@@ -1804,7 +2102,10 @@ const objectViews = [
   { key: 'graph', Icon: Network, label: () => t('Граф', 'Graph') },
 ] as const
 
-type ObjectDialog = { kind: 'create' | 'types' } | { kind: 'remove'; occurrence: TopicOccurrence }
+type ObjectDialog =
+  | { kind: 'create'; graphDraft?: GraphDraft }
+  | { kind: 'types' }
+  | { kind: 'remove'; occurrence: TopicOccurrence }
 
 export function ObjectsView({
   s,
@@ -1812,7 +2113,7 @@ export function ObjectsView({
   restore,
 }: {
   s: Snapshot
-  open: (id: string, at?: number, channel?: Channel, path?: ObjectPath) => void
+  open: (id: string, at?: number, channel?: Channel, path?: ObjectPath, sourceTopicId?: string) => void
   restore?: ObjectPath
 }) {
   const [mode, setMode] = useState(objectsFilters.mode)
@@ -1882,12 +2183,13 @@ export function ObjectsView({
   function openSource({ entry, topic }: TopicOccurrence, evidence?: TopicEvidence) {
     const at = evidence?.at ?? topic.at
     const channel = evidence?.channel ?? topic.channel
-    const hasSegment = Boolean(evidence) || hasTopicSegment(topic, entry)
+    if (entry.objectRecord) return
+    const hasSegment = Boolean(evidence) || (!topic.file && hasTopicSegment(topic, entry))
     const path = history.slice(0, historyIndex + 1).map((item) => ({
       entryId: item.entry.id,
       topicId: item.topic.id,
     }))
-    open(entry.id, hasSegment ? at : undefined, channel, path)
+    open(entry.id, hasSegment ? at : undefined, channel, path, topic.file ? topic.id : undefined)
   }
 
   function inspect(key: string, occurrence = index.groups.get(key)?.primary) {
@@ -1903,8 +2205,8 @@ export function ObjectsView({
     setDialog(undefined)
   }
 
-  async function save(topic: Topic) {
-    if (!(await saveTopic(displayed, topic))) return false
+  async function save(topic: Topic, typeDescription?: string, unlinkRelations?: UnlinkRelation[]) {
+    if (!(await saveTopic(displayed, topic, typeDescription, unlinkRelations))) return false
     if (!displayed) {
       setFilter('all')
     }
@@ -2048,9 +2350,11 @@ export function ObjectsView({
           </section>
         ))}
 
-      {mode === 'graph' && !!groups.length && (
+      {mode === 'graph' && (
         <ObjectGraph
+          revision={s.revision}
           groups={groups}
+          createLinked={(graphDraft) => setDialog({ kind: 'create', graphDraft })}
           inspect={inspect}
           label={topicLabel}
           styles={s.prefs.topicStyles}
@@ -2071,9 +2375,14 @@ export function ObjectsView({
           prefs={s.prefs}
           entry={displayed?.entry}
           topic={displayed?.topic}
+          graphDraft={dialog?.kind === 'create' ? dialog.graphDraft : undefined}
           initialType={['all', 'file', 'fact'].includes(filterKey) ? undefined : filterKey}
           entries={s.entries}
           close={closeInspector}
+          openEntry={(id) => {
+            closeInspector()
+            open(id)
+          }}
           save={save}
           locked={!!displayed && locked(displayed)}
           remove={displayed ? () => requestRemoval(displayed) : undefined}

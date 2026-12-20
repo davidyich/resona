@@ -96,6 +96,9 @@
   transform: scaleY(1);
   transition: transform 140ms var(--ease);
 }
+.rs-select :is(.rs-trigger, .rs-options) {
+  user-select: none;
+}
 .rs-select .rs-trigger[aria-expanded='true'] > svg:last-child {
   transform: scaleY(-1);
 }
@@ -111,10 +114,6 @@
   letter-spacing: var(--text-tracking);
   max-width: 52%;
 }
-.rd-player .rs-select .rs-trigger {
-  min-height: 28px;
-  height: 28px;
-}
 .mini .modal .rs-select {
   width: 100%;
 }
@@ -126,7 +125,7 @@
   inset: auto;
   margin: 0;
   box-sizing: border-box;
-  overflow: auto;
+  overflow: hidden;
   overscroll-behavior: contain;
   width: max-content;
   white-space: normal;
@@ -141,6 +140,15 @@
 
 .rs-popover[data-direction='up'] {
   --floating-entry-offset: 3px;
+}
+.rs-popover:popover-open:has(> .rs-popover-scroll) {
+  display: flex;
+  flex-direction: column;
+}
+.rs-popover-scroll {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
 }
 
 .rs-options [role='option'] {

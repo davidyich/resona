@@ -15,6 +15,7 @@ dialog:has(.object-editor) .modal > header {
   flex-direction: column;
   min-height: 0;
   gap: 14px;
+  --object-control-height: 36px;
   --object-field: var(--field-surface, var(--control-fill));
   --object-hover: var(--glass-hover, var(--control-hover));
 }
@@ -39,6 +40,25 @@ dialog:has(.object-editor) .modal > header {
   border: 0;
   gap: 12px;
 }
+.object-editor-fields .rd-note-editor .note-visual {
+  max-height: 36dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: 9px;
+  background: var(--object-field);
+}
+.object-editor-fields .note-content {
+  min-height: 84px;
+  font: var(--text-body);
+  padding-block: 8px;
+}
+.object-editor-fields
+  .note-content:has(> p:only-child > .ProseMirror-trailingBreak:only-child)::before {
+  content: attr(data-placeholder);
+  position: absolute;
+  pointer-events: none;
+  color: var(--muted);
+}
 .object-editor-types,
 .object-detail-nav {
   font: var(--text-body-small);
@@ -52,7 +72,6 @@ dialog:has(.object-editor) .modal > header {
   background: var(--object-field);
 }
 .object-editor-heading {
-  --object-heading-height: 36px;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -64,7 +83,7 @@ dialog:has(.object-editor) .modal > header {
   flex: 1;
   min-width: 0;
   width: 0;
-  padding: 6px 0;
+  padding: 6px 10px;
   background: transparent;
   border: 0;
   box-shadow: none;
@@ -77,8 +96,8 @@ dialog:has(.object-editor) .modal > header {
   min-width: 0;
 }
 :root .modal .rd-form.object-editor .object-editor-heading :is(input, .rs-trigger, .icon) {
-  height: var(--object-heading-height);
-  min-height: var(--object-heading-height);
+  height: var(--object-control-height);
+  min-height: var(--object-control-height);
 }
 .object-editor-heading .rs-select {
   max-width: 160px;
@@ -97,7 +116,7 @@ dialog:has(.object-editor) .modal > header {
   white-space: nowrap;
 }
 .object-editor-heading .icon {
-  flex: 0 0 var(--object-heading-height);
+  flex: 0 0 var(--object-control-height);
 }
 @media (width < 500px) {
   :root .modal .rd-form.object-editor .object-editor-heading > input {
@@ -108,12 +127,12 @@ dialog:has(.object-editor) .modal > header {
     display: none;
   }
 }
-.object-source-preview summary {
+.object-source-preview h3 {
   font: var(--text-caption);
   letter-spacing: var(--text-tracking);
-  cursor: pointer;
+  margin: 0;
   color: var(--muted);
-  padding-block: 8px;
+  font-weight: var(--text-weight-medium);
 }
 .rd-timeline-row > .task-check {
   align-self: center;
@@ -138,7 +157,9 @@ dialog:has(.object-editor) .modal > header {
   font: var(--text-body);
   letter-spacing: var(--text-tracking);
   min-height: 84px;
-  resize: vertical;
+  field-sizing: content;
+  max-height: 36vh;
+  resize: none;
   padding: 10px 12px;
 }
 :root
@@ -241,7 +262,7 @@ dialog:has(.object-editor) .modal > header {
   background: var(--object-field);
   padding: 0 10px 0 32px;
   width: 100%;
-  height: 36px;
+  height: var(--object-control-height);
   flex: 1;
 }
 .object-combobox-input > .rs-select {
@@ -295,17 +316,28 @@ dialog:has(.object-editor) .modal > header {
   padding: 8px;
 }
 .object-source-preview {
+  padding: 14px 8px 8px;
+  border-radius: 16px;
+  background: var(--panel);
   font: var(--text-body-small);
   letter-spacing: var(--text-tracking);
   display: grid;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
+}
+.object-source-preview > :is(h3, strong) {
+  padding-inline: 9px;
+}
+.object-source-preview > strong {
+  padding-block-end: 6px;
 }
 .object-source-preview strong {
   font-weight: var(--text-weight-medium);
   overflow-wrap: anywhere;
 }
 .object-source-preview > div {
+  display: grid;
+  gap: 2px;
   min-width: 0;
 }
 .object-source-preview button {
@@ -324,6 +356,8 @@ dialog:has(.object-editor) .modal > header {
 }
 .object-source-preview p,
 .object-source-preview .object-source-quote {
+  margin: 0;
+  align-items: baseline;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   color: var(--muted);
@@ -332,8 +366,27 @@ dialog:has(.object-editor) .modal > header {
   font-weight: var(--text-weight-regular);
   padding: 6px 9px;
 }
-.object-editor .actions .object-delete {
-  margin-right: auto;
+.object-source-preview[hidden] {
+  display: none;
+}
+.object-editor .actions .object-source-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-inline-end: auto;
+}
+.object-editor .actions button,
+.object-editor .object-combobox-input .rs-trigger {
+  height: var(--object-control-height);
+  min-height: var(--object-control-height);
+}
+.object-editor .rs-options .rs-popover-scroll {
+  display: grid;
+  gap: 4px;
+}
+.object-source-preview p svg {
+  display: inline;
+  vertical-align: text-bottom;
 }
 .object-delete {
   color: var(--muted);
@@ -355,7 +408,7 @@ dialog:has(.object-editor) .modal > header {
     .object-combobox .object-combobox-input input:focus
   ),
 :root :is(.object-editor, .rd-objects-page, .object-delete-bar, .tasks-page) button:focus-visible {
-  box-shadow: inset 0 0 0 1.5px var(--accent-ink);
+  background-color: var(--control-hover);
 }
 .rd-objects-page,
 .rd-objects-page > *,
@@ -420,7 +473,7 @@ dialog:has(.object-editor) .modal > header {
 .rd-objects-page .rd-timeline-row .rd-occurrence {
   min-width: 0;
 }
-#object-action-slot:not(:empty) ~ .library-bar {
+#object-action-slot:not(:empty) ~ .workspace-dock {
   display: none;
 }
 #object-action-slot:not(:empty) {

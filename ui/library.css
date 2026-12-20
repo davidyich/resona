@@ -153,31 +153,32 @@
   margin: 0 0 12px;
 }
 .setup .scroll .content:has(.intro) {
-  max-width: min(420px, calc(100% - 32px));
+  max-width: min(456px, calc(100% - 32px));
   padding: 24px;
   border-radius: 22px;
 }
 .setup .welcome.intro h1 {
   font: var(--text-title);
   letter-spacing: var(--text-tracking-title);
-  margin: 12px 0 20px;
+  margin: 12px 0 6px;
+}
+.setup .welcome.intro .intro-local {
+  margin: 14px 0 4px;
+  font: var(--text-body-small);
 }
 .intro .brand {
   height: 42px;
   width: 42px;
 }
-.intro-facts {
-  box-shadow: var(--hairline);
-  display: grid;
-  text-align: left;
-  width: 100%;
-  gap: 10px;
-  background: var(--subtle);
-  padding: 13px 15px;
-  border-radius: 14px;
+.setup .welcome.intro {
+  --welcome-action-height: 40px;
 }
-.intro-facts + .intro-facts {
+.setup .welcome.intro > button {
+  width: 100%;
+  min-height: var(--welcome-action-height);
   margin-top: 8px;
+  padding-inline: 8px;
+  white-space: normal;
 }
 .setup-actions {
   width: 100%;
@@ -186,26 +187,13 @@
   margin-top: 22px;
 }
 .setup-actions > button {
-  min-height: 40px;
+  min-height: var(--welcome-action-height, 40px);
   padding-inline: 8px;
   flex: 1;
   white-space: normal;
 }
 .opening[data-unlocking='true'] {
   animation: none;
-}
-.intro-facts span {
-  font: var(--text-body);
-  letter-spacing: var(--text-tracking);
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-.intro-facts svg {
-  width: 18px;
-  height: 18px;
-  flex: none;
-  color: var(--muted);
 }
 .setup .welcome .big:not(:last-child) {
   margin: 4px 0 8px;
@@ -222,18 +210,30 @@
     display: none;
   }
   .setup .scroll .content:has(.intro) {
-    padding-block: 16px 24px;
+    padding-block: 12px;
   }
   .setup .welcome.intro h1 {
-    margin: 0 0 14px;
+    margin: 0 0 4px;
   }
   .setup-actions {
     margin-top: 14px;
   }
-  .intro-facts {
-    gap: 7px;
-    padding: 10px 14px;
+  .intro .guide-choices button {
+    padding: 8px 12px;
   }
+  .setup .welcome.intro .intro-local {
+    margin: 8px 0 0;
+  }
+  .setup .welcome.intro {
+    --welcome-action-height: 34px;
+  }
+  .setup .welcome.intro > p:not(.intro-local) {
+    margin-bottom: 10px;
+  }
+  .setup .welcome.intro > button {
+    margin-top: 5px;
+  }
+
   .setup .welcome h1 {
     margin-top: 0;
   }
@@ -430,18 +430,13 @@ body:has(dialog[open]) .toast {
     flex-wrap: wrap;
   }
 }
-.summary-kind svg {
+.kind.summary svg {
   color: var(--accent-ink);
 }
 .summary-meetings {
   font: var(--text-body-small);
   letter-spacing: var(--text-tracking);
-  margin-block: 0 14px;
-}
-.summary-meetings summary {
-  cursor: pointer;
-  color: var(--muted);
-  padding-block: 6px;
+  padding: 8px 8px 0;
 }
 .summary-meetings button {
   text-align: left;
@@ -452,4 +447,104 @@ body:has(dialog[open]) .toast {
   flex: none;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
+}
+.summary-meeting-list:not([hidden]) {
+  display: grid;
+  padding-block-start: 4px;
+}
+.summary-meeting-list button {
+  justify-content: flex-start;
+}
+.disclosure-button[aria-expanded='true'] > svg:first-child {
+  transform: rotate(180deg);
+}
+
+/* The first choice stays a single, quiet pair at compact window sizes. */
+.setup .scroll .content:has(.welcome-choices) {
+  max-width: min(568px, calc(100% - 32px));
+  padding: 28px;
+}
+.setup .welcome.intro:has(.welcome-choices) h1 {
+  margin: 0 0 22px;
+  text-align: center;
+}
+.intro .guide-choices.welcome-choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0 0 12px;
+}
+.intro .welcome-choices button.welcome-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 10px;
+  min-width: 0;
+  min-height: 260px;
+  padding: 20px;
+  border: 0;
+  border-radius: 16px;
+  background: color-mix(in srgb, currentColor 5%, transparent);
+  color: var(--ink);
+  text-align: left;
+  white-space: normal;
+  box-shadow: none;
+}
+.intro .welcome-choices button.welcome-choice:hover {
+  background: color-mix(in srgb, currentColor 9%, transparent);
+}
+.intro .welcome-choices button.welcome-choice:active {
+  transform: scale(0.98);
+}
+.intro .welcome-choices button.welcome-choice:focus-visible {
+  background: color-mix(in srgb, var(--accent-ink) 12%, transparent);
+  color: var(--accent-ink);
+}
+.welcome-choice .welcome-illustration {
+  width: 100%;
+  height: 120px;
+  margin-bottom: 8px;
+  flex: 0 0 auto;
+}
+.welcome-choice strong {
+  font: var(--text-body);
+  font-weight: 600;
+}
+.welcome-choice span {
+  font: var(--text-body-small);
+  color: var(--muted);
+  line-height: 1.5;
+}
+.intro-links {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: 8px;
+  --setup-link-size: 34px;
+}
+.setup .welcome.intro .intro-links button {
+  height: var(--setup-link-size);
+  min-height: var(--setup-link-size);
+  margin: 4px 0 0;
+  padding-inline: 8px;
+  font: var(--text-body-small);
+}
+@media (max-height: 530px) {
+  .setup .scroll .content:has(.welcome-choices) {
+    padding: 16px 24px;
+  }
+  .setup .welcome.intro:has(.welcome-choices) h1 {
+    margin-bottom: 14px;
+  }
+  .intro .welcome-choices button.welcome-choice {
+    min-height: 202px;
+    padding: 16px;
+    gap: 6px;
+  }
+  .welcome-choice .welcome-illustration {
+    height: 80px;
+    margin-bottom: 2px;
+  }
 }

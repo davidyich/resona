@@ -1,10 +1,13 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { createWriteStream } from 'node:fs'
-import { mkdir, open, rename, rm } from 'node:fs/promises'
+import { mkdir, rename, rm } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import type { LocalModelId, ModelId } from './types.js'
+import { isDetached, isModelFile, modelFallbackFor } from './model-storage.js'
+
+export { configureModelFallback, modelFallbackFor } from './model-storage.js'
 
 const models = {
   silero: {
@@ -65,39 +68,38 @@ const models = {
   },
 } as const satisfies Record<LocalModelId, object>
 
-async function isModelFile(path: string, bytes: number): Promise<boolean> {
-  try {
-    const file = await open(path, 'r')
-    try {
-      const info = await file.stat()
-      if (!info.isFile() || info.size !== bytes) return false
-      const magic = Buffer.alloc(4)
-      await file.read(magic, 0, magic.length, 0)
-      return magic.toString() === 'GGUF'
-    } finally {
-      await file.close()
-    }
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false
-    throw error
-  }
-}
-
-export async function resolveModel(dir: string, id: LocalModelId): Promise<string | undefined> {
+export async function resolveLocalModel(dir: string, id: LocalModelId): Promise<string | undefined> {
   const { filename, bytes } = models[id]
   const path = resolve(dir, filename)
   return (await isModelFile(path, bytes)) ? path : undefined
 }
 
-export async function listModels(
-  dir: string,
-): Promise<{ id: ModelId; installed: boolean; bytes: number }[]> {
+export async function resolveModel(dir: string, id: LocalModelId): Promise<string | undefined> {
+  const local = await resolveLocalModel(dir, id)
+  if (local) return local
+  const source = modelFallbackFor(dir)
+  return source && !(await isDetached(dir, id)) ? resolveLocalModel(source, id) : undefined
+}
+
+export type ModelInfo = {
+  readonly id: ModelId
+  readonly installed: boolean
+  readonly bytes: number
+  readonly borrowed?: boolean
+  readonly detached?: boolean
+}
+
+export async function listModels(dir: string): Promise<ModelInfo[]> {
+  const source = modelFallbackFor(dir)
   const localModels = await Promise.all(
-    (Object.keys(models) as LocalModelId[]).map(async (id) => ({
-      id,
-      installed: Boolean(await resolveModel(dir, id)),
-      bytes: models[id].bytes,
-    })),
+    (Object.keys(models) as LocalModelId[]).map(async (id) => {
+      const bytes = models[id].bytes
+      if (await resolveLocalModel(dir, id)) return { id, bytes, installed: true }
+      if (!source || !(await resolveLocalModel(source, id))) return { id, bytes, installed: false }
+      return (await isDetached(dir, id))
+        ? { id, bytes, installed: false, detached: true }
+        : { id, bytes, installed: true, borrowed: true }
+    }),
   )
   return [...localModels, { id: 'openai', installed: true, bytes: 0 }]
 }

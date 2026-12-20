@@ -1,0 +1,447 @@
+.note-visual {
+  min-width: 0;
+  padding: 3px;
+  border-radius: 12px;
+}
+.note-visual:focus-within {
+  background: transparent;
+}
+.note-visual .note-content {
+  position: relative;
+  min-height: 120px;
+  padding: 13px 15px 13px 32px;
+  border-radius: 9px;
+  outline: none;
+  filter: none;
+  color: var(--ink);
+  caret-color: var(--ink);
+  font: var(--text-reading);
+  letter-spacing: var(--text-tracking);
+  white-space: pre-wrap;
+  word-wrap: break-word;
+  -webkit-app-region: no-drag;
+}
+.note-visual .note-content:is(:focus, :focus-visible),
+.note-visual:is(:focus, :focus-within) {
+  outline: none;
+  box-shadow: none;
+}
+.note-visual .note-content:focus {
+  caret-color: var(--accent-ink);
+}
+.note-content ::selection {
+  background: color-mix(in srgb, var(--accent-ink) 24%, transparent);
+}
+.note-content.rd-note-markdown :is(p, li) {
+  white-space: pre-wrap;
+}
+.note-content h1 {
+  font-size: 1.65em;
+}
+.note-content h2 {
+  font-size: 1.35em;
+}
+.note-content h3 {
+  font-size: 1.17em;
+}
+.note-content .note-preserved {
+  display: inline-block;
+  max-width: 100%;
+  border-radius: 4px;
+  padding: 1px 5px;
+  background: var(--control-fill);
+  color: var(--muted);
+  font: var(--text-caption);
+}
+.note-content > div.note-preserved {
+  display: table;
+  margin-bottom: 12px;
+}
+.note-edit-link {
+  color: var(--accent-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.note-content > .note-block-handle:first-child + * {
+  margin-top: 0;
+}
+.note-block-handle {
+  position: absolute;
+  left: 5px;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 23px;
+  height: 24px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  cursor: grab;
+  user-select: none;
+}
+.note-block-handle:hover {
+  color: var(--ink);
+}
+.note-block-handle:focus-visible {
+  outline: none;
+  background: var(--control-hover);
+  color: var(--accent-ink);
+}
+.note-content[contenteditable='false'] .note-block-handle {
+  visibility: hidden;
+}
+.note-content .tableWrapper {
+  max-width: 100%;
+  overflow-x: auto;
+  margin-bottom: 12px;
+}
+.note-content table {
+  width: 100%;
+  border-spacing: 3px;
+  table-layout: fixed;
+  font: var(--text-body-small);
+}
+.note-content table :is(th, td) {
+  position: relative;
+  min-width: 96px;
+  padding: 6px 9px;
+  border-radius: 5px;
+  text-align: start;
+  vertical-align: top;
+  background: var(--control-fill);
+}
+.note-content table th {
+  background: var(--control-hover);
+}
+.note-content table p {
+  margin: 0;
+}
+.note-content .selectedCell::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--accent-ink) 24%, transparent);
+  pointer-events: none;
+}
+.note-content li[data-task] {
+  list-style: none;
+}
+.note-content button.rd-task-box {
+  min-height: 0;
+  padding: 0;
+  cursor: pointer;
+}
+.note-content button.rd-task-box:focus-visible {
+  box-shadow: 0 0 0 1px var(--muted);
+}
+.markdown-attachment .note-visual {
+  max-height: 55dvh;
+  overflow-y: auto;
+}
+.note-context {
+  --format-size: 32px;
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 4px;
+  max-width: calc(100vw - 16px);
+  border: none;
+  border-radius: 12px;
+  background: var(--floating-fill);
+  backdrop-filter: var(--floating-filter);
+  color: var(--ink);
+  box-shadow: var(--floating-edge);
+  -webkit-app-region: no-drag;
+}
+.note-context-items {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  max-height: min(250px, calc(100dvh - 28px));
+  scrollbar-width: none;
+}
+.note-context:is([data-kind='blocks'], [data-kind='insert']) .note-context-items {
+  max-height: none;
+  overflow: visible;
+}
+@media (height < 350px) {
+  .note-context:is([data-kind='blocks'], [data-kind='insert']) .note-context-items {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.note-context:is([data-kind='format'], [data-kind='table']) .note-context-items {
+  flex-direction: row;
+  gap: 2px;
+}
+.note-context button {
+  justify-content: flex-start;
+  min-height: var(--format-size);
+  border-radius: 8px;
+  text-align: start;
+}
+.note-context button.icon {
+  width: var(--format-size);
+  padding: 0;
+  justify-content: center;
+}
+.note-context button:is(:focus-visible, [data-active]) {
+  background: var(--control-hover);
+}
+.note-context button:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--muted);
+}
+.note-context button > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.note-context :is(small, .note-context-empty) {
+  color: var(--muted);
+  font: var(--text-caption);
+}
+.note-context small {
+  display: block;
+}
+.note-reference-menu {
+  width: min(340px, calc(100vw - 16px));
+  padding: 6px;
+  overflow: hidden;
+}
+.note-reference-menu .note-context-items {
+  max-height: min(276px, calc(100dvh - 76px));
+  gap: 4px;
+  scroll-padding: 6px;
+}
+.mini .recording-workspace .note-reference-menu {
+  width: min(340px, calc(100vw - 36px));
+}
+.mini .recording-workspace .note-reference-menu .note-context-items {
+  max-height: calc(100dvh - 96px);
+}
+.note-reference-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  padding: 0 10px;
+  min-height: 36px;
+  border-radius: 8px;
+  background: var(--control-fill);
+  color: var(--muted);
+}
+:root .note-reference-menu .note-reference-search > input[role='combobox']:is(:focus, :enabled) {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  height: 36px;
+  padding: 0;
+  color: var(--ink);
+  filter: none;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  outline: none;
+}
+.note-reference-search:focus-within {
+  background: var(--control-hover);
+  color: var(--accent-ink);
+}
+.note-reference-menu .note-context-items > button[aria-selected='true'] {
+  background: color-mix(in srgb, var(--accent-ink) 14%, transparent);
+}
+.note-reference-menu .note-context-items > button {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 7px 10px;
+}
+.note-reference-menu .note-context-items > button > svg {
+  flex: none;
+}
+.note-reference-menu .note-context-items > button > span {
+  display: grid;
+  gap: 2px;
+  line-height: 1.3;
+}
+.note-reference-menu .note-context-items > button > span > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.note-reference-chip,
+:is(.rd-note-markdown, .recording-context) button.note-entry-link {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  max-width: 100%;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--accent-ink) 12%, transparent);
+  color: var(--accent-ink);
+  text-decoration: none;
+  vertical-align: baseline;
+}
+.note-reference-chip > svg,
+.note-reference-icon {
+  display: inline-flex;
+  flex: none;
+  align-self: center;
+}
+.note-context-empty {
+  padding: 8px;
+}
+:is(.rd-note-markdown, .recording-context) button.note-entry-link {
+  display: inline-flex;
+  height: auto;
+  min-height: 0;
+  padding: 1px 5px;
+  color: var(--accent-ink);
+  text-decoration: none;
+  white-space: normal;
+  font: inherit;
+}
+.rd-note-markdown a {
+  color: var(--accent-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  border-radius: 4px;
+}
+.rd-note-markdown a:focus-visible {
+  outline: none;
+  background: var(--control-hover);
+}
+.library-markdown .rd-note-markdown {
+  padding: 0;
+  color: var(--muted);
+  font: var(--text-body);
+}
+.library-markdown .rd-note-markdown :is(h1, h2, h3, h4, h5, h6) {
+  color: var(--ink);
+  font: var(--text-label);
+}
+.rd-note-markdown {
+  padding: 14px 16px 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.65;
+}
+.rd-note-markdown > :first-child {
+  margin-top: 0;
+}
+.rd-note-markdown > :last-child {
+  margin-bottom: 0;
+}
+.rd-note-markdown p,
+.rd-note-markdown ul,
+.rd-note-markdown ol,
+.rd-note-markdown blockquote,
+.rd-note-markdown pre {
+  margin: 0 0 12px;
+}
+.rd-note-markdown h1,
+.rd-note-markdown h2,
+.rd-note-markdown h3,
+.rd-note-markdown h4,
+.rd-note-markdown h5,
+.rd-note-markdown h6 {
+  font: var(--text-heading);
+  margin: 20px 0 8px;
+  letter-spacing: var(--text-tracking-heading);
+}
+.rd-note-markdown ul,
+.rd-note-markdown ol {
+  padding-left: 24px;
+}
+.rd-note-markdown li {
+  margin: 4px 0;
+}
+.rd-note-markdown li > p {
+  margin-bottom: 4px;
+}
+.rd-note-markdown blockquote {
+  margin-inline: 0;
+  padding: 12px 16px;
+  background: var(--hover);
+  border-radius: 10px;
+  color: var(--muted);
+}
+.rd-note-markdown blockquote > :last-child {
+  margin-bottom: 0;
+}
+.rd-note-markdown code {
+  font-size: 0.9em;
+  background: var(--hover);
+  padding: 2px 5px;
+  border-radius: 4px;
+}
+.rd-note-markdown pre {
+  padding: 12px;
+  background: var(--hover);
+  border-radius: 10px;
+  overflow-x: auto;
+}
+.rd-note-markdown pre code {
+  padding: 0;
+  background: none;
+}
+.rd-note-markdown hr {
+  border: 0;
+  height: 12px;
+}
+
+.rd-note-empty {
+  color: var(--muted);
+}
+
+.rd-note-markdown,
+.rd-note-markdown * {
+  user-select: text;
+}
+.rd-note-markdown strong {
+  font-weight: 650;
+}
+.rd-note-markdown :is(p, li) {
+  white-space: pre-line;
+}
+.rd-note-markdown .task-list-item {
+  list-style: none;
+}
+.rd-note-markdown .rd-task-box {
+  display: inline-grid;
+  vertical-align: -2px;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  margin-inline: -20px 6px;
+  background: var(--control-hover);
+  border-radius: 4px;
+  color: var(--accent-ink);
+}
+.rd-note-table {
+  overflow-x: auto;
+  margin: 0 0 12px;
+}
+.rd-note-table table {
+  width: 100%;
+  text-align: left;
+  border-spacing: 0;
+  font: var(--text-body-small);
+}
+.rd-note-table :is(td, th) {
+  padding: 6px 9px;
+  min-width: 96px;
+  vertical-align: top;
+}
+.rd-note-table thead,
+.rd-note-table tbody tr:nth-child(even) {
+  background: var(--control-fill);
+}

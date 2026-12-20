@@ -2,7 +2,43 @@ import { test } from 'node:test'
 import { strict as assert } from 'node:assert'
 import { fork } from 'node:child_process'
 import { getEventListeners } from 'node:events'
-import { ProcessLost, shutdown, SpeechProcess } from '../speech/runtime'
+import { ProcessLost, shutdown, SpeechProcess, SpeechActivity, type Request } from '../speech/runtime'
+
+test('A lost CUDA speaker worker replays its window once and keeps the bundled provider', async () => {
+  const calls: Request[][] = []
+  const closed: boolean[] = []
+  const activity = new SpeechActivity(() => {
+    const index = calls.push([]) - 1
+    return {
+      async run<T>(request: Request) {
+        calls[index].push(request)
+        if (request.op !== 'separate') return undefined as T
+        if (!index) throw new ProcessLost()
+        return { regions: request.voice, backend: 'Vulkan' } as T
+      },
+      async close() {
+        closed[index] = true
+      },
+    }
+  })
+  const samples = new Float32Array(400)
+  const voice = [{ first: 100, end: 200 }]
+  await activity.open('models', true, true, undefined, true)
+  assert.deepEqual(await activity.separate(samples, 0, voice, 400), voice)
+  assert.deepEqual(calls[0][1], calls[1][2])
+  assert.equal(closed[0], true)
+  assert.equal(activity.separationBackend, 'Vulkan')
+  await activity.separate(samples, 400, [{ first: 500, end: 600 }], 800)
+  activity.close()
+  assert.deepEqual(
+    calls.map((worker) => worker.map((r) => r.op)),
+    [
+      ['open', 'separate'],
+      ['open', 'open', 'separate', 'separate'],
+    ],
+  )
+  assert.deepEqual(closed, [true, true])
+})
 
 test(
   'A disconnected speech worker releases its request, cancellation handler and shutdown barrier',

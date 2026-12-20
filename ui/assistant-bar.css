@@ -3,6 +3,7 @@ main {
   --library-fade: calc(var(--library-gap) + var(--library-half-height, 0px));
 }
 .library-bar {
+  --library-input-fill: var(--floating-fill);
   --query-height: min(calc(6 * 22px + 10px), 24dvh);
   position: absolute;
   bottom: calc(var(--status-height, 0px) + var(--library-gap));
@@ -10,7 +11,10 @@ main {
   margin-inline: auto;
   width: calc(100% - 32px);
   max-width: 284px;
-  transition: max-width 210ms var(--ease);
+  transition:
+    max-width 210ms var(--ease),
+    width 210ms var(--ease),
+    flex-basis 210ms var(--ease);
   z-index: 3;
 }
 .library-bar:has(.library-modes) {
@@ -24,14 +28,14 @@ main {
   display: flex;
   align-items: flex-end;
   gap: 8px;
-  min-height: 44px;
+  min-height: var(--dock-height);
   border-radius: 22px;
   padding: 6px 6px 6px 14px;
   cursor: text;
-  background: light-dark(#fff, #252525);
+  background: var(--library-input-fill);
+  backdrop-filter: var(--floating-filter);
   color: var(--muted);
   box-shadow: var(--hairline), var(--surface-edge);
-  transition: background-color 140ms var(--ease);
 }
 .library-input > svg {
   flex: none;
@@ -58,6 +62,8 @@ main {
   box-shadow: none;
 }
 .library-bar[data-expanded='false'] textarea {
+  white-space: nowrap;
+  text-overflow: ellipsis;
   max-height: var(--bar-control);
   overflow: hidden;
 }
@@ -143,13 +149,8 @@ main {
   transition-delay: 0s;
 }
 @media (prefers-reduced-transparency: no-preference) {
-  .library-input {
-    background: var(--frost);
-    backdrop-filter: blur(20px) url(#opaque-blur);
-    --muted: color-mix(in srgb, var(--ink) 84%, var(--bg));
-  }
-  .library-input:is(:hover, :focus-within) {
-    background: var(--frost-hover);
+  :root[data-glass='true'] .library-modes::before {
+    background: rgb(255 255 255 / 0.9);
   }
 }
 .library-matches {
@@ -225,7 +226,7 @@ main {
 }
 .assistant-turn {
   padding: 8px 10px;
-  white-space: pre-wrap;
+  white-space: normal;
   overflow-wrap: anywhere;
 }
 .assistant-question {
@@ -264,14 +265,6 @@ main {
   user-select: text;
 }
 
-.library-bar-inline {
-  position: relative;
-  bottom: auto;
-  inset-inline: auto;
-  margin: 0;
-  width: 100%;
-  min-width: 0;
-}
 .library-input:has(.library-modes) {
   padding: 4px 6px 4px 4px;
   --mode-inset: 2px;
@@ -321,9 +314,6 @@ main {
   color: var(--ink);
   background: var(--control-hover);
 }
-.library-input .library-modes .icon:focus-visible {
-  box-shadow: inset 0 0 0 2px var(--accent-ink);
-}
 @media (prefers-reduced-motion: reduce) {
   .library-bar,
   .library-modes::before,
@@ -338,6 +328,153 @@ main {
   }
 }
 
-main:has(#object-action-slot:not(:empty)) .library-bar-inline {
-  display: none;
+.assistant-reference-tokens {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  padding: var(--composer-inset) var(--composer-inset) 0;
+  scrollbar-width: thin;
+  border-radius: 20px 20px 0 0;
+}
+.library-bar:has(.assistant-reference-tokens) {
+  --composer-inset: 10px;
+  border-radius: 20px;
+  box-shadow: var(--floating-edge);
+  background: var(--library-input-fill);
+  backdrop-filter: var(--floating-filter);
+}
+.library-bar:has(.assistant-reference-tokens) .library-input {
+  padding: var(--composer-inset);
+  box-shadow: none;
+  background: transparent;
+  backdrop-filter: none;
+}
+.assistant-reference-tokens button {
+  display: inline-flex;
+  flex: none;
+  min-height: 28px;
+  max-width: min(172px, 78%);
+  gap: 6px;
+  padding: 4px 8px 4px 10px;
+  border-radius: 10px;
+  font: var(--text-caption-strong);
+  background: color-mix(in srgb, var(--accent-ink) 12%, transparent);
+  color: var(--accent-ink);
+}
+.assistant-reference-tokens button:hover:enabled {
+  background: color-mix(in srgb, var(--accent-ink) 20%, transparent);
+}
+.assistant-reference-tokens button span,
+.assistant-mentions :is(strong, small) {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.assistant-reference-tokens svg,
+.assistant-mentions svg {
+  flex: none;
+}
+.assistant-mentions {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  width: 100%;
+  max-height: min(310px, calc(100dvh - var(--query-height) - 154px));
+  display: flex;
+  flex-direction: column;
+  padding: 10px 6px;
+  border-radius: 18px;
+  background: var(--floating-fill);
+  backdrop-filter: var(--floating-filter);
+  box-shadow: var(--floating-edge);
+  z-index: 5;
+}
+.assistant-mentions button {
+  display: flex;
+  align-items: center;
+  text-align: left;
+  gap: 10px;
+  width: 100%;
+  min-height: 46px;
+  padding: 7px 10px;
+  border-radius: 12px;
+}
+.assistant-mentions button span {
+  flex: 1;
+  min-width: 0;
+}
+.assistant-mentions strong {
+  font: var(--text-body-strong);
+}
+.assistant-mentions :is(small, time, p) {
+  font: var(--text-caption);
+  color: var(--muted);
+}
+.assistant-mentions button[aria-selected='true'] {
+  background: var(--control-hover);
+}
+.assistant-mentions button[aria-selected='true'] svg {
+  color: var(--accent-ink);
+}
+.assistant-mentions p {
+  margin: 8px 10px;
+}
+
+.assistant-mentions-scroll {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  scroll-padding-block: 18px;
+}
+.assistant-mention-date {
+  padding: 8px 10px 4px;
+  font: var(--text-caption-strong);
+  color: var(--muted);
+}
+.assistant-mention-date:first-child {
+  padding-top: 2px;
+}
+
+.assistant-question {
+  white-space: pre-wrap;
+}
+.assistant-turn .rd-note-markdown {
+  font: var(--text-body-small);
+}
+.assistant-context-note {
+  font: var(--text-caption);
+  color: var(--muted);
+}
+.assistant-document-review {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.assistant-document-review label {
+  display: grid;
+  gap: 5px;
+}
+.assistant-document-content {
+  max-height: 48dvh;
+  overflow: auto;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--panel);
+}
+.assistant-document-review .actions {
+  justify-content: flex-end;
+}
+.assistant-recipes {
+  display: grid;
+  gap: 12px;
+}
+.assistant-recipe {
+  justify-content: flex-start;
+  text-align: left;
+}
+.assistant-recipe span {
+  overflow-wrap: anywhere;
 }

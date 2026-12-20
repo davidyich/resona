@@ -6,6 +6,11 @@
   user-select: none;
   outline: 0;
 }
+html,
+body {
+  background: transparent;
+  overflow: hidden;
+}
 body {
   font: var(--text-label);
   letter-spacing: var(--text-tracking);
@@ -213,6 +218,15 @@ button:disabled {
 :root[data-glass='true'] #pill {
   animation: none;
   transition: none;
+}
+
+/* A binary HWND region cannot follow a CSS transform between compositor
+   frames. Keep the Windows island at its measured bounds from first paint,
+   including phase changes when translucency is disabled. */
+:root[data-platform='win32'] #pill {
+  animation: none;
+  transition: none;
+  box-shadow: none;
 }
 
 #progress:not([hidden]) {

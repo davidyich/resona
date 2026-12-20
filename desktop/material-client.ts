@@ -3,9 +3,10 @@ import { ipcRenderer } from 'electron'
 // A full-window effect paints the empty margin too. Give each visible island
 // its own clipped native material, including popovers in Chromium's top layer.
 export function observeMaterialSurfaces(selectors: string) {
-  if (!['darwin', 'win32'].includes(process.platform)) return
+  if (process.platform !== 'darwin' && process.platform !== 'win32') return
   window.addEventListener('DOMContentLoaded', () => {
     const root = document.documentElement
+    root.dataset.platform = process.platform
     const reduce = matchMedia('(prefers-reduced-transparency: reduce)')
     let last = ''
     let lastElements: HTMLElement[] = []
@@ -15,9 +16,10 @@ export function observeMaterialSurfaces(selectors: string) {
     const update = () => {
       frame = 0
       const elements = [...document.querySelectorAll<HTMLElement>(selectors)].slice(0, 16)
+      const glass = !reduce.matches && root.dataset.glass === 'true'
       const rects = Array.from({ length: 16 }, (_, slot) => {
         const el = elements[slot]
-        if (!el || reduce.matches || root.dataset.glass !== 'true') return [0, 0, 0, 0, 0, 0]
+        if (!el || (process.platform !== 'win32' && !glass)) return [0, 0, 0, 0, 0, 0]
         const menu = el.matches('.audio-sources, .rs-popover')
         // Transforms do not notify ResizeObserver. Follow the moving surface
         // only for the lifetime of the menu's enter/exit transition.
@@ -31,7 +33,7 @@ export function observeMaterialSurfaces(selectors: string) {
         const radius = Math.min(parseFloat(style.borderTopLeftRadius) || 0, rect.height / 2)
         return [rect.x, rect.y, rect.width, rect.height, radius, menu ? Number(style.opacity) : 1]
       })
-      const key = JSON.stringify(rects)
+      const key = JSON.stringify([glass, devicePixelRatio, rects])
       if (
         last === key &&
         elements.length === lastElements.length &&
@@ -42,7 +44,12 @@ export function observeMaterialSurfaces(selectors: string) {
       lastElements = elements
       const current = ++revision
       void ipcRenderer
-        .invoke('compact-material', rects)
+        .invoke(
+          'compact-material',
+          rects,
+          glass,
+          elements.findIndex((el) => el.matches('.recorder.floating, #pill, #progress')),
+        )
         .then((enabled: boolean) => {
           if (current !== revision) return
           const next = enabled ? elements : []

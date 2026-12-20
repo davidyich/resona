@@ -2,8 +2,13 @@ import { repositoryName, validRepository } from './repository.ts'
 import { createHash } from 'node:crypto'
 import { Envelope } from './crypto.ts'
 import { GitHub, GitHubError, isSha } from './github.ts'
+import { Cloudflare } from './cloudflare.ts'
+import type { SyncProvider } from './cloudflare-config.ts'
+import type { SyncTransport } from './transport.ts'
 
 export interface SyncOptions {
+  syncProvider?: SyncProvider
+  syncEndpoint?: string
   repo: string
   token: string
   encrypted: boolean
@@ -24,11 +29,19 @@ export interface ArchivedObject {
   deletedAt: number
 }
 
+export type SyncSettings = Record<string, unknown>
+
 export interface SyncState {
+  settings?: Record<string, string>
   revisions: Record<string, string>
 }
 
 export interface SyncStore {
+  settings?: {
+    read(): SyncSettings
+    sanitize(input: SyncSettings): SyncSettings
+    apply(values: SyncSettings, expected: SyncSettings): void
+  }
   list(): Promise<SyncItem[]>
   put(item: SyncItem, expected?: SyncItem | null): Promise<void>
   listAudio(id: string): Promise<string[]>
@@ -79,10 +92,15 @@ function version(item: SyncItem, audio = new Map<string, Audio>()): Version {
   return { item, revision: hash(canonical(item)), audio }
 }
 
-function readManifest(bytes: Buffer): { items: Map<string, Version>; objectArchive: ArchivedObject[] } {
+function readManifest(bytes: Buffer): {
+  items: Map<string, Version>
+  objectArchive: ArchivedObject[]
+  settings?: SyncSettings
+} {
   let manifest: {
     version: number
     items: [SyncItem, [string, string, string][]][]
+    settings?: SyncSettings
     objectArchive?: ArchivedObject[]
   }
   try {
@@ -119,7 +137,12 @@ function readManifest(bytes: Buffer): { items: Map<string, Version>; objectArchi
   const objectArchive = manifest.objectArchive ?? []
   if (!Array.isArray(objectArchive) || objectArchive.some((entry) => !validArchivedObject(entry)))
     throw new Error('Некорректный архив объектов Resona')
-  return { items, objectArchive }
+  if (
+    manifest.settings !== undefined &&
+    (!manifest.settings || typeof manifest.settings !== 'object' || Array.isArray(manifest.settings))
+  )
+    throw new Error('Некорректные настройки Resona')
+  return { items, objectArchive, settings: manifest.settings }
 }
 
 function validArchivedObject(entry: ArchivedObject): boolean {
@@ -324,7 +347,7 @@ function changed(current: Version | undefined, target: Version): boolean {
 
 async function apply(
   store: SyncStore,
-  github: GitHub,
+  transport: SyncTransport,
   envelope: Envelope,
   local: Map<string, Version>,
   merged: Map<string, Version>,
@@ -344,7 +367,7 @@ async function apply(
     if (includeAudio && !item.deleted) {
       for (const [name, file] of entry.audio) {
         if (before?.audio.get(name)?.hash === file.hash) continue
-        const bytes = envelope.unpack(await github.readBlob(file.sha!), 'audio')
+        const bytes = envelope.unpack(await transport.readBlob(file.sha!), 'audio')
         if (bytes.length > audioLimit || hash(bytes) !== file.hash)
           throw new Error('Нарушена целостность аудио Resona')
         await store.writeAudio(item.id, name, bytes)
@@ -373,7 +396,11 @@ async function apply(
   return pulled
 }
 
-function connection(options: SyncOptions) {
+function connection(options: SyncOptions): SyncTransport {
+  if (options.syncProvider === 'cloudflare')
+    return new Cloudflare(options.syncEndpoint ?? '', options.repo.trim(), options.token.trim())
+  if (options.syncProvider && options.syncProvider !== 'github')
+    throw new Error('Unsupported sync provider')
   const repo = repositoryName(options.repo).toLowerCase()
   if (!validRepository(repo)) {
     throw new Error('Укажите репозиторий в формате owner/name')
@@ -383,37 +410,37 @@ function connection(options: SyncOptions) {
 }
 
 export async function checkConnection(options: SyncOptions): Promise<string> {
-  const github = connection(options)
+  const transport = connection(options)
+  const cloud = options.syncProvider === 'cloudflare'
   try {
-    await github.verifyPrivate()
-    const head = await github.head(false)
+    await transport.verifyConnection()
+    const head = await transport.head(false)
     const permissions =
-      github.writeLimit ??
+      (cloud ? 'Токен предоставляет чтение и запись этой библиотеки.' : transport.writeLimit) ??
       'Для синхронизации токену нужно право Contents: Read and write. Проверка подтвердила чтение.'
+    const available = cloud ? 'Cloudflare Worker доступен.' : 'Приватный репозиторий доступен.'
     if (!head?.manifest) {
-      const status = head ? 'Архив Resona ещё не создан.' : 'Репозиторий пока пуст.'
+      const status = cloud || head ? 'Архив Resona ещё не создан.' : 'Репозиторий пока пуст.'
       if (options.encrypted && !options.passphrase.trim()) {
-        throw new Error(
-          `Приватный репозиторий доступен. ${status} Введите фразу шифрования перед первой синхронизацией.`,
-        )
+        throw new Error(`${available} ${status} Введите пароль Resona перед первой синхронизацией.`)
       }
       const mode = options.encrypted
-        ? 'Фразу можно проверить после первой синхронизации.'
+        ? 'Пароль Resona можно проверить после первой синхронизации.'
         : 'Выбран открытый режим.'
-      return `Приватный репозиторий доступен. ${status} ${mode} ${permissions}`
+      return `${available} ${status} ${mode} ${permissions}`
     }
-    const bytes = await github.readBlob(head.manifest)
+    const bytes = await transport.readBlob(head.manifest)
     if (Envelope.isEncrypted(bytes) !== options.encrypted) {
       throw new Error(
         Envelope.isEncrypted(bytes)
-          ? 'Архив Resona зашифрован. Включите шифрование и введите фразу.'
+          ? 'Архив Resona зашифрован. Включите шифрование и введите пароль Resona.'
           : 'Архив Resona хранится в открытом виде. Для подключения выберите открытый режим.',
       )
     }
     const envelope = await Envelope.open(options.encrypted, options.passphrase, bytes)
     readManifest(envelope.unpack(bytes, 'manifest'))
-    const status = options.encrypted ? 'Фраза шифрования подошла.' : 'Архив читается в открытом режиме.'
-    return `Приватный репозиторий доступен. ${status} ${permissions}`
+    const status = options.encrypted ? 'Пароль Resona подошёл.' : 'Архив читается в открытом режиме.'
+    return `${available} ${status} ${permissions}`
   } catch (error) {
     if (error instanceof GitHubError) {
       if (error.status === 401) throw new Error('GitHub отклонил токен. Проверьте, действует ли он.')
@@ -429,12 +456,17 @@ export async function checkConnection(options: SyncOptions): Promise<string> {
   }
 }
 
-export async function readArchive(bytes: Buffer, passphrase: string) {
+export async function readArchive(
+  bytes: Buffer,
+  passphrase: string,
+  sanitize?: (input: SyncSettings) => SyncSettings,
+) {
   const envelope = await Envelope.open(Envelope.isEncrypted(bytes), passphrase, bytes)
-  const { items: versions, objectArchive } = readManifest(envelope.unpack(bytes, 'manifest'))
+  const { items: versions, objectArchive, settings } = readManifest(envelope.unpack(bytes, 'manifest'))
   return {
     items: [...versions.values()].map(({ item }) => item),
     archivedObjects: objectArchive,
+    ...(settings !== undefined && sanitize ? { settings: sanitize(settings) } : {}),
     async readAudio(id: string, name: string, readBlob: (sha: string) => Promise<Buffer>) {
       const file = versions.get(id)?.audio.get(name)
       if (!file?.sha) throw new Error('Аудиофайл отсутствует в архиве Resona')
@@ -488,54 +520,109 @@ export async function synchronize(
   progress: (message: string) => void,
   mode?: SyncSetupMode,
 ): Promise<{ pulled: number; pushed: number }> {
-  const github = connection(options)
-  if (options.encrypted && !options.passphrase.trim())
-    throw new Error('Введите отдельную фразу шифрования')
+  const transport = connection(options)
+  const cloud = options.syncProvider === 'cloudflare'
+  if (options.encrypted && !options.passphrase.trim()) throw new Error('Введите пароль Resona')
 
-  progress('Проверяем приватность репозитория GitHub')
-  await github.verifyPrivate()
-  const stateKey = github.identity
+  progress(cloud ? 'Подключаемся к Cloudflare Worker' : 'Проверяем приватность репозитория GitHub')
+  await transport.verifyConnection()
+  const stateKey = transport.identity
   const baseline = (await store.readState(stateKey)) ?? { revisions: {} }
 
   for (let attempt = 0; attempt < 5; attempt++) {
-    progress('Сравниваем локальную библиотеку с GitHub')
+    progress(
+      cloud
+        ? 'Сравниваем локальную библиотеку с Cloudflare'
+        : 'Сравниваем локальную библиотеку с GitHub',
+    )
     const local = await readLocal(store, options.audio)
-    let head = await github.head(
-      mode ? false : local.size > 0 && Object.keys(baseline.revisions).length === 0,
+    const localSettings = store.settings
+      ? (JSON.parse(canonical(store.settings.sanitize(store.settings.read()))) as SyncSettings)
+      : undefined
+    let head = await transport.head(
+      mode
+        ? false
+        : (local.size > 0 || localSettings !== undefined) &&
+            Object.keys(baseline.revisions).length === 0,
     )
     if (mode === 'existing' && !head?.manifest)
-      throw new Error('В репозитории нет архива Resona. Проверьте owner/name или создайте новый архив.')
+      throw new Error(
+        cloud
+          ? 'В библиотеке Cloudflare нет архива Resona. Проверьте ID или создайте новый архив.'
+          : 'В репозитории нет архива Resona. Проверьте owner/name или создайте новый архив.',
+      )
     if (mode === 'new') {
       if (head?.manifest)
         throw new Error(
-          'В репозитории уже есть архив Resona. Выберите восстановление существующего архива.',
+          cloud
+            ? 'В библиотеке Cloudflare уже есть архив Resona. Выберите восстановление существующего архива.'
+            : 'В репозитории уже есть архив Resona. Выберите восстановление существующего архива.',
         )
-      if (!head) head = await github.head(true)
+      if (!head) head = await transport.head(true)
       if (head?.manifest)
         throw new Error(
-          'В репозитории уже есть архив Resona. Выберите восстановление существующего архива.',
+          cloud
+            ? 'В библиотеке Cloudflare уже есть архив Resona. Выберите восстановление существующего архива.'
+            : 'В репозитории уже есть архив Resona. Выберите восстановление существующего архива.',
         )
     }
-    if (!head && !local.size && !Object.keys(baseline.revisions).length) return { pulled: 0, pushed: 0 }
+    if (!head && !local.size && localSettings === undefined && !Object.keys(baseline.revisions).length)
+      return { pulled: 0, pushed: 0 }
 
-    const manifestBlob = head?.manifest ? await github.readBlob(head.manifest) : undefined
+    const manifestBlob = head?.manifest ? await transport.readBlob(head.manifest) : undefined
     const envelope = await Envelope.open(options.encrypted, options.passphrase, manifestBlob)
     const manifest = manifestBlob
       ? readManifest(envelope.unpack(manifestBlob, 'manifest'))
-      : { items: new Map<string, Version>(), objectArchive: [] }
+      : { items: new Map<string, Version>(), objectArchive: [], settings: undefined }
+    const remoteSettings =
+      manifest.settings === undefined
+        ? undefined
+        : store.settings
+          ? store.settings.sanitize(manifest.settings)
+          : manifest.settings
+    let settings = remoteSettings
+    if (localSettings !== undefined) {
+      if (remoteSettings === undefined) {
+        if (mode !== 'existing') settings = localSettings
+      } else if (baseline.settings === undefined) {
+        settings = remoteSettings
+      } else {
+        settings = { ...remoteSettings }
+        for (const key of new Set([
+          ...Object.keys(localSettings),
+          ...Object.keys(remoteSettings),
+          ...Object.keys(baseline.settings),
+        ])) {
+          const left = key in localSettings ? hash(canonical(localSettings[key])) : undefined
+          const right = key in remoteSettings ? hash(canonical(remoteSettings[key])) : undefined
+          if (left !== baseline.settings[key] && right === baseline.settings[key]) {
+            if (left === undefined) delete settings[key]
+            else settings[key] = localSettings[key]
+          }
+        }
+      }
+    }
+    const settingsChanged = canonical(settings) !== canonical(remoteSettings)
     const remote = manifest.items
     if (options.audio) await protectOrphanAudio(store, local, remote)
     if (Object.keys(baseline.revisions).some((id) => !remote.has(id))) {
-      throw new Error('В GitHub отсутствуют ранее синхронизированные записи Resona')
+      throw new Error(
+        cloud
+          ? 'В Cloudflare отсутствуют ранее синхронизированные записи Resona'
+          : 'В GitHub отсутствуют ранее синхронизированные записи Resona',
+      )
     }
     const archive = archiveObjects(local, remote, manifest.objectArchive)
     const merged = merge(local, remote, baseline)
     suppressRemovedObjects(merged, archive)
     const archiveChanged = canonical(archive.objectArchive) !== canonical(manifest.objectArchive)
     const pushed = [...merged].filter(([id, entry]) => changed(remote.get(id), entry)).length
-    if (pushed || archiveChanged || mode === 'new') {
-      progress('Сохраняем изменения в GitHub')
-      const didWriteAudio = fileProgress('Загружаем аудио в GitHub', progress)
+    if (pushed || archiveChanged || settingsChanged || mode === 'new') {
+      progress(cloud ? 'Сохраняем изменения в Cloudflare' : 'Сохраняем изменения в GitHub')
+      const didWriteAudio = fileProgress(
+        cloud ? 'Загружаем аудио в Cloudflare' : 'Загружаем аудио в GitHub',
+        progress,
+      )
       const objects = new Set<string>()
       const uploaded = new Map<string, string>()
       for (const entry of merged.values()) {
@@ -547,7 +634,7 @@ export async function synchronize(
             if (bytes.length > audioLimit || hash(bytes) !== file.hash) {
               throw new Error('Локальное аудио изменилось во время синхронизации. Запустите её ещё раз')
             }
-            sha = await github.writeBlob(envelope.pack(bytes, 'audio'))
+            sha = await transport.writeBlob(envelope.pack(bytes, 'audio'))
             didWriteAudio()
             uploaded.set(file.hash, sha)
             objects.add(sha)
@@ -557,32 +644,38 @@ export async function synchronize(
       }
       const payload = {
         version: 1,
+        ...(settings !== undefined ? { settings } : {}),
         ...(archive.objectArchive.length ? { objectArchive: archive.objectArchive } : {}),
         items: [...merged.values()].map(({ item, audio }) => [
           item,
           [...audio].map(([name, f]) => [name, f.hash, f.sha]),
         ]),
       }
-      const manifest = await github.writeBlob(
+      const manifest = await transport.writeBlob(
         envelope.pack(Buffer.from(canonical(payload)), 'manifest'),
       )
-      if (!(await github.publish(head!, manifest, [...objects]))) continue
+      if (!(await transport.publish(head!, manifest, [...objects]))) continue
     }
 
     progress('Сохраняем изменения на этом устройстве')
-    const didReadAudio = fileProgress('Получаем аудио из GitHub', progress)
+    const didReadAudio = fileProgress(
+      cloud ? 'Получаем аудио из Cloudflare' : 'Получаем аудио из GitHub',
+      progress,
+    )
     let completed = 0
     const didReadItem =
       mode === 'existing'
         ? () => {
             completed++
             if (completed === merged.size)
-              progress(`Восстанавливаем записи из GitHub · записей: ${completed}/${merged.size}`)
+              progress(
+                `${cloud ? 'Восстанавливаем записи из Cloudflare' : 'Восстанавливаем записи из GitHub'} · записей: ${completed}/${merged.size}`,
+              )
           }
         : undefined
     const pulled = await apply(
       store,
-      github,
+      transport,
       envelope,
       local,
       merged,
@@ -590,11 +683,24 @@ export async function synchronize(
       didReadAudio,
       didReadItem,
     )
+    if (settings !== undefined && localSettings !== undefined)
+      store.settings!.apply(settings, localSettings)
     await store.writeState(stateKey, {
+      ...(settings !== undefined && store.settings
+        ? {
+            settings: Object.fromEntries(
+              Object.entries(settings).map(([key, value]) => [key, hash(canonical(value))]),
+            ),
+          }
+        : {}),
       revisions: Object.fromEntries([...merged].map(([id, entry]) => [id, entry.revision])),
     })
     return { pulled, pushed }
   }
 
-  throw new Error('Ветка GitHub продолжает меняться. Запустите синхронизацию ещё раз')
+  throw new Error(
+    cloud
+      ? 'Архив Cloudflare продолжает меняться. Запустите синхронизацию ещё раз'
+      : 'Ветка GitHub продолжает меняться. Запустите синхронизацию ещё раз',
+  )
 }

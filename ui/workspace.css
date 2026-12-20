@@ -230,7 +230,7 @@ aside .aside-end {
   min-height: var(--status-control-height);
   padding: 0;
   border-radius: 7px;
-  color: var(--accent-ink);
+  color: inherit;
 }
 .status-bar .processing-stop-square {
   position: absolute;
@@ -245,9 +245,6 @@ aside .aside-end {
 }
 .status-bar .processing-job:is(:hover, :focus-within) .processing-stop-square {
   opacity: 1;
-}
-.status-bar button.processing-stop:focus-visible {
-  box-shadow: inset 0 0 0 2px var(--accent-ink);
 }
 .status-bar .processing-more {
   flex: none;
@@ -303,7 +300,8 @@ aside .aside-end {
   width: 14px;
   height: 14px;
 }
-.status-bar button:hover:enabled {
+.status-bar button:hover:enabled,
+.status-bar button.processing-stop:focus-visible {
   color: var(--ink);
   background: var(--control-hover);
 }
@@ -399,101 +397,6 @@ aside .aside-end {
   flex-wrap: wrap;
   column-gap: 12px;
 }
-dialog:has(.access-guide) {
-  width: 504px;
-  text-align: left;
-}
-dialog:has(.access-guide) .modal header h2 {
-  font: var(--text-heading);
-  letter-spacing: var(--text-tracking-heading);
-  margin: 0;
-}
-.access-guide {
-  display: grid;
-  gap: 18px;
-  margin-top: 12px;
-}
-.access-guide .segments {
-  height: 38px;
-}
-.access-guide section {
-  min-height: 106px;
-  overflow-wrap: anywhere;
-}
-.access-guide h3 {
-  font: var(--text-heading);
-  letter-spacing: var(--text-tracking-heading);
-  margin: 0 0 5px;
-}
-.access-guide p {
-  font: var(--text-body-small);
-  letter-spacing: var(--text-tracking);
-  color: var(--muted);
-  text-align: left;
-  text-wrap: pretty;
-}
-.access-guide .guide-check,
-.access-guide .guide-success {
-  color: var(--green);
-}
-.guide-success {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-}
-.access-guide .actions {
-  margin-top: 0;
-  justify-content: space-between;
-}
-.access-guide .actions button {
-  min-height: 34px;
-  margin-top: 0;
-}
-.access-guide button.quiet {
-  margin-left: -8px;
-  padding-inline: 8px;
-}
-.access-guide .guide-repair {
-  margin-top: 6px;
-  gap: 2px;
-  color: var(--ink);
-  white-space: normal;
-  text-align: left;
-}
-.access-guide .quiet:hover:enabled {
-  color: var(--ink);
-}
-@media (max-width: 500px) {
-  .access-guide .segments svg {
-    display: none;
-  }
-  .access-guide .segments button {
-    font: var(--text-caption-strong);
-    letter-spacing: var(--text-tracking);
-    padding: 0;
-  }
-}
-@media (max-width: 390px) {
-  .access-guide .segments {
-    overflow-x: auto;
-    grid-auto-columns: minmax(84px, 1fr);
-  }
-}
-.guide-result {
-  font: var(--text-body-small);
-  letter-spacing: var(--text-tracking);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 6px 0;
-}
-.guide-result b {
-  font-weight: var(--text-weight-medium);
-}
-.guide-result + p {
-  margin-top: 7px;
-}
 .permissions .access-controls {
   justify-content: space-between;
   flex-wrap: wrap;
@@ -502,26 +405,90 @@ dialog:has(.access-guide) .modal header h2 {
   white-space: nowrap;
 }
 
-.access-guide .guide-error {
-  color: var(--red);
-  margin-top: 6px;
+.workspace-dock {
+  --dock-height: 44px;
+  position: absolute;
+  bottom: calc(var(--status-height, 0px) + var(--library-gap, 12px));
+  inset-inline: 16px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 8px;
+  z-index: 3;
+  pointer-events: none;
 }
-@media (max-height: 520px) {
-  dialog:has(.access-guide) .modal {
-    padding: 10px 16px 14px;
+.workspace-dock > .library-bar {
+  position: relative;
+  inset: auto;
+  margin: 0;
+  width: 284px;
+  min-width: 0;
+  flex: 0 1 284px;
+  pointer-events: auto;
+}
+.workspace-dock > .library-bar:has(.library-modes) {
+  flex-basis: 332px;
+  width: 332px;
+}
+.workspace-dock > .library-bar[data-expanded='true'] {
+  flex-basis: 560px;
+  width: 560px;
+}
+#graph-actions:empty,
+#suggestions-actions:empty {
+  display: none;
+}
+#graph-actions,
+#suggestions-actions {
+  min-width: 0;
+  max-width: 100%;
+  pointer-events: auto;
+}
+#suggestions-actions .suggestions-actions {
+  --review-height: calc(var(--dock-height) - 8px);
+  margin: 0;
+  padding: 4px;
+  border-radius: 18px;
+  background: var(--floating-fill);
+  backdrop-filter: var(--floating-filter);
+  box-shadow: var(--hairline), var(--surface-edge);
+}
+#suggestions-actions .suggestions-hint {
+  max-width: 220px;
+  padding-inline: 8px;
+}
+#suggestions-actions {
+  flex: 0 0 auto;
+}
+#suggestions-actions .suggestions-actions button {
+  border-radius: 14px;
+}
+@container main (width < 740px) {
+  #suggestions-actions .suggestions-hint {
+    display: none;
   }
-  .access-guide {
-    gap: 8px;
+}
+@container main (width < 490px) {
+  .workspace-dock {
+    flex-wrap: wrap;
   }
-  .access-guide h3 {
-    margin-bottom: 4px;
+  #suggestions-actions .suggestions-actions {
+    justify-content: center;
   }
-  .access-guide p {
+}
+
+@container main (width < 620px) {
+  .workspace-dock:has(#suggestions-actions:not(:empty)) .library-input > kbd {
+    display: none;
   }
-  .access-guide .guide-repair {
-    margin-top: 2px;
-  }
-  .guide-result {
-    padding-block: 2px;
-  }
+}
+
+/* The status bar is a separate row below the scroll area. */
+main:has(.workspace-dock > .library-bar) {
+  --dock-clearance: calc(2 * var(--library-half-height, 22px) + var(--library-gap, 12px));
+}
+main:has(.workspace-dock > .library-bar)
+  > .scroll
+  > .content:not(:has(.calendar-view, .settings, .object-graph)) {
+  padding-bottom: calc(var(--dock-clearance) + 22px);
 }

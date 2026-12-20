@@ -56,13 +56,13 @@ export function SummarySettings({ prefs, patch }: Props) {
   return (
     <>
       <h2>{t('Выжимки встреч', 'Meeting summaries')}</h2>
+      <p className="hint">
+        {t(
+          'ИИ получит текст встреч за день или семь дней. Итоги доступны в «Все записи → Выжимки» и в календаре за последний день периода.',
+          'AI receives meeting text for the day or the past seven days. Find summaries under All recordings → Summaries and on the last day of the period in Calendar.',
+        )}
+      </p>
       <div className="group digest-settings">
-        <p className="hint">
-          {t(
-            'ИИ получит текст встреч за день или семь дней. Итоги доступны в «Все записи → Выжимки» и в календаре за последний день периода.',
-            'AI receives meeting text for the day or the past seven days. Find summaries under All recordings → Summaries and on the last day of the period in Calendar.',
-          )}
-        </p>
         {periods.map((period) => {
           const s = prefs.schedules[period]
           const daily = period === 'daily'
@@ -83,46 +83,49 @@ export function SummarySettings({ prefs, patch }: Props) {
           }
           return (
             <div key={period} className="digest-period">
-              <div className="row">
+              <div className="digest-heading">
                 <strong>{label}</strong>
+                {s.enabled && (
+                  <div className="digest-time">
+                    {!daily && (
+                      <div className="field">
+                        <Select
+                          aria-label={t('День недели', 'Weekday')}
+                          value={String(s.weekday)}
+                          onChange={(e) => change({ weekday: Number(e.target.value) })}
+                        >
+                          {[1, 2, 3, 4, 5, 6, 0].map((day) => (
+                            <option value={day} key={day}>
+                              {new Date(2026, 1, 1 + day).toLocaleDateString(locale(), {
+                                weekday: 'long',
+                              })}
+                            </option>
+                          ))}
+                        </Select>
+                      </div>
+                    )}
+                    <label className="field">
+                      <input
+                        aria-label={label + ' · ' + t('Время', 'Time')}
+                        inputMode="numeric"
+                        aria-invalid={!/^([01]\d|2[0-3]):[0-5]\d$/.test(s.time) || undefined}
+                        onFocus={(event) => event.currentTarget.select()}
+                        value={s.time}
+                        maxLength={5}
+                        placeholder="18:00"
+                        onChange={(e) => change({ time: e.target.value })}
+                        onBlur={() => {
+                          if (/^\d:\d\d$/.test(s.time)) change({ time: '0' + s.time })
+                        }}
+                      />
+                    </label>
+                  </div>
+                )}
                 <Toggle label={label} checked={s.enabled} onChange={(enabled) => change({ enabled })} />
               </div>
               {s.enabled && (
                 <>
                   <div className="digest-details">
-                    <div className="digest-time">
-                      {!daily && (
-                        <div className="field">
-                          {t('День недели', 'Weekday')}
-                          <Select
-                            aria-label={t('День недели', 'Weekday')}
-                            value={String(s.weekday)}
-                            onChange={(e) => change({ weekday: Number(e.target.value) })}
-                          >
-                            {[1, 2, 3, 4, 5, 6, 0].map((day) => (
-                              <option value={day} key={day}>
-                                {new Date(2026, 1, 1 + day).toLocaleDateString(locale(), {
-                                  weekday: 'long',
-                                })}
-                              </option>
-                            ))}
-                          </Select>
-                        </div>
-                      )}
-                      <label className="field">
-                        {t('Время', 'Local time')}
-                        <input
-                          aria-label={label + ' · ' + t('Время', 'Time')}
-                          value={s.time}
-                          maxLength={5}
-                          placeholder="18:00"
-                          onChange={(e) => change({ time: e.target.value })}
-                          onBlur={() => {
-                            if (/^\d:\d\d$/.test(s.time)) change({ time: '0' + s.time })
-                          }}
-                        />
-                      </label>
-                    </div>
                     <div className="ai-pair">
                       <div className="field">
                         {t('Провайдер', 'Provider')}

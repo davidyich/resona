@@ -1,8 +1,9 @@
 import mark from '../assets/mark.json'
 import { t, locale, translateMessage } from '../desktop/i18n'
 import { useEffect, useLayoutEffect, useRef, type ReactNode, type ButtonHTMLAttributes } from 'react'
-import { AudioLines, Video, Mic, Check, X, Copy, Play, Pause } from 'lucide-react'
-import type { Bridge, Command, Kind, Entry, TopicType } from '../desktop/domain'
+import { AudioLines, Video, Mic, Check, X, Copy, Play, Pause, FileUp } from 'lucide-react'
+import type { Bridge, Command, Entry, TopicType } from '../desktop/domain'
+import { SummaryIcon, entryKind, summaryLabel, importHint } from './entry-label'
 declare global {
   interface Window {
     resona: Bridge
@@ -20,7 +21,7 @@ export const kindName = {
     return t('Диктовки', 'Dictations')
   },
 }
-export const icons = { note: Mic, meeting: Video, dictation: AudioLines }
+export const icons = { note: Mic, meeting: Video, dictation: AudioLines, summary: SummaryIcon }
 export const singular = {
   get note() {
     return t('Заметка', 'Note')
@@ -202,10 +203,12 @@ export function Toggle({
 }
 export function Modal({
   title,
+  header,
   children,
   close,
 }: {
   title: string
+  header?: ReactNode
   children: ReactNode
   close: () => void
 }) {
@@ -230,7 +233,7 @@ export function Modal({
     >
       <div className="modal">
         <header>
-          <h2>{title}</h2>
+          {header ?? <h2>{title}</h2>}
           <IconButton label={t('Закрыть', 'Close')} onClick={close}>
             <X />
           </IconButton>
@@ -240,7 +243,13 @@ export function Modal({
     </dialog>
   )
 }
-export function Mark() {
+export function Mark({ testBuild = false }: { testBuild?: boolean }) {
+  if (testBuild)
+    return (
+      <svg className="brand" width="26" height="26" viewBox="2 2 28 28" aria-hidden="true">
+        <image href="../icon-test-256.png" width="32" height="32" />
+      </svg>
+    )
   return (
     <svg className="brand" width="26" height="26" viewBox="0 0 32 32" fill="none" aria-hidden="true">
       <rect width="32" height="32" rx="10" fill="currentColor" />
@@ -273,12 +282,26 @@ export function Wave({ level, large = false }: { level?: number; large?: boolean
     </span>
   )
 }
-export function KindIcon({ kind }: { kind: Kind }) {
+export function KindIcon({ entry, focusImport = true }: { entry: Entry; focusImport?: boolean }) {
+  const kind = entryKind(entry)
   const I = icons[kind]
+  const hint = importHint(entry)
   return (
     <span className={'kind ' + kind}>
       <I size={15} />
-      {singular[kind]}
+      {kind === 'summary' ? summaryLabel(entry) : singular[kind]}
+      {hint && (
+        <span
+          className="import-origin"
+          data-incomplete={entry.incompleteAudio || undefined}
+          data-hint={hint}
+          tabIndex={focusImport ? 0 : undefined}
+          aria-description={hint}
+        >
+          <FileUp size={12} aria-hidden="true" />
+          {t('Импортировано', 'Imported')}
+        </span>
+      )}
     </span>
   )
 }

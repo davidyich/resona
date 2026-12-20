@@ -9,7 +9,15 @@ const empty = (): MapKeys => ({ start: '', pause: '', stop: '' })
 export class MeetingKeys {
   private installed = empty()
   private editing = false
+  private reserved = false
   constructor(private perform: (action: MeetingAction) => void) {}
+  reserve(active: boolean) {
+    this.reserved = active
+    if (active) {
+      this.editing = false
+      this.unregister()
+    }
+  }
   unregister() {
     for (const key of Object.values(this.installed)) if (key) globalShortcut.unregister(key)
     this.installed = empty()
@@ -19,7 +27,9 @@ export class MeetingKeys {
     this.apply(prefs)
   }
   apply(prefs: Preferences) {
-    const target = this.editing || !prefs.onboarded ? empty() : prefs.meetingKeys
+    if (this.reserved) return
+    const target =
+      this.editing || !prefs.onboarded || !prefs.meetingsEnabled ? empty() : prefs.meetingKeys
     if (actions.every((action) => target[action] === this.installed[action])) return
     const keys = Object.values(target).filter(Boolean)
     if (keys.length !== new Set(keys).size) throw Error('Для каждого действия выберите своё сочетание')

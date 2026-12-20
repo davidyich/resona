@@ -2,6 +2,8 @@ import { objectLabels, topicName, type Entry, type Topic } from './domain'
 import { builtInTopicTypes, maxCustomType, normalizeTopicText, topicTypeKey } from './objects'
 import { t } from './i18n'
 
+export const maxTypeDescription = 500
+export type NewTopicType = { name: string; description: string }
 export const topicColors = [
   'accent',
   'gray',
@@ -17,11 +19,19 @@ export const topicColors = [
 export type TopicStyle = {
   key: string
   name?: string
+  description?: string
   icon: string
   color: (typeof topicColors)[number]
 }
 export type TopicTypeChange =
-  | { kind: 'save'; source?: string; name?: string; icon: string; color: TopicStyle['color'] }
+  | {
+      kind: 'save'
+      source?: string
+      name?: string
+      description?: string
+      icon: string
+      color: TopicStyle['color']
+    }
   | { kind: 'merge'; source: string; target: string }
   | { kind: 'remove'; source: string }
 
@@ -44,9 +54,20 @@ export function defaultTopicIcon(key: string) {
 function customKey(name: string) {
   return topicTypeKey({ type: 'custom', customType: name })
 }
+
+// Renaming keeps the choice. A merge keeps the destination's own setting.
+export function remapAnalysisTypes(keys: string[], change: TopicTypeChange) {
+  const { source } = change
+  if (!source?.startsWith('custom:') || !keys.includes(source)) return keys
+  if (change.kind !== 'save' || !change.name) return keys.filter((key) => key !== source)
+  const target = customKey(change.name)
+  return [...new Set(keys.map((key) => (key === source ? target : key)))]
+}
 function validStyle(style: TopicStyle) {
   return (
     !!style &&
+    (style.description === undefined ||
+      (typeof style.description === 'string' && style.description.length <= maxTypeDescription)) &&
     typeof style.icon === 'string' &&
     /^[A-Za-z][A-Za-z0-9]{0,63}$/.test(style.icon) &&
     topicColors.includes(style.color) &&
@@ -117,15 +138,21 @@ export function planTopicTypeChange(entries: Entry[], styles: TopicStyle[], chan
   if (change.kind === 'save') {
     const custom = !source || source.key.startsWith('custom:')
     const name = custom ? change.name?.trim().replace(/\s+/gu, ' ') : undefined
+    if (change.description !== undefined && typeof change.description !== 'string') throw invalid()
+    const description = (
+      change.description ?? styles.find((s) => s.key === change.source)?.description
+    )?.trim()
     if (custom) {
       const issue = nameIssue(name ?? '', types, source?.key)
       if (issue && source?.label !== name) throw Error(issue)
       if (!name) throw invalid()
+      if (!description) throw Error(t('Добавьте описание типа.', 'Add a type description.'))
       if (source && name !== source.label) destination = { type: 'custom', customType: name }
     }
     const style: TopicStyle = {
       key: name ? customKey(name) : source!.key,
       name,
+      ...(description ? { description } : {}),
       icon: change.icon,
       color: change.color,
     }

@@ -169,8 +169,8 @@ export function DictationShortcut({
         disabled={disabled}
         aria-label={
           mode === 'handsFree'
-            ? t('Без рук', 'Hands-free')
-            : t('Удерживать для диктовки', 'Hold to dictate')
+            ? t('Диктовка без рук', 'Hands-free dictation')
+            : t('Диктовка с удержанием', 'Hold to dictate')
         }
         aria-pressed={active}
         onClick={() => setActive(!active)}
@@ -218,7 +218,7 @@ export function DictationShortcut({
   )
 }
 
-export function DictationBindings({
+export function DictationRows({
   hotkey,
   handsFreeHotkey,
   mac,
@@ -235,32 +235,39 @@ export function DictationBindings({
 }) {
   return (
     <>
+      <div className="dictation-binding">
+        <span>{t('Диктовка с удержанием', 'Hold to dictate')}</span>
+        <DictationShortcut
+          value={hotkey}
+          mac={mac}
+          native={native}
+          disabled={disabled}
+          change={(key) => change('hold', key)}
+        />
+      </div>
+      <div className="dictation-binding">
+        <span>
+          {t('Диктовка без рук', 'Hands-free dictation')}
+          <small>{t('Нажать ещё раз — остановить', 'Press again to stop')}</small>
+        </span>
+        <DictationShortcut
+          value={handsFreeHotkey}
+          mac={mac}
+          native={native}
+          disabled={disabled}
+          mode="handsFree"
+          change={(key) => change('handsFree', key)}
+        />
+      </div>
+    </>
+  )
+}
+export function DictationBindings(props: Parameters<typeof DictationRows>[0]) {
+  return (
+    <>
       <h2>{t('Клавиши диктовки', 'Dictation shortcuts')}</h2>
       <div className="dictation-bindings group">
-        <div className="dictation-binding">
-          <span>{t('Удерживать', 'Hold to dictate')}</span>
-          <DictationShortcut
-            value={hotkey}
-            mac={mac}
-            native={native}
-            disabled={disabled}
-            change={(key) => change('hold', key)}
-          />
-        </div>
-        <div className="dictation-binding">
-          <span>
-            {t('Без рук', 'Hands-free')}
-            <small>{t('Нажать ещё раз — остановить', 'Press again to stop')}</small>
-          </span>
-          <DictationShortcut
-            value={handsFreeHotkey}
-            mac={mac}
-            native={native}
-            disabled={disabled}
-            mode="handsFree"
-            change={(key) => change('handsFree', key)}
-          />
-        </div>
+        <DictationRows {...props} />
       </div>
     </>
   )

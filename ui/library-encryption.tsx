@@ -1,12 +1,20 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState } from 'react'
 import { Check, Copy } from 'lucide-react'
 import type { Snapshot } from '../desktop/domain'
 import { t, translateMessage } from '../desktop/i18n'
-import { Modal, act, call } from './common'
+import { Modal, Toggle, act, call } from './common'
 
 // The OS unlocks a protected library normally. A saved recovery password is only
 // requested after system access failed and the user explicitly chose recovery.
-export function UnlockLibrary({ retry }: { retry: () => void }) {
+export function UnlockLibrary({
+  retry,
+  preview,
+  legacy,
+}: {
+  retry: () => void
+  preview?: boolean
+  legacy?: boolean
+}) {
   const [recover, setRecover] = useState(false)
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
@@ -22,7 +30,7 @@ export function UnlockLibrary({ retry }: { retry: () => void }) {
             if (busy || !password.trim()) return
             setBusy(true)
             setError('')
-            const ok = await call<boolean>({ op: 'unlock', password: password.trim() }, setError)
+            const ok = await call<boolean>({ op: 'unlock', password, linkPassword: !!legacy }, setError)
             if (!ok) {
               if (ok === false)
                 setError(
@@ -37,16 +45,21 @@ export function UnlockLibrary({ retry }: { retry: () => void }) {
           }}
         >
           <p>
-            {t(
-              'Вставьте пароль библиотеки, который вы сохранили в менеджере паролей.',
-              'Paste the library password you saved in your password manager.',
-            )}
+            {legacy
+              ? t(
+                  'Если раньше было два пароля, один раз вставьте пароль локальной библиотеки из основной Resona. Для подключённого зашифрованного архива Resona привяжет пароль синхронизации к библиотеке. Дальше используйте его и для входа, и для агента.',
+                  'If you had two passwords, enter the local library password from the regular app once. Resona will link your connected encrypted archive’s password to this library. Use that password for both the library and your agent from now on.',
+                )
+              : t(
+                  'Вставьте пароль Resona. Если вы синхронизируете зашифрованный архив, используйте его пароль.',
+                  'Paste your Resona password. If you sync an encrypted archive, use its password.',
+                )}
           </p>
           <input
             type="password"
             autoComplete="off"
-            maxLength={128}
-            aria-label={t('Пароль библиотеки', 'Library password')}
+            maxLength={4096}
+            aria-label={t('Пароль Resona', 'Resona password')}
             value={password}
             autoFocus
             readOnly={busy}
@@ -71,7 +84,9 @@ export function UnlockLibrary({ retry }: { retry: () => void }) {
               {t('Назад', 'Back')}
             </button>
             <button type="submit" className="primary" disabled={busy || !password.trim()}>
-              {t('Открыть', 'Unlock')}
+              {legacy
+                ? t('Открыть и объединить пароли', 'Unlock and link passwords')
+                : t('Открыть', 'Unlock')}
             </button>
           </div>
         </form>
@@ -79,8 +94,8 @@ export function UnlockLibrary({ retry }: { retry: () => void }) {
         <>
           <p role="status">
             {t(
-              'Система не смогла открыть библиотеку. Повторите попытку или используйте сохранённый пароль библиотеки.',
-              'The system could not unlock your library. Try again or use the library password you saved.',
+              'Система не смогла открыть библиотеку. Повторите попытку или используйте сохранённый пароль Resona.',
+              'The system could not unlock your library. Try again or use the Resona password you saved.',
             )}
           </p>
           <button type="button" className="secondary recover-library" onClick={() => setRecover(true)}>
@@ -90,6 +105,11 @@ export function UnlockLibrary({ retry }: { retry: () => void }) {
             <button className="secondary" onClick={act({ op: 'quit' })}>
               {t('Выйти', 'Quit')}
             </button>
+            {__RESONA_TEST_TOOLS__ && preview && (
+              <button className="secondary" onClick={act({ op: 'switchWorkspace', preview: false })}>
+                {t('К тестовой библиотеке', 'Open test library')}
+              </button>
+            )}
             <button className="primary" onClick={retry}>
               {t('Повторить', 'Try again')}
             </button>
@@ -102,12 +122,25 @@ export function UnlockLibrary({ retry }: { retry: () => void }) {
 
 const backupHint = () =>
   t(
-    'Если ещё не сделали этого, сохраните пароль в менеджере паролей. Он понадобится, если система не сможет открыть библиотеку.',
-    'Save this password in your password manager if you haven’t already. You’ll need it if the system can’t unlock your library.',
+    'Сохраните пароль Resona для восстановления библиотеки и подключения других устройств.',
+    'Save your Resona password to recover your library and connect other devices.',
   )
 
-function CopyPassword() {
+export function CopyPassword({
+  archive = false,
+  value,
+  label = t('Скопировать пароль', 'Copy password'),
+}: {
+  readonly archive?: boolean
+  readonly value?: string
+  readonly label?: string
+}) {
   const [copied, setCopied] = useState(false)
+  useEffect(() => {
+    if (!copied) return
+    const id = setTimeout(() => setCopied(false), 2400)
+    return () => clearTimeout(id)
+  }, [copied])
   const [error, setError] = useState('')
   return (
     <>
@@ -116,11 +149,18 @@ function CopyPassword() {
         type="button"
         onClick={async () => {
           setError('')
-          setCopied(!!(await call<boolean>({ op: 'copyLibraryPassword' }, setError)))
+          setCopied(
+            !!(await call<boolean>(
+              archive
+                ? { op: 'copyPhrase', ...(value ? { value } : {}) }
+                : { op: 'copyLibraryPassword' },
+              setError,
+            )),
+          )
         }}
       >
         {copied ? <Check size={15} /> : <Copy size={15} />}
-        {copied ? t('Скопировано', 'Copied') : t('Скопировать пароль', 'Copy password')}
+        {copied ? t('Скопировано', 'Copied') : label}
       </button>
       {error && (
         <span role="alert" className="failed">
@@ -135,12 +175,12 @@ export function LibraryEncryption({
   s,
   password,
   onChange,
-  children,
+  disabled,
 }: {
   s: Snapshot
   password: string
   onChange: () => void
-  children: ReactNode
+  disabled: boolean
 }) {
   const [dialog, open] = useState<'encrypt' | 'decrypt' | 'save' | 'done'>()
   const [busy, setBusy] = useState(false)
@@ -187,15 +227,11 @@ export function LibraryEncryption({
       )
   return (
     <>
-      <h2>{t('Шифрование', 'Encryption')}</h2>
+      <h2>{t('Защита библиотеки', 'Library protection')}</h2>
       <div className="group library-protection">
         <div className="row">
           <span>
-            <strong>
-              {plain
-                ? t('Библиотека без шифрования', 'Library unencrypted')
-                : t('Библиотека зашифрована', 'Library encrypted')}
-            </strong>
+            <strong>{t('На этом устройстве', 'On this device')}</strong>
             <small>
               {plain
                 ? t(
@@ -208,30 +244,38 @@ export function LibraryEncryption({
                       'You used a saved password. Save it on this device to unlock the library automatically.',
                     )
                   : s.mac
-                    ? t('Пароль защищён Связкой ключей macOS.', 'macOS Keychain protects the password.')
+                    ? t(
+                        'Файлы библиотеки зашифрованы. Пароль хранится в Связке ключей macOS.',
+                        'Library files are encrypted. The password is stored in macOS Keychain.',
+                      )
                     : t(
-                        'Пароль защищён вашей учётной записью Windows.',
-                        'Your Windows account protects the password.',
+                        'Файлы библиотеки зашифрованы. Пароль защищает ваша учётная запись Windows.',
+                        'Library files are encrypted. Your Windows account protects the password.',
                       )}
             </small>
           </span>
-          <button
-            className={plain || recovered ? 'secondary' : 'secondary danger'}
-            onClick={() => open(plain ? 'encrypt' : recovered ? 'save' : 'decrypt')}
-          >
-            {action}
-          </button>
+          {recovered ? (
+            <button className="secondary" disabled={disabled || busy} onClick={() => open('save')}>
+              {action}
+            </button>
+          ) : (
+            <Toggle
+              label={t('На этом устройстве', 'On this device')}
+              checked={!plain}
+              disabled={disabled || busy}
+              onChange={() => open(plain ? 'encrypt' : 'decrypt')}
+            />
+          )}
         </div>
         {!plain && (
           <div className="row">
             <span>
-              <strong>{t('Пароль библиотеки', 'Library password')}</strong>
+              <strong>{t('Пароль Resona', 'Resona password')}</strong>
               <small>{backupHint()}</small>
             </span>
             <CopyPassword />
           </div>
         )}
-        {children}
       </div>
       {dialog && (
         <Modal
@@ -268,16 +312,16 @@ export function LibraryEncryption({
                 {dialog === 'encrypt' && (
                   <p className="hint">
                     {t(
-                      'Записи, расшифровки и объекты больше нельзя будет открывать как обычные файлы вне Resona. Приложение также зашифрует настройки. После включения сохраните пароль библиотеки.',
-                      'You will no longer be able to open recordings, transcripts or objects as ordinary files outside Resona. Settings will also be encrypted. Save the library password after enabling encryption.',
+                      'Записи, расшифровки и объекты больше нельзя будет открывать как обычные файлы вне Resona. Приложение также зашифрует настройки. После включения сохраните пароль Resona.',
+                      'You will no longer be able to open recordings, transcripts or objects as ordinary files outside Resona. Settings will also be encrypted. Save the Resona password after enabling encryption.',
                     )}
                   </p>
                 )}
                 {dialog === 'decrypt' ? (
                   <p className="hint">
                     {t(
-                      'Сначала сохраните пароль. Resona расшифрует файлы и удалит локальный ключ. Пароль подключённого зашифрованного архива GitHub сохранится. Записи, токены и ключи API будут доступны всем, кто может читать папку.',
-                      'Save the password first. Resona will decrypt the files and remove the local key. A connected encrypted GitHub archive keeps its password. Anyone who can read the folder can access recordings, tokens and API keys.',
+                      'Сначала сохраните пароль. Resona расшифрует файлы и удалит локальный ключ. Пароль подключённого зашифрованного архива сохранится. Записи, токены и ключи API будут доступны всем, кто может читать папку.',
+                      'Save the password first. Resona will decrypt the files and remove the local key. A connected encrypted archive keeps its password. Anyone who can read the folder can access recordings, tokens and API keys.',
                     )}
                   </p>
                 ) : (

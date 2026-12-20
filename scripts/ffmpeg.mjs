@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
-import { gunzipSync } from 'node:zlib'
+import { gunzipSync, zstdDecompressSync } from 'node:zlib'
+import { execFileSync } from 'node:child_process'
 import { writeFileSync, mkdirSync, readFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -12,20 +13,25 @@ const host = process.platform + '-' + process.arch
 const target = process.argv[2] || host
 if (!Object.hasOwn(files, target)) throw Error('Unsupported FFmpeg platform')
 const name = target === 'source' ? 'ffmpeg-8.1.2.tar.xz' : 'ffmpeg-' + target + '.gz'
-const cache = join('.artifacts', 'downloads', name)
 const hash = (data) => createHash('sha256').update(data).digest('hex')
-let data = existsSync(cache) ? readFileSync(cache) : null
-if (!data || hash(data) !== files[target]) {
-  const response = await fetch(
-    'https://github.com/mt-mograph/ffmpeg-lgpl/releases/download/8.1.2/' + name,
-    { signal: AbortSignal.timeout(180000) },
-  )
-  if (!response.ok) throw Error('FFmpeg download returned HTTP ' + response.status)
-  data = Buffer.from(await response.arrayBuffer())
-  if (hash(data) !== files[target]) throw Error('FFmpeg checksum mismatch')
-  mkdirSync('.artifacts/downloads', { recursive: true })
-  writeFileSync(cache, data)
+async function download(name, url, expected) {
+  const cache = join('.artifacts', 'downloads', name)
+  let data = existsSync(cache) ? readFileSync(cache) : null
+  if (!data || hash(data) !== expected) {
+    const response = await fetch(url, { signal: AbortSignal.timeout(180000) })
+    if (!response.ok) throw Error(name + ' download returned HTTP ' + response.status)
+    data = Buffer.from(await response.arrayBuffer())
+    if (hash(data) !== expected) throw Error(name + ' checksum mismatch')
+    mkdirSync('.artifacts/downloads', { recursive: true })
+    writeFileSync(cache, data)
+  }
+  return data
 }
+const data = await download(
+  name,
+  'https://github.com/mt-mograph/ffmpeg-lgpl/releases/download/8.1.2/' + name,
+  files[target],
+)
 const dir = target === 'source' ? 'release' : target === host ? 'native/bin' : 'native/bin/win'
 mkdirSync(dir, { recursive: true })
 if (target === 'source') writeFileSync(join(dir, name), data)
@@ -33,3 +39,18 @@ else
   writeFileSync(join(dir, target === 'win32-x64' ? 'ffmpeg.exe' : 'ffmpeg'), gunzipSync(data), {
     mode: 0o755,
   })
+if (target === 'win32-x64') {
+  // This FFmpeg build imports zlib1.dll. Bundle it alongside the executable;
+  // a development shell may otherwise hide the missing dependency through PATH.
+  const archive = 'mingw-w64-x86_64-zlib-1.4-3-any.pkg.tar.zst'
+  const data = await download(
+    archive,
+    'https://mirror.msys2.org/mingw/mingw64/' + archive,
+    '5b9d8501886814d21a621635c28855737218c21dac97701a71b66e4ae8cd5e7e',
+  )
+  const dll = execFileSync('tar', ['-xOf', '-', 'mingw64/bin/zlib1.dll'], {
+    input: zstdDecompressSync(data),
+    maxBuffer: 4 * 1024 * 1024,
+  })
+  writeFileSync(join(dir, 'zlib1.dll'), dll)
+}

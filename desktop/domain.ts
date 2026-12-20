@@ -59,7 +59,15 @@ export const maxRecordingFiles = 20
 export const maxRecordingFileBytes = 32 * 1024 * 1024
 export const maxRecordingPreviewBytes = 64 * 1024
 export type AttachmentInput = { path: string } | { name: string; bytes: Uint8Array }
+export type RecordingObjectLink = Pick<
+  Topic,
+  'at' | 'channel' | 'evidence' | 'noteQuote' | 'related'
+> & {
+  topicId: string
+}
 export interface Topic {
+  /** Local match on a pending suggestion. Never accepted from the model. */
+  existingId?: string
   file?: RecordingFile
   url?: string
   noteQuote?: string
@@ -97,20 +105,31 @@ export interface Track {
   start: number
   samples: number
 }
+export type RecordingMention = { from: number; to: number; href: string }
+export type ReferenceEntry = Pick<
+  Entry,
+  'id' | 'kind' | 'dayKey' | 'digestKey' | 'title' | 'status' | 'objectRecord' | 'deleted'
+> & {
+  objects: Pick<Topic, 'id' | 'type' | 'customType' | 'title' | 'aliases'>[]
+}
 export interface Entry {
   [key: string]: unknown
   id: string
   kind: Kind
   titleSource?: 'default' | 'manual' | 'ai'
+  description?: string
+  descriptionSource?: 'manual' | 'ai'
   createdAt: number
   updatedAt: number
   title: string
   notes: string
   recordingNotes?: string
+  recordingMentions?: RecordingMention[]
   tracks: Track[]
   segments: Segment[]
   objects: Topic[]
   suggestions?: Topic[]
+  objectLinks?: RecordingObjectLink[]
   objectRecord?: true
   analysisSummary?: string
   originalDictation?: string
@@ -118,6 +137,8 @@ export interface Entry {
   status: 'recording' | 'importing' | 'processing' | 'ready' | 'pending' | 'failed'
   dayKey?: string
   digestKey?: string
+  recipeId?: string
+  recipeRunKey?: string
   summarySources?: string[]
   endedAt?: number
   incompleteAudio?: boolean
@@ -202,6 +223,29 @@ export function effortChoices(provider: Provider, model: string): Effort[] {
     return ['auto', 'low', 'medium', 'high']
   return ['auto']
 }
+export function onboardingFeatures(goal?: 'combined' | 'dictation'): Partial<Preferences> {
+  if (goal === 'combined') return { meetingsEnabled: true, voiceNotesEnabled: true }
+  if (goal !== 'dictation') return {}
+  return {
+    meetingsEnabled: false,
+    voiceNotesEnabled: false,
+    showDictations: true,
+    showVocabulary: false,
+    showCalendar: false,
+    showTasks: false,
+    showObjects: false,
+    assistantEnabled: false,
+    cliEnabled: false,
+  }
+}
+
+export function recordingEnabled(
+  prefs: Pick<Preferences, 'meetingsEnabled' | 'voiceNotesEnabled'>,
+  kind: Kind,
+) {
+  return kind === 'dictation' || (kind === 'meeting' ? prefs.meetingsEnabled : prefs.voiceNotesEnabled)
+}
+
 export const defaults = {
   sectionOrder: [...sections],
   uiLanguage: 'en' as UiLanguage,
@@ -219,13 +263,17 @@ export const defaults = {
   analysisPrompt: '',
   cleanupPrompt: '',
   schedules: { daily: schedule(), weekly: schedule() },
+  recipes: [] as import('./recipe-config').Recipe[],
+  recipeRuns: {} as Record<string, string>,
   effort: { openai: 'auto', openrouter: 'auto', deepseek: 'auto', polza: 'auto' } as Record<
     Provider,
     Effort
   >,
   meeting: 'whisper' as import('../speech/types').MeetingModel,
+  meetingChosen: false,
+  dictationChosen: false,
   autoTranscribe: true,
-  dictation: 'parakeet' as 'parakeet' | 'gigaam' | 'gigaam4',
+  dictation: 'parakeet' as import('../speech/types').DictationModel,
   dictationCleanup: false,
   cleanupProvider: 'openai' as Provider,
   cleanupModel: 'gpt-6-luna',
@@ -235,6 +283,7 @@ export const defaults = {
   separate: true,
   micId: '',
   pinned: true,
+  meetingsEnabled: true,
   voiceNotesEnabled: true,
   quitToTray: true,
   glass: false,
@@ -246,8 +295,10 @@ export const defaults = {
   handsFreeHotkey: '',
   meetingKeys: { start: '', pause: '', stop: '' },
   listen: true,
+  dictationInsertion: 'instant' as 'instant' | 'animated',
   autoIndex: false,
   objectMode: 'review' as 'off' | 'review' | 'automatic',
+  excludedAnalysisTypes: [] as string[],
   assistantEnabled: false,
   assistantEffort: { openai: 'auto', openrouter: 'auto', deepseek: 'auto', polza: 'auto' } as Record<
     Provider,
@@ -270,6 +321,8 @@ export const defaults = {
     deepseek: 'deepseek-v4-flash',
   },
   repo: '',
+  syncProvider: 'github' as 'github' | 'cloudflare',
+  syncEndpoint: '',
   encrypted: true,
   audio: false,
   autoSync: false,
@@ -287,6 +340,7 @@ export interface CaptureState {
   mic: number
   system: number
   handsFree: boolean
+  hasMic?: boolean
   starting: boolean
   quiet?: number
 }
@@ -306,14 +360,20 @@ export interface ImportStatus {
   model?: Preferences['meeting']
 }
 export interface Snapshot {
+  testBuild: boolean
+  originalLibrary?: boolean
+  originalArchive?: { repo: string; encrypted: boolean; connected: boolean; autoSync: boolean }
+  previewLibrary?: boolean
   revision: number
   appVersion: string
   imports?: ImportStatus
   recordMode: 'meeting' | 'note'
   input: AudioInput
+  activeInput?: { input: AudioInput; micId: string }
   entries: Entry[]
   media: string[]
   active: CaptureState | null
+  dictationId?: string
   prefs: Preferences
   keys: Record<keyof Secrets, boolean>
   permissions: {
@@ -321,6 +381,7 @@ export interface Snapshot {
     system: string
     keys: boolean
     hook: boolean
+    shortcutsReserved?: boolean
     issue?: KeysIssue
     keyPane?: KeyPrivacyPane
   }
@@ -332,19 +393,24 @@ export interface Snapshot {
   libraryPath: string
   startup: import('./startup').StartupState
   libraryProtection: LibraryProtection
+  archivePasswordShared: boolean
   markdownError?: boolean
   transcriptError?: boolean
-  models: { id: Model; installed: boolean; bytes: number }[]
-  downloads: Partial<Record<Model, number>>
-  downloadSpeeds?: Partial<Record<Model, number>>
+  models: import('../speech/models').ModelInfo[]
+  cuda?: { installed: boolean; bytes: number; damaged?: boolean }
+  downloads: Partial<Record<Model | 'cuda', number>>
+  downloadSpeeds?: Partial<Record<Model | 'cuda', number>>
   syncing: boolean
   setupAccess?: boolean
   syncText: string
   lastSync?: { pulled: number; pushed: number; time: number }
   syncFailed: boolean
   notice: string
+  keyNotice?: boolean
   queue: string[]
   progress: Record<string, number>
+  lastMeetingPerformance?: import('../speech/backend').MeetingPerformance
+  transcriptionDevices?: Record<string, import('../speech/backend').SpeechDevice>
   summarizing?: boolean
   analyzing: string[]
 }
@@ -352,16 +418,23 @@ export interface Snapshot {
 export type WindowState = Omit<Snapshot, 'entries' | 'media' | 'revision'>
 export type AccessState = Pick<
   Snapshot,
-  'mac' | 'outsideApplications' | 'permissions' | 'verified' | 'signal'
+  'mac' | 'outsideApplications' | 'permissions' | 'verified' | 'signal' | 'testBuild'
 > & {
   prefs: Pick<Preferences, 'hotkey' | 'handsFreeHotkey'> &
     Partial<Pick<Preferences, 'listen' | 'micId'>>
 }
 export type BootState =
   | ({ phase: 'setup'; language: UiLanguage; resumeAccess?: boolean } & AccessState)
-  | ({ phase: 'locked'; language: UiLanguage } & AccessState)
+  | ({
+      phase: 'locked'
+      language: UiLanguage
+      previewLibrary?: boolean
+      legacyPassword?: boolean
+    } & AccessState)
   | {
       phase: 'opening'
+      testBuild?: boolean
+      previewLibrary?: boolean
       error: string
       language: UiLanguage
       mac: boolean
@@ -391,12 +464,23 @@ export type UpdateState = {
   issue?: 'access' | 'network' | 'package' | 'checksum' | 'disk' | 'install'
 }
 
+export type NoteEdit = { entryId: string; revision: number; notes: string }
+export type AssistantReference = { entryId: string; topicId?: string }
+export const maxAssistantReferences = 64
 export type Command =
-  | { op: 'recordingDraft'; id: string; title?: string; notes?: string }
+  | { op: 'runRecipe'; id: string }
+  | { op: 'createAssistantDocument'; document: import('./assistant-document').AssistantDocument }
+  | { op: 'switchWorkspace'; preview: boolean }
+  | { op: 'testWorkspace'; action: 'onboarding' | 'resetAccess'; confirmed: true }
+  | { op: 'recordingDraft'; id: string; title?: string; notes?: string; mentions?: RecordingMention[] }
+  | { op: 'recordingReferences'; id: string }
   | { op: 'attachFiles'; id: string; files: AttachmentInput[] }
   | { op: 'pickAttachments' | 'discardRecording'; id: string }
   | { op: 'removeAttachment' | 'attachmentPreview' | 'exportAttachment'; id: string; fileId: string }
+  | { op: 'readMarkdownAttachment'; id: string; fileId: string }
+  | { op: 'saveMarkdownAttachment'; id: string; fileId: string; revision: number; text: string }
   | { op: 'openLink'; id: string; topicId: string }
+  | { op: 'openWebLink'; url: string }
   | { op: 'openReleaseLink'; url: string }
   | { op: 'changeTopicType'; revision: number; change: import('./topic-types').TopicTypeChange }
   | { op: 'setStartup'; enabled: boolean }
@@ -404,9 +488,20 @@ export type Command =
   | { op: 'moveLibrary'; destination: string }
   | { op: 'eraseData'; confirmation: string }
   | { op: 'guide'; doc: 'GUIDE' | 'INSTALL' }
+  | { op: 'testUpdateAccess'; action: 'status' | 'clear' | 'create' }
+  | { op: 'testUpdateAccess'; action: 'save'; token: string }
   | {
       op: 'updates'
-      action: 'status' | 'whatsNew' | 'check' | 'download' | 'cancel' | 'open' | 'releases' | 'forget'
+      action:
+        | 'status'
+        | 'whatsNew'
+        | 'check'
+        | 'download'
+        | 'cancel'
+        | 'open'
+        | 'releases'
+        | 'installedRelease'
+        | 'forget'
     }
   | { op: 'setupAccess'; language: UiLanguage }
   | { op: 'microphone'; id: string }
@@ -432,13 +527,13 @@ export type Command =
         | 'captureDictation'
         | 'cancelDictationCapture'
         | 'keyboardSettings'
-        | 'dictate'
-        | 'check'
         | 'moveToApplications'
         | 'revealApp'
     }
   | {
       op: 'connectSync'
+      syncProvider?: 'github' | 'cloudflare'
+      syncEndpoint?: string
       repo: string
       token: string
       encrypted: boolean
@@ -451,14 +546,18 @@ export type Command =
   | { op: 'cleanupModels'; uninstall?: boolean }
   | { op: 'mini'; anchor?: { x: number; y: number; width: number; height: number } }
   | { op: 'uiLanguage'; value: UiLanguage }
-  | { op: 'unlock'; password?: string }
+  | { op: 'unlock'; password?: string; linkPassword?: boolean }
   | { op: 'libraryEncryption'; enabled: boolean; password?: string }
   | { op: 'copyLibraryPassword' }
   | { op: 'libraryPassword' }
-  | { op: 'initialize'; language?: UiLanguage; skip?: boolean }
+  | { op: 'initialize'; language?: UiLanguage; skip?: boolean; goal?: 'combined' | 'dictation' }
   | { op: 'repairAccess'; what: 'keys' | 'system' | 'mic'; issue?: 'input' | 'accessibility' }
+  | { op: 'check'; source?: 'mic' | 'system' }
+  | { op: 'permissionSettings'; what: 'mic' | 'system' | 'keys' }
   | { op: 'access'; what: 'mic' | 'system' | 'keys' }
   | { op: 'summary'; day: string; ai: boolean }
+  | { op: 'dictate' }
+  | { op: 'stopDictation'; id: string }
   | { op: 'captureKeys'; active: boolean }
   | { op: 'sourcePlacement' }
   | { op: 'expand'; active: boolean }
@@ -466,6 +565,7 @@ export type Command =
   | { op: 'recordMode'; value: 'meeting' | 'note' }
   | { op: 'window'; action: 'hide' | 'minimize' | 'maximize' }
   | { op: 'input'; input: AudioInput; micId?: string }
+  | { op: 'switchInput'; id: string; input: AudioInput; micId?: string }
   | {
       op: 'start'
       kind: Exclude<Kind, 'dictation'>
@@ -483,22 +583,42 @@ export type Command =
       useLibraryPassword?: boolean
     }
   | { op: 'copyPhrase'; value?: string }
+  | { op: 'linkObject'; id: string; revision: number; topicId: string; linked: boolean }
+  | { op: 'unlinkRelations'; pairs: import('./object-relations').UnlinkRelation[]; revision: number }
   | { op: 'reviewObjects'; id: string; revision: number; accepted: string[]; rejected: string[] }
-  | { op: 'search'; query: string }
-  | { op: 'ask'; question: string; history: { role: 'user' | 'assistant'; content: string }[] }
-  | { op: 'createObject'; object: Topic; fromAssistant?: boolean }
-  | { op: 'install' | 'cancelInstall' | 'removeModel'; id: Model }
+  | { op: 'search'; query: string; all?: boolean }
+  | {
+      op: 'ask'
+      question: string
+      history: { role: 'user' | 'assistant'; content: string }[]
+      references?: AssistantReference[]
+      noteEdit?: NoteEdit
+    }
+  | {
+      op: 'createObject'
+      object: Topic
+      fromAssistant?: boolean
+      newTypes?: import('./topic-types').NewTopicType[]
+    }
+  | { op: 'install' | 'cancelInstall'; id: Model | 'cuda' }
+  | { op: 'removeModel'; id: Model | 'cuda'; borrowed?: boolean }
   | {
       op: 'save'
+      unlinkRelations?: import('./object-relations').UnlinkRelation[]
+      newTypes?: import('./topic-types').NewTopicType[]
       id: string
-      patch: Partial<Pick<Entry, 'title' | 'notes' | 'segments' | 'objects' | 'createdAt' | 'endedAt'>>
+      patch: Partial<
+        Pick<
+          Entry,
+          'title' | 'description' | 'notes' | 'segments' | 'objects' | 'createdAt' | 'endedAt'
+        >
+      >
       revision: number
     }
   | { op: 'delete'; id: string; revision?: number }
   | { op: 'cancelJob'; id: string; phase: 'transcribing' | 'analyzing' }
   | { op: 'transcribe'; id: string; model?: Preferences['meeting'] }
   | { op: 'index'; id: string }
-  | { op: 'rewrite'; id: string; notes: string; instruction: string; mode?: 'append' | 'replace' }
 export interface Bridge {
   attachFiles(id: string, files: File[]): Promise<void>
   importDropped(files: File[], kind: 'note' | 'meeting'): Promise<void>

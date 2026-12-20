@@ -111,6 +111,7 @@ export class DictationOverlay {
   }
   finish(id: string, ok: boolean, noSpeech = false) {
     if (this.id !== id || !this.state) return
+    clearTimeout(this.dismiss)
     this.state.phase = ok ? 'done' : 'failed'
     this.state.noSpeech = noSpeech
     this.send()

@@ -30,6 +30,7 @@ const options = {
 const noop = () => {}
 
 class Device implements SyncStore {
+  settings?: SyncStore['settings']
   readonly items = new Map<string, SyncItem>()
   readonly audio = new Map<string, Map<string, Buffer>>()
   readonly state = new Map<string, SyncState>()
@@ -214,7 +215,7 @@ test('two devices converge after concurrent edits, audio and a deletion', async 
   const writes = remote.writes()
   await assert.rejects(
     synchronize({ ...options, passphrase: 'wrong phrase' }, b, noop),
-    /Неверная фраза/,
+    /Неверный пароль Resona/,
   )
   remote.makePublic()
   await assert.rejects(synchronize(options, b, noop), /приватный репозиторий/)
@@ -262,8 +263,8 @@ test('connection check reads a private SHA-256 repository without a mutation', a
   await synchronize(options, device, noop)
   assert([...remote.objects.keys()].every((id) => id.length === 64))
   const writes = remote.writes()
-  assert.match(await checkConnection(options), /Фраза шифрования подошла/)
-  await assert.rejects(checkConnection({ ...options, passphrase: 'wrong' }), /Неверная фраза/)
+  assert.match(await checkConnection(options), /Пароль Resona подошёл/)
+  await assert.rejects(checkConnection({ ...options, passphrase: 'wrong' }), /Неверный пароль Resona/)
   await assert.rejects(checkConnection({ ...options, encrypted: false }), /Архив Resona зашифрован/)
   remote.makePublic()
   await assert.rejects(checkConnection(options), /приватный репозиторий/)
@@ -376,7 +377,7 @@ test('setup rejects absent archives and wrong phrases, then safely merges local 
   const b = new Device()
   await assert.rejects(
     synchronize({ ...options, passphrase: 'wrong' }, b, noop, 'existing'),
-    /Неверная фраза/,
+    /Неверный пароль Resona/,
   )
   assert.equal(b.items.size, 0)
   await b.put({ id: first, updatedAt: 2, notes: 'local work' })
@@ -627,4 +628,195 @@ test('real encrypted vaults merge existing libraries, archive removed tasks and 
   await synchronize(options, a.store(), noop)
   await synchronize(options, b.store(), noop)
   assert.equal(remote.writes(), writes)
+})
+
+for (const encrypted of [false, true]) {
+  test(`settings merge and CAS with three clients (${encrypted ? 'encrypted' : 'open'})`, async (t) => {
+    const remote = github()
+    t.mock.method(globalThis, 'fetch', remote.fetch)
+    const devices = [new Device(), new Device(), new Device()]
+    const values: Record<string, unknown>[] = [{ language: 'en', theme: 'light' }, {}, {}]
+    devices.forEach((device, index) => {
+      device.settings = {
+        read: () => structuredClone(values[index]),
+        sanitize: (input) =>
+          Object.fromEntries(
+            Object.entries(input).filter(([key]) => ['language', 'theme'].includes(key)),
+          ),
+        apply: (next, expected) => {
+          assert.deepEqual(values[index], expected)
+          values[index] = structuredClone(next)
+        },
+      }
+    })
+    const config = { ...options, encrypted }
+    assert.deepEqual(await synchronize(config, devices[0], noop, 'new'), { pulled: 0, pushed: 0 })
+    await synchronize(config, devices[1], noop, 'existing')
+    await synchronize(config, devices[2], noop, 'existing')
+    values[0].language = 'ru'
+    values[1].theme = 'dark'
+    values[2].language = 'de'
+    await Promise.all(devices.map((device) => synchronize(config, device, noop)))
+    for (const device of devices) await synchronize(config, device, noop)
+    assert.deepEqual(values[0], values[1])
+    assert.deepEqual(values[1], values[2])
+    assert.equal(values[0].theme, 'dark')
+    assert(['ru', 'de'].includes(String(values[0].language)))
+    const writes = remote.writes()
+    for (const device of devices)
+      assert.deepEqual(await synchronize(config, device, noop), { pulled: 0, pushed: 0 })
+    assert.equal(remote.writes(), writes)
+  })
+}
+
+test('three vaults sync configuration without credentials, local permissions or stale writes', async (t) => {
+  const remote = github()
+  t.mock.method(globalThis, 'fetch', remote.fetch)
+  const root = mkdtempSync(join(tmpdir(), 'resona-settings-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const keys = {
+    isAsyncEncryptionAvailable: async () => true,
+    encryptStringAsync: async (text: string) => Buffer.from(text),
+    decryptStringAsync: async (bytes: Buffer) => ({ result: bytes.toString(), shouldReEncrypt: false }),
+  }
+  const open = (name: string) => Vault.open(join(root, name), keys)
+  const [a, b, c] = await Promise.all(['a', 'b', 'c'].map(open))
+  const config = { ...options, encrypted: false, audio: false }
+  const run = (v: Vault, mode?: 'new' | 'existing') => synchronize(config, v.store(), noop, mode)
+  const marker = 'DONOTSYNC'
+  const secret = {
+    openai: marker + '-api',
+    openrouter: marker + '-router',
+    polza: marker + '-polza',
+    deepseek: marker + '-deep',
+    token: marker + '-token',
+    passphrase: marker + '-phrase',
+  }
+  const style = {
+    key: 'custom:team',
+    name: 'Team',
+    description: 'Groups responsible for delivery',
+    icon: 'User',
+    color: 'pink' as const,
+    keys: secret,
+  }
+  a.settings({
+    ...a.prefs,
+    keys: secret,
+    hotkey: 'Fn',
+    micId: marker + '-mic',
+    repo: marker + '/test',
+    cliEnabled: true,
+    uiLanguage: 'ru',
+    showTasks: false,
+    showObjects: true,
+    theme: 'dark',
+    activeDevice: marker,
+    sectionOrder: [...a.prefs.sectionOrder].reverse(),
+    dictation: 'gigaam4',
+    meeting: 'gigaam4',
+    dictationChosen: true,
+    language: 'ru',
+    topicStyles: [style],
+    excludedAnalysisTypes: ['person', 'custom:team'],
+    analysisPrompt: 'Decisions',
+    cleanupPrompt: 'Spelling',
+    summaryPrompt: 'Summary',
+    autoIndex: true,
+    dictationCleanup: true,
+    assistantEnabled: true,
+    schedules: {
+      ...a.prefs.schedules,
+      daily: {
+        ...a.prefs.schedules.daily,
+        prompt: 'Daily',
+        model: 'summary',
+        enabled: true,
+        since: 123,
+      },
+    },
+    assistantProvider: 'deepseek',
+    assistantModels: { ...a.prefs.assistantModels, deepseek: 'chat-fixture' },
+    assistantModel: 'chat-fixture',
+  } as typeof a.prefs)
+  b.settings({
+    ...b.prefs,
+    keys: { ...b.prefs.keys, openai: 'local-b' },
+    hotkey: 'Control+Meta',
+    micId: 'mic-b',
+  })
+  await run(a, 'new')
+  await Promise.all([run(b, 'existing'), run(c, 'existing')])
+  for (const v of [b, c]) {
+    assert.equal(v.prefs.showObjects, true)
+    assert.equal(v.prefs.showTasks, false)
+    assert.deepEqual(v.prefs.sectionOrder, a.prefs.sectionOrder)
+    assert.equal(v.prefs.dictation, 'gigaam4')
+    assert.equal(v.prefs.meeting, 'gigaam4')
+    assert.equal(v.prefs.analysisPrompt, 'Decisions')
+    assert.equal(v.prefs.topicStyles[0].description, 'Groups responsible for delivery')
+    assert.equal(v.prefs.cleanupPrompt, 'Spelling')
+    assert.equal(v.prefs.summaryPrompt, 'Summary')
+    assert.equal(v.prefs.assistantModel, 'chat-fixture')
+    assert.equal(v.prefs.schedules.daily.prompt, 'Daily')
+    assert.equal(v.prefs.schedules.daily.enabled, false)
+    assert.equal(v.prefs.cliEnabled, false)
+    assert.equal(v.prefs.repo, '')
+    assert.equal(v.prefs.autoIndex, true)
+    assert.equal(v.prefs.dictationCleanup, true)
+    assert.equal(v.prefs.keys.token, '')
+    assert(!JSON.stringify(v.prefs).includes(marker))
+  }
+  assert.equal(c.prefs.keys.openai, '')
+  assert.equal(b.prefs.keys.openai, 'local-b')
+  assert.equal(b.prefs.micId, 'mic-b')
+  assert.equal(b.prefs.hotkey, 'Control+Meta')
+  a.settings({
+    ...a.prefs,
+    models: { ...a.prefs.models, openai: 'custom-a' },
+    excludedAnalysisTypes: ['person', 'term', 'custom:team'],
+  })
+  b.settings({
+    ...b.prefs,
+    models: { ...b.prefs.models, deepseek: 'custom-b' },
+    excludedAnalysisTypes: ['custom:team'],
+  })
+  c.settings({ ...c.prefs, analysisPrompt: 'Final decisions' })
+  await Promise.all([run(a), run(b), run(c)])
+  await Promise.all([run(a), run(b), run(c)])
+  for (const v of [a, b, c, await open('c')]) {
+    assert.equal(v.prefs.models.openai, 'custom-a')
+    assert.equal(v.prefs.models.deepseek, 'custom-b')
+    assert.equal(v.prefs.analysisPrompt, 'Final decisions')
+    assert.deepEqual([...v.prefs.excludedAnalysisTypes].sort(), ['custom:team', 'term'])
+  }
+  const writes = remote.writes()
+  b.settings({ ...b.prefs, keys: { ...b.prefs.keys, openai: marker + '-changed' } })
+  await Promise.all([run(a), run(b), run(c)])
+  assert.equal(remote.writes(), writes)
+  for (const bytes of remote.objects.values()) {
+    const archived = bytes.toString()
+    assert(!archived.includes(marker))
+    assert(!archived.includes('local-b'))
+    assert(!archived.includes('"keys"'))
+    assert(!archived.includes('"token"'))
+  }
+})
+
+test('old manifests remain read-only during setup, and the next regular sync adds settings', async (t) => {
+  const remote = github()
+  t.mock.method(globalThis, 'fetch', remote.fetch)
+  const config = { ...options, encrypted: false, audio: false }
+  const legacy = new Device()
+  await synchronize(config, legacy, noop, 'new')
+  const writes = remote.writes()
+  const current = new Device()
+  current.settings = { read: () => ({ showTasks: false }), sanitize: (input) => input, apply: () => {} }
+  await synchronize(config, current, noop, 'existing')
+  assert.equal(remote.writes(), writes)
+  await synchronize(config, current, noop)
+  assert(remote.writes() > writes)
+  const again = remote.writes()
+  await synchronize(config, current, noop)
+  assert.equal(remote.writes(), again)
 })

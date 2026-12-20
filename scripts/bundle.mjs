@@ -1,7 +1,10 @@
-import { cpSync, rmSync } from 'node:fs'
+import { cpSync, existsSync, rmSync } from 'node:fs'
 import { build } from 'esbuild'
-import manifest from '../package.json' with { type: 'json' }
+import buildChannel from './build-channel.cjs'
+const { test, version } = buildChannel()
 await build({
+  define: { __RESONA_TEST_TOOLS__: JSON.stringify(test) },
+  minifySyntax: true,
   entryPoints: {
     main: 'desktop/main.ts',
     cli: 'desktop/cli.ts',
@@ -13,7 +16,8 @@ await build({
   format: 'cjs',
   platform: 'node',
   target: 'node22',
-  packages: 'external',
+  // Ship the Markdown parser with the app. Electron and native modules load at runtime.
+  external: ['electron', 'koffi', 'transcribe-cpp'],
   outdir: 'dist',
   outExtension: { '.js': '.cjs' },
 })
@@ -22,6 +26,8 @@ rmSync('dist/silero', { recursive: true, force: true })
 cpSync('assets/licenses', 'dist/assets/licenses', { recursive: true })
 cpSync('LICENSE', 'dist/LICENSE')
 cpSync('THIRD_PARTY_NOTICES.md', 'dist/THIRD_PARTY_NOTICES.md')
-// Local beta builds preview the notes for their upcoming public version.
-cpSync(`releases/v${manifest.version.split('-')[0]}.md`, 'dist/release-notes.md')
+// Local previews may share the upcoming release notes until they have their own.
+const notes = `releases/v${version}.md`
+const baseNotes = `releases/v${buildChannel({}).version}.md`
+cpSync(existsSync(notes) ? notes : baseNotes, 'dist/release-notes.md')
 for (const name of ['LICENSE', 'NOTICE']) cpSync('assets/silero/' + name, 'dist/assets/silero/' + name)

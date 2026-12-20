@@ -2,10 +2,22 @@
   display: flex;
   flex-direction: column;
 }
+.dictation-row,
+.dictation-detail {
+  --copy-inset: 12px;
+}
 .dictation-row {
-  padding: 18px 0 16px;
-  margin-bottom: 4px;
+  padding: 8px 0;
   min-width: 0;
+}
+.dictation-row .dictation-audio.compact {
+  margin-inline-start: calc(-1 * var(--copy-inset));
+}
+.dictation-row .play {
+  padding-inline: var(--copy-inset);
+}
+.dictation-row .play svg.lucide-play {
+  transform: none;
 }
 .dictation-row:first-child {
   padding-top: 6px;
@@ -22,7 +34,7 @@
   color: var(--muted);
 }
 .dictation-row-actions {
-  margin-top: 7px;
+  margin-top: 2px;
 }
 .dictation-copy {
   font: var(--text-reading);
@@ -31,10 +43,9 @@
   align-items: flex-start;
   text-align: left;
   white-space: normal;
-  gap: 16px;
-  padding: 12px;
-  margin: 0 -12px;
-  width: calc(100% + 24px);
+  padding: var(--copy-inset);
+  margin: 0 calc(-1 * var(--copy-inset));
+  width: calc(100% + 2 * var(--copy-inset));
 }
 .dictation-copy:active:enabled {
   transform: none;
@@ -43,22 +54,13 @@
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 .dictation-copy.compact {
   font: var(--text-body);
   letter-spacing: var(--text-tracking);
   padding-top: 6px;
   padding-bottom: 6px;
-}
-.dictation-copy.compact .dictation-words {
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.dictation-copy-icon {
-  color: var(--muted);
-  margin-top: 5px;
 }
 .dictation-audio {
   display: flex;
@@ -95,14 +97,24 @@
   color: var(--red);
   overflow-wrap: anywhere;
 }
-.dictation-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 14px;
-  padding: 60px 20px;
-  color: var(--muted);
-  text-align: center;
+.empty.dictation-empty .dictation-actions {
+  flex-direction: column-reverse;
+  justify-content: center;
+  gap: 12px;
+}
+.empty.dictation-empty .dictation-help {
+  margin: 0;
+  justify-content: center;
+}
+.empty.dictation-empty .dictation-actions .dictation-help:only-child {
+  margin-top: 12px;
+}
+.empty.dictation-empty .dictation-fixes {
+  margin-top: 14px;
+  justify-content: center;
+}
+.empty.dictation-empty .dictation-fixes button {
+  margin-top: 0;
 }
 .dictation-detail {
   display: flex;

@@ -11,12 +11,23 @@ on:
         description: Check local ASR in the packaged app (downloads about 2.8 GB)
         type: boolean
         default: false
+      test_version:
+        description: Optional Resona Test version (X.Y.Z-beta.N)
+        type: string
+        default: ''
+      publish_test_runs:
+        description: Publish Test from two successful Desktop run IDs (Windows,macOS)
+        type: string
+        default: ''
 permissions:
   contents: read
 
 jobs:
   package:
+    if: inputs.publish_test_runs == ''
     runs-on: ${{ inputs.platform }}
+    env:
+      RESONA_TEST_VERSION: ${{ inputs.test_version }}
     # Downloading the optional model weights can take longer than building the app.
     timeout-minutes: ${{ inputs.speech && 45 || 20 }}
     steps:
@@ -27,6 +38,11 @@ jobs:
         with:
           node-version: 24
           cache: npm
+      - name: Resolve package channel
+        id: channel
+        shell: bash
+        run: |
+          node -e 'const fs=require("node:fs"),c=require("./scripts/build-channel.cjs")(); const directory=c.test?c.output:process.platform==="win32"?"release":c.output; fs.appendFileSync(process.env.GITHUB_OUTPUT,`directory=${directory}\nproduct=${c.productName}\nprefix=${c.test?"Resona-Test":"Resona"}\nversion=${c.version}\n`); if(c.test&&!fs.existsSync(`releases/v${c.version}.md`))throw Error("Missing beta release notes")'
       - if: runner.os == 'Windows'
         uses: ilammy/msvc-dev-cmd@v1
         with:
@@ -36,6 +52,15 @@ jobs:
       - run: npm run check
       - run: npm run build
       - run: npm test
+      - if: runner.os == 'Windows' && inputs.test_version != ''
+        name: Check Windows dialog and popover pixels
+        run: node --import tsx tests/popup-surfaces.mjs
+      - if: runner.os == 'Windows' && inputs.test_version != ''
+        name: Check meeting mentions in both recording windows
+        run: node --import tsx tests/meeting-mentions.mjs
+      - if: runner.os == 'Windows'
+        name: Check native dictation insertion
+        run: node tests/native-insertion.mjs
       - if: runner.os == 'macOS'
         name: Configure local macOS signing
         env:
@@ -85,11 +110,14 @@ jobs:
         env:
           WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
           WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
-      - run: node tests/packaged.mjs
+      - if: inputs.test_version == ''
+        run: node tests/packaged.mjs
         env:
           RESONA_TEST_SPEECH: ${{ inputs.speech }}
+      - if: inputs.test_version != ''
+        run: node tests/test-package.mjs
       - if: runner.os == 'Windows'
-        run: npx --no-install electron-builder --config scripts/sign-config.cjs --prepackaged release/win-unpacked --win nsis --x64 --publish never
+        run: npx --no-install electron-builder --config scripts/sign-config.cjs --prepackaged "${{ steps.channel.outputs.directory }}/win-unpacked" --win nsis --x64 --publish never
         env:
           WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
           WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
@@ -97,21 +125,20 @@ jobs:
         name: Package portable app with the same tested native helpers
         shell: pwsh
         run: |
-          Rename-Item release/win-unpacked Resona
-          [System.IO.Compression.ZipFile]::CreateFromDirectory((Resolve-Path 'release/Resona').Path, (Join-Path $PWD 'release/Resona-win-x64.zip'), [System.IO.Compression.CompressionLevel]::Optimal, $true)
+          Rename-Item -LiteralPath '${{ steps.channel.outputs.directory }}/win-unpacked' -NewName '${{ steps.channel.outputs.product }}'
+          [System.IO.Compression.ZipFile]::CreateFromDirectory((Resolve-Path '${{ steps.channel.outputs.directory }}/${{ steps.channel.outputs.product }}').Path, (Join-Path $PWD 'release/${{ steps.channel.outputs.prefix }}-${{ steps.channel.outputs.version }}-win-x64.zip'), [System.IO.Compression.CompressionLevel]::Optimal, $true)
       - if: runner.os == 'macOS'
         run: |
-          ditto -c -k --keepParent release/mac.noindex/mac-arm64/Resona.app release/Resona-mac-arm64.zip
-          node scripts/mac-dmg.mjs
+          ditto -c -k --keepParent '${{ steps.channel.outputs.directory }}/mac-arm64/${{ steps.channel.outputs.product }}.app' 'release/${{ steps.channel.outputs.prefix }}-${{ steps.channel.outputs.version }}-mac-arm64.zip'
+          node scripts/mac-dmg.mjs '${{ steps.channel.outputs.directory }}/mac-arm64/${{ steps.channel.outputs.product }}.app' 'release/${{ steps.channel.outputs.prefix }}-${{ steps.channel.outputs.version }}-mac-arm64.dmg'
+      - if: runner.os == 'macOS' && inputs.test_version == ''
+        name: Verify the signed app in the ZIP and mounted DMG
+        run: node scripts/verify-mac-packages.mjs '${{ steps.channel.outputs.version }}'
       - name: Use release filenames before signing provenance
         shell: bash
         run: |
-          version=$(node -p "require('./package.json').version")
           if [ "$RUNNER_OS" = "Windows" ]; then
-            mv "release/Resona Setup $version.exe" "release/Resona-Setup-$version-win-x64.exe"
-            mv release/Resona-win-x64.zip "release/Resona-$version-win-x64.zip"
-          else
-            mv release/Resona-mac-arm64.zip "release/Resona-$version-mac-arm64.zip"
+            mv '${{ steps.channel.outputs.directory }}/${{ steps.channel.outputs.product }} Setup ${{ steps.channel.outputs.version }}.exe' 'release/${{ steps.channel.outputs.prefix }}-Setup-${{ steps.channel.outputs.version }}-win-x64.exe'
           fi
       - uses: actions/upload-artifact@v6
         with:
@@ -124,6 +151,27 @@ jobs:
             release/*.zip
             release/*.dmg
             release/*.exe
+
+  publish-test:
+    if: github.event.repository.private && inputs.test_version != '' && inputs.publish_test_runs != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Verify and publish the existing Test packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESONA_TEST_VERSION: ${{ inputs.test_version }}
+          RESONA_TEST_RUNS: ${{ inputs.publish_test_runs }}
+        run: node scripts/publish-test.mjs
 
   attest:
     if: github.event.repository.private == false

@@ -14,7 +14,8 @@ import {
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { KeyStoreUnavailable, PasswordError, Vault } from '../desktop/vault'
-import { entry, type Topic } from '../desktop/domain'
+import { entry, onboardingFeatures, recordingEnabled, type Topic } from '../desktop/domain'
+import { topicEnabled } from '../desktop/objects'
 import { LibraryIndex } from '../desktop/retrieval'
 import { newSuggestions } from '../desktop/suggestions'
 
@@ -388,4 +389,143 @@ test('Interrupted Markdown conversion keeps the committed copy and rejects perso
   writeFileSync(journal, JSON.stringify(['Objects/term/personal.md']))
   await assert.rejects(Vault.open(root, keychain))
   assert.equal(readFileSync(join(folder, 'personal.md.box'), 'utf8'), 'not owned by Resona')
+})
+
+test('one verified archive password also recovers a previously encrypted library without rewriting existing recordings', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'resona-shared-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const local = await Vault.open(root, keychain)
+  const note = local.put({ ...entry('note', 'Original', ''), status: 'ready' })
+  local.settings(local.prefs)
+  await local.setEncryption(true)
+  const original = local.recoveryPassword()
+  const file = join(root, note.id + '.box')
+  const ciphertext = readFileSync(file)
+  const password = ' legacy archive passphrase ' + 'x'.repeat(160) + ' '
+  await local.useArchivePassword(password)
+  assert.ok(local.recoveryPassword() === password)
+  assert.deepEqual(readFileSync(file), ciphertext)
+  assert(local.managedFiles().includes('.resona-recovery'))
+  const wrapped = join(root, '.resona-recovery')
+  assert(!readFileSync(wrapped).includes(password))
+  const unavailable = { ...keychain, isAsyncEncryptionAvailable: async () => false }
+  await assert.rejects(Vault.open(root, unavailable, password.trim()), PasswordError)
+  assert.equal((await Vault.open(root, unavailable, original)).get(note.id).title, 'Original')
+  const recovered = await Vault.open(root, keychain, password)
+  assert.equal(recovered.libraryProtection, 'recovered')
+  await recovered.setEncryption(true)
+  const reopened = await Vault.open(root, keychain)
+  assert.ok(reopened.recoveryPassword() === password)
+  assert.equal(reopened.get(note.id).title, 'Original')
+  const another = randomBytes(32).toString('base64url')
+  await reopened.useArchivePassword(another)
+  await assert.rejects(Vault.open(root, unavailable, password), PasswordError)
+  assert.equal((await Vault.open(root, unavailable, another)).get(note.id).title, 'Original')
+  const broken = JSON.parse(readFileSync(wrapped, 'utf8'))
+  broken.wrapped = Buffer.alloc(100).toString('base64')
+  writeFileSync(wrapped, JSON.stringify(broken))
+  await assert.rejects(Vault.open(root, unavailable, another), PasswordError)
+  const fallback = await Vault.open(root, keychain)
+  assert.equal(fallback.get(note.id).title, 'Original')
+  await fallback.setEncryption(false)
+  assert(!existsSync(wrapped))
+  assert(!existsSync(join(root, 'master.key')))
+})
+
+for (const via of ['regular', 'preview'] as const)
+  test(
+    'older connected libraries adopt the archive password on ' + via + ' unlock without changing media',
+    async (t) => {
+      const base = mkdtempSync(join(tmpdir(), 'resona-legacy-link-'))
+      t.after(() => rmSync(base, { recursive: true, force: true }))
+      const folder = join(base, 'original')
+      const profile = join(base, 'test')
+      mkdirSync(profile)
+      const original = await Vault.open(folder, keychain)
+      original.settings(original.prefs)
+      await original.setEncryption(true)
+      const legacy = original.recoveryPassword()
+      const common = ' example legacy archive password '
+      original.settings({
+        ...original.prefs,
+        repo: 'example/archive',
+        encrypted: true,
+        keys: { ...original.prefs.keys, token: 'dummy', passphrase: common },
+      })
+      assert.equal(
+        original.archivePasswordShared,
+        false,
+        'Two encrypted stores can use different passwords',
+      )
+      const e = original.put({ ...entry('meeting', 'Original', ''), status: 'ready' })
+      original.audio(e.id, 'mic-000000.flac', Buffer.from('fixture'))
+      const files = ['master.key', 'settings.box', e.id + '.box', join(e.id, 'mic-000000.flac.box')]
+      const before = files.map((name) => readFileSync(join(folder, name)))
+      const denied = { ...keychain, isAsyncEncryptionAvailable: async () => false }
+      const source = { id: e.id, root: folder, models: join(base, 'models') }
+      await assert.rejects(Vault.preview(source, profile, denied, 'incorrect', true), PasswordError)
+      assert(!Vault.hasRecovery(folder))
+      if (via === 'preview') {
+        await Vault.preview(source, profile, denied, legacy)
+        assert(!Vault.hasRecovery(folder))
+        await Vault.preview(source, profile, denied, legacy, true)
+      } else {
+        const reopened = await Vault.open(folder, keychain)
+        assert.equal(reopened.libraryPassword(), common)
+      }
+      assert(Vault.hasRecovery(folder))
+      const link = readFileSync(join(folder, '.resona-recovery'))
+      assert(!link.includes(common))
+      assert(!link.includes(legacy))
+      const trial = await Vault.preview(source, profile, denied, common)
+      assert.equal(trial.get(e.id).title, 'Original')
+      assert.equal(trial.prefs.keys.passphrase, '')
+      const regular = await Vault.open(folder, denied, common)
+      assert.equal(
+        regular.archivePasswordShared,
+        true,
+        'Opening the linked library needs just one password',
+      )
+      assert.equal(await regular.sharedPassword(), common)
+      assert.equal(regular.recoveryPassword(), common)
+      assert.deepEqual(readFileSync(join(folder, '.resona-recovery')), link)
+      assert.deepEqual(
+        files.map((name) => readFileSync(join(folder, name))),
+        before,
+      )
+    },
+  )
+
+test('dictation-only setup preserves older recordings and advanced objects across restarts', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'resona-feature-migration-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const initial = await Vault.open(root, keychain)
+  const saved = initial.put({
+    ...entry('meeting', 'Synthetic recording', ''),
+    objects: [{ id: 'existing-project', at: 0, type: 'project', title: 'Existing project' }],
+  })
+  initial.settings({ ...initial.prefs, showObjects: true, voiceNotesEnabled: false })
+  const file = join(root, 'settings.json')
+  const legacy = JSON.parse(readFileSync(file, 'utf8'))
+  delete legacy.meetingsEnabled
+  writeFileSync(file, JSON.stringify(legacy))
+  const migrated = await Vault.open(root, keychain)
+  assert.equal(recordingEnabled(migrated.prefs, 'meeting'), true)
+  assert.equal(recordingEnabled(migrated.prefs, 'note'), false)
+  assert.equal(topicEnabled(migrated.prefs, saved.objects[0]), true)
+  migrated.settings({ ...migrated.prefs, ...onboardingFeatures('dictation') })
+  const dictation = await Vault.open(root, keychain)
+  assert.equal(recordingEnabled(dictation.prefs, 'meeting'), false)
+  assert.equal(recordingEnabled(dictation.prefs, 'note'), false)
+  assert.equal(recordingEnabled(dictation.prefs, 'dictation'), true)
+  assert.equal(topicEnabled(dictation.prefs, saved.objects[0]), false)
+  assert.deepEqual(dictation.get(saved.id).objects, saved.objects)
+  for (const type of ['file', 'link'] as const)
+    assert.equal(topicEnabled(dictation.prefs, { type }), true)
+  dictation.settings({ ...dictation.prefs, showObjects: true, showTasks: true, meetingsEnabled: true })
+  const enabled = await Vault.open(root, keychain)
+  assert.equal(topicEnabled(enabled.prefs, saved.objects[0]), true)
+  assert.equal(topicEnabled(enabled.prefs, { type: 'task' }), true)
+  assert.equal(recordingEnabled(enabled.prefs, 'meeting'), true)
+  assert.equal(recordingEnabled(enabled.prefs, 'note'), false)
 })

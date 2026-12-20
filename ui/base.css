@@ -6,6 +6,10 @@
   :focus-visible {
     outline: none !important;
   }
+  /* Keyboard focus uses surface feedback; pointer activation never draws a ring. */
+  :focus-visible {
+    filter: brightness(0.9);
+  }
   button,
   input,
   select,
@@ -334,6 +338,11 @@ main {
   flex: 1;
   align-self: stretch;
   -webkit-app-region: drag;
+}
+/* Chromium can subtract scrolled no-drag rectangles from the native titlebar
+   even when their pixels are masked. The scrollport itself is not draggable. */
+.windows main > .scroll button:not(dialog *, [popover] *) {
+  -webkit-app-region: initial;
 }
 .toolbar :is(button, input, select, textarea, a, [role='button'], [contenteditable='true']) {
   -webkit-app-region: no-drag;
@@ -718,6 +727,11 @@ dialog {
   max-width: calc(100vw - 32px);
   width: 412px;
   max-height: calc(100dvh - 36px);
+}
+/* Chromium sets no-drag on the full viewport behind top-layer surfaces.
+   Reset only that exclusion, preserving the real toolbar and its buttons. */
+:root :is(dialog:modal, :popover-open)::backdrop {
+  -webkit-app-region: initial !important;
 }
 dialog::backdrop {
   background: #18192515;
@@ -1853,7 +1867,7 @@ textarea {
   color: var(--red);
 }
 .sync-state.busy .sync-glyph,
-.status-bar .job-progress svg {
+.status-bar .processing-job > svg {
   color: var(--accent-ink);
 }
 @keyframes status-in {

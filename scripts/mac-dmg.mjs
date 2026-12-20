@@ -5,13 +5,17 @@ import { tmpdir } from 'node:os'
 import { createRequire } from 'node:module'
 import { Resvg } from '@resvg/resvg-js'
 import signing from './local-signing.cjs'
+import buildChannel from './build-channel.cjs'
 
-const { version } = JSON.parse(readFileSync('package.json', 'utf8'))
 // Finder resolves the background alias by volume name. Older Resona images
 // may still be mounted when the next installer opens.
-const volume = 'Resona ' + version
-const from = resolve(process.argv[2] ?? 'release/mac.noindex/mac-arm64/Resona.app')
-const target = resolve(process.argv[3] ?? join('release', 'Resona-' + version + '-mac-arm64.dmg'))
+const { productName, output, version } = buildChannel()
+const bundleName = productName + '.app'
+const volume = productName + ' ' + version
+const from = resolve(process.argv[2] ?? join(output, 'mac-arm64', bundleName))
+const target = resolve(
+  process.argv[3] ?? join('release', productName + '-' + version + '-mac-arm64.dmg'),
+)
 if (process.platform !== 'darwin') throw Error('DMG packaging requires macOS')
 if (!target.endsWith('.dmg')) throw Error('The output must be a .dmg file')
 const run = (binary, ...args) => execFileSync(binary, args, { stdio: 'inherit' })
@@ -26,7 +30,7 @@ try {
   if (bundleVersion !== version)
     throw Error(`Expected Resona ${version}, found ${bundleVersion}. Rebuild the app before packaging.`)
   // The source is never altered. Only the staged copy is passed to the packager.
-  const app = join(stage, 'Resona.app')
+  const app = join(stage, bundleName)
   run('ditto', from, app)
   const resources = join(stage, 'resources')
   mkdirSync(resources)
@@ -70,7 +74,7 @@ globals().update(json.loads(${JSON.stringify(
         hide_extensions: [],
         symlinks: { Applications: '/Applications' },
         icon_locations: {
-          'Resona.app': [145, 174],
+          [bundleName]: [145, 174],
           Applications: [435, 174],
           // Hidden entries share one position below the canvas. Keeping them
           // out of the horizontal axis avoids shifting the background sideways
@@ -107,7 +111,7 @@ globals().update(json.loads(${JSON.stringify(
   mkdirSync(mount)
   run('hdiutil', 'attach', '-nobrowse', '-readonly', '-mountpoint', mount, target)
   try {
-    signing.verifyMacBundle(join(mount, 'Resona.app'))
+    signing.verifyMacBundle(join(mount, bundleName))
     if (!readFileSync(join(mount, '.background.tiff')).equals(readFileSync(background)))
       throw Error('The disk image contains the wrong installer artwork')
   } finally {

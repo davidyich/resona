@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto'
+import type { Head, SyncTransport } from './transport.ts'
+export type { Head } from './transport.ts'
 
 const shaPattern = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
 const manifestPath = '.resona-sync-v1'
@@ -33,13 +35,7 @@ interface Repository {
   permissions?: { push?: boolean }
 }
 
-export interface Head {
-  commit: string
-  tree: string
-  manifest?: string
-}
-
-export class GitHub {
+export class GitHub implements SyncTransport {
   private repository?: Repository
   private readonly origin: string
 
@@ -91,6 +87,10 @@ export class GitHub {
       throw new Error('Репозиторий или его основная ветка изменились во время синхронизации')
     }
     this.repository = repo
+  }
+
+  async verifyConnection(): Promise<void> {
+    await this.verifyPrivate()
   }
 
   get writeLimit(): string | undefined {

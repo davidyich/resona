@@ -1,8 +1,9 @@
 import { SilenceReminder } from './silence'
 import { t } from './i18n'
 import { spawn } from 'node:child_process'
+import { MicrophoneWindow } from './microphone-window'
 import { addAbortListener } from 'node:events'
-import { createInterface } from 'node:readline'
+import { CaptureInputs, type CaptureInput } from './capture-inputs'
 import type { Vault } from './vault'
 import type { Channel, Entry, Track, CaptureState } from './domain'
 import { encode, decode, mix, peak } from './audio'
@@ -188,7 +189,10 @@ export class Timeline {
 export class Recorder {
   readonly timeline: Timeline
   readonly state: CaptureState
-  private child
+  private inputs?: CaptureInputs
+  private resumedAt = 0
+  private window?: MicrophoneWindow
+  private attached?: Recorder
   private flushing = Promise.resolve()
   private pendingTracks = 0
   private overloaded = false
@@ -201,10 +205,9 @@ export class Recorder {
   private stopping = false
   private discarded = false
   private log: NodeJS.Timeout
-  private stopTimer?: NodeJS.Timeout
   readonly done: Promise<void>
   constructor(
-    helper: string,
+    source: string | Recorder,
     private vault: Vault,
     item: Entry,
     pid: number | number[],
@@ -213,6 +216,8 @@ export class Recorder {
     onQuiet: () => void,
     onSaved?: (item: Entry) => void,
   ) {
+    if (typeof source !== 'string' && (!source.canDictate || item.kind !== 'dictation'))
+      throw Error('Microphone stream unavailable')
     this.state = {
       entryId: item.id,
       kind: item.kind,
@@ -222,19 +227,8 @@ export class Recorder {
       mic: 0,
       system: 0,
       starting: true,
+      hasMic: item.kind !== 'meeting' || mic,
     }
-    this.child = spawn(
-      helper,
-      [
-        'record',
-        item.kind === 'meeting' ? (mic ? 'both' : 'system') : 'mic',
-        String(pid),
-        ...(vault.prefs.micId ? [vault.prefs.micId] : []),
-      ],
-      { windowsHide: true },
-    )
-    this.child.stdin.on('error', () => {})
-    this.child.stderr.resume()
     this.timeline = new Timeline((track, bytes) => {
       if (this.overloaded || this.saveFailed || this.discarded) return
       // Blocking the pipe would move the backlog into the native capture helper.
@@ -281,54 +275,119 @@ export class Recorder {
       this.state.mic *= 0.55
       this.state.system *= 0.55
     }, 100)
-    const reader = createInterface({ input: this.child.stdout })
-    reader.on('line', (line) => {
-      try {
-        const event = JSON.parse(line)
-        if (event.type === 'error') {
-          this.error = event.message
+    const ended =
+      typeof source === 'string'
+        ? this.openDevice(source, item, pid, mic)
+        : this.followMicrophone(source)
+    this.done = ended.then(async () => {
+      clearInterval(this.log)
+      const endedAt = Date.now()
+      const stopped = this.stopping || !!this.window
+      this.stopping = true
+      // End the secondary stream even when the device closes unexpectedly.
+      // Its save failure must never invalidate a successful meeting recording.
+      const attached = this.attached
+      attached?.window?.close()
+      if (attached) await attached.done.catch(() => {})
+      await this.flushing
+      if (this.discarded) return
+      this.timeline.finish()
+      await this.flushing
+      if (this.discarded) return
+      vault.update(item.id, { endedAt })
+      if (this.error || !stopped || !vault.get(item.id).tracks.length)
+        throw Error(this.error || 'Источник не передал звук или запись прервалась')
+      const channels = new Set(vault.get(item.id).tracks.map((t) => t.channel))
+      if (
+        item.kind === 'meeting' &&
+        (!channels.has('system') || (this.state.hasMic && !channels.has('mic')))
+      )
+        throw Error('Получены не все дорожки. Доступный звук сохранён.')
+    })
+  }
+  get canDictate() {
+    return (
+      this.state.kind !== 'dictation' &&
+      this.state.hasMic &&
+      !this.state.starting &&
+      !this.state.paused &&
+      !this.stopping &&
+      !this.inputs?.switching &&
+      !this.attached
+    )
+  }
+  private followMicrophone(source: Recorder) {
+    const now = performance.now()
+    this.start = now
+    this.state.starting = false
+    const offset = now - source.start - source.removed
+    this.window = new MicrophoneWindow(offset, (at, bytes) => this.audio('mic', at, bytes))
+    source.attached = this
+    return this.window.done.finally(() => {
+      if (source.attached === this) source.attached = undefined
+    })
+  }
+  private audio(channel: Channel, at: number, bytes: Buffer) {
+    if (this.state.paused || !this.start || this.error || this.discarded) return
+    try {
+      // A paused device may have buffered a final packet before handover.
+      if (at < this.resumedAt) {
+        bytes = bytes.subarray(Math.round((this.resumedAt - at) * 16) * 2)
+        if (!bytes.length) return
+        at = this.resumedAt
+      }
+      const elapsed = at - this.removed
+      this.timeline.add(channel, elapsed, bytes)
+      const amplitude = peak(bytes)
+      this.state[channel] = Math.max(this.state[channel], Math.min(1, amplitude / 15500))
+      if (this.state.kind === 'meeting' && this.vault.prefs.quietMinutes)
+        this.quiet.observe(this.state.elapsed, bytes, amplitude)
+      if (channel === 'mic') this.attached?.window?.push(elapsed, bytes)
+    } catch {
+      this.error = 'Ошибка приёма звука'
+      this.stop()
+    }
+  }
+  private openDevice(source: string, item: Entry, pid: number | number[], mic: boolean) {
+    const devices = (this.inputs = new CaptureInputs(
+      source,
+      item.kind === 'meeting',
+      (hasMic) => {
+        const now = performance.now()
+        if (this.state.starting) this.start = now
+        this.state.starting = false
+        this.state.hasMic = hasMic
+        this.state.mic = this.state.system = 0
+        return now - this.start
+      },
+      (channel, at, bytes) => this.audio(channel, at, bytes),
+      (message) => {
+        this.error = message
+        this.stop()
+      },
+    ))
+    void devices
+      .open({ pid, mic: item.kind !== 'meeting' || mic, micId: this.vault.prefs.micId })
+      .catch((error) => {
+        if (!this.stopping) {
+          this.error = error.message
           this.stop()
         }
-        if (event.type === 'ready') {
-          this.state.starting = false
-          this.start = performance.now()
-        }
-        if (event.type !== 'audio' || this.state.paused || !this.start || this.error || this.discarded)
-          return
-        const bytes = Buffer.from(event.data, 'base64')
-        const channel = event.channel as Channel
-        this.timeline.add(channel, event.at - this.removed, bytes)
-        const amplitude = peak(bytes)
-        this.state[channel] = Math.max(this.state[channel], Math.min(1, amplitude / 15500))
-        if (item.kind === 'meeting' && vault.prefs.quietMinutes)
-          this.quiet.observe(this.state.elapsed, bytes, amplitude)
-      } catch {
-        this.error = 'Ошибка приёма звука'
-        this.stop()
-      }
-    })
-    this.child.on('error', (e) => {
-      this.error = e.message
-    })
-    this.done = new Promise<void>((resolve) => this.child.once('close', () => resolve())).then(
-      async () => {
-        clearInterval(this.log)
-        clearTimeout(this.stopTimer)
-        reader.close()
-        const endedAt = Date.now()
-        await this.flushing
-        if (this.discarded) return
-        this.timeline.finish()
-        await this.flushing
-        if (this.discarded) return
-        vault.update(item.id, { endedAt })
-        if (this.error || !this.stopping || !vault.get(item.id).tracks.length)
-          throw Error(this.error || 'Источник не передал звук или запись прервалась')
-        const channels = new Set(vault.get(item.id).tracks.map((t) => t.channel))
-        if (item.kind === 'meeting' && (!channels.has('system') || (mic && !channels.has('mic'))))
-          throw Error('Получены не все дорожки. Доступный звук сохранён.')
-      },
-    )
+      })
+    return devices.done
+  }
+  async switchInput(next: CaptureInput) {
+    if (!this.inputs || this.state.starting || this.stopping || this.state.kind === 'dictation')
+      throw Error(t('Запись недоступна.', 'Recording unavailable.'))
+    if (!next.mic && (this.attached || this.state.kind === 'note'))
+      throw Error(
+        t(
+          'Для диктовки и голосовой заметки нужен микрофон.',
+          'Voice notes and dictation need a microphone.',
+        ),
+      )
+    await this.inputs.open(next)
+    this.keep()
   }
   keep() {
     this.state.quiet = undefined
@@ -338,9 +397,15 @@ export class Recorder {
     if (!this.start || this.stopping) return
     this.keep()
     if (this.state.paused) {
-      this.removed += performance.now() - this.pausedAt
+      const now = performance.now()
+      this.removed += now - this.pausedAt
+      this.resumedAt = now - this.start
+      this.window?.resume(now - this.start)
       this.pausedAt = 0
-    } else this.pausedAt = performance.now()
+    } else {
+      this.attached?.window?.close()
+      this.pausedAt = performance.now()
+    }
     this.state.paused = !this.state.paused
   }
   discard() {
@@ -352,11 +417,9 @@ export class Recorder {
   stop() {
     if (this.stopping) return
     this.stopping = true
-    if (this.child.exitCode !== null || this.child.signalCode !== null) return
-    this.child.stdin.end('stop\n')
-    this.stopTimer = setTimeout(() => {
-      if (this.child.exitCode === null && this.child.signalCode === null) this.child.kill()
-    }, 4000).unref()
+    if (this.window) return this.window.stop(performance.now() - this.start)
+    this.attached?.stop()
+    this.inputs?.stop()
   }
 }
 async function saveTrack(vault: Vault, id: string, track: Track, bytes: Buffer, signal?: AbortSignal) {

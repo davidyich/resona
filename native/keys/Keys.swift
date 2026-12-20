@@ -25,6 +25,7 @@ var captureKeys = Set<Int>()
 var functionKeys = Set<Int>()
 var typingKeys = Set<Int>()
 var targets = [Int: (pid_t, AXUIElement?)]()
+let insertion = TextInsertion()
 
 func send(_ message: String) {
     FileHandle.standardOutput.write(Data((message + "\n").utf8))
@@ -68,6 +69,7 @@ func handle(
 ) -> Unmanaged<CGEvent>? {
     let passed = Unmanaged.passUnretained(event)
     if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+        insertion.cancel()
         if let port = tap { CGEvent.tapEnable(tap: port, enable: true) }
         held = false
         swallowed.removeAll()
@@ -79,6 +81,11 @@ func handle(
     // The paste posted after dictation must not trigger the configured shortcut.
     if event.getIntegerValueField(.eventSourceUnixProcessID) == Int64(getpid()) { return passed }
 
+    if type == .leftMouseDown || type == .rightMouseDown || type == .otherMouseDown || type == .scrollWheel {
+        insertion.cancel()
+        return passed
+    }
+    if type == .keyDown { insertion.cancel() }
     let code = Int(event.getIntegerValueField(.keyboardEventKeycode))
     let isFn = type == .flagsChanged && code == fnKey
     if code == fnKey && !isFn { return passed }
@@ -157,42 +164,18 @@ func handle(
 }
 
 func insert(_ line: String) {
-    let parts = line.split(separator: " ", maxSplits: 1)
-    guard parts.count == 2, let id = Int(parts[0]), let data = Data(base64Encoded:String(parts[1])),
-          let text = String(data:data, encoding:.utf8),
-          let (pid,element) = targets.removeValue(forKey:id), pid > 0,
-          NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
-          element == nil || element == focused(),
-          let down = CGEvent(keyboardEventSource:nil,virtualKey:9,keyDown:true),
-          let up = CGEvent(keyboardEventSource:nil,virtualKey:9,keyDown:false) else {
-        send("miss"); return
-    }
-    let board = NSPasteboard.general
-    let previous = (board.pasteboardItems ?? []).map { item -> NSPasteboardItem in
-        let copy = NSPasteboardItem()
-        for type in item.types {
-            if let bytes = item.data(forType:type) { copy.setData(bytes,forType:type) }
-        }
-        return copy
-    }
-    board.clearContents()
-    board.setString(text, forType:.string)
-    let change = board.changeCount
-    down.flags = .maskCommand
-    up.flags = .maskCommand
-    down.post(tap:.cghidEventTap)
-    up.post(tap:.cghidEventTap)
-    DispatchQueue.main.asyncAfter(deadline:.now()+0.65) {
-        if board.changeCount == change {
-            board.clearContents()
-            if !previous.isEmpty { board.writeObjects(previous) }
-        }
-    }
+    let parts = line.split(separator: " ")
+    guard (parts.count == 2 || parts.count == 3), let id = Int(parts[0]),
+          let (pid, element) = targets.removeValue(forKey: id), pid > 0 else { send("miss"); return }
+    let mode = parts.count == 3 ? String(parts[1]) : "instant"
+    guard mode == "instant" || mode == "animated", let data = Data(base64Encoded: String(parts.last!)),
+          let text = String(data: data, encoding: .utf8), !text.isEmpty else { send("miss"); return }
+    insertion.insert(text, pid: pid, element: element, animated: mode == "animated")
 }
-
 func command(_ line: String) {
     let parts = line.split(separator: " ")
     if parts.first == "listen" {
+        insertion.cancel()
         let next: Shortcut?
         if parts.count == 5, let code = Int(parts[1]), let mask = Int(parts[2]), let handsFree = Int(parts[3]), let handsFreeMask = Int(parts[4]) {
             next = Shortcut(code: code, mask: mask, handsFree: handsFree, handsFreeMask: handsFreeMask)
@@ -201,6 +184,7 @@ func command(_ line: String) {
         }
         if shortcut != next { cancelHold(); shortcut = next }
     } else if parts.first == "capture" {
+        insertion.cancel()
         cancelHold()
         if parts.count == 3, let session = Int(parts[1]), let pid = pid_t(parts[2]) {
             capture = Capture(session: session, pid: pid)
@@ -212,50 +196,61 @@ func command(_ line: String) {
     }
 }
 
-let args = Array(CommandLine.arguments.dropFirst())
-let requesting = args.first == "--request"
-let probing = requesting || args.first == "--probe"
-guard AXIsProcessTrusted() else {
-    if requesting {
-        let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
-        _ = AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
-    }
-    send("denied accessibility")
-    exit(2)
-}
-let mask: CGEventMask = (1 << CGEventType.keyDown.rawValue)
-    | (1 << CGEventType.keyUp.rawValue)
-    | (1 << CGEventType.flagsChanged.rawValue)
-tap = CGEvent.tapCreate(
-    tap: .cgSessionEventTap,
-    place: .headInsertEventTap,
-    options: .defaultTap,
-    eventsOfInterest: mask,
-    callback: handle,
-    userInfo: nil
-)
-guard let port = tap else {
-    let inputDenied = !CGPreflightListenEventAccess()
-    if requesting && inputDenied { _ = CGRequestListenEventAccess() }
-    send(inputDenied ? "denied input" : "denied failed")
-    exit(2)
-}
-if probing { send("ready"); exit(0) }
-if args.count == 3 {
-    captureKeys = Set(args[0].split(separator: ",").compactMap { Int($0) })
-    functionKeys = Set(args[1].split(separator: ",").compactMap { Int($0) })
-    typingKeys = Set(args[2].split(separator: ",").compactMap { Int($0) })
-}
-CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(kCFAllocatorDefault,port,0), .commonModes)
-CGEvent.tapEnable(tap:port,enable:true)
-DispatchQueue.global().async {
-    while let line = autoreleasepool(invoking: { readLine() }) {
-        // Keep at most one pending insertion and let the pipe apply backpressure.
-        DispatchQueue.main.sync {
-            autoreleasepool { command(line) }
+@main
+struct KeysProgram {
+    static func main() {
+        let args = Array(CommandLine.arguments.dropFirst())
+        let requesting = args.first == "--request"
+        let probing = requesting || args.first == "--probe"
+        guard AXIsProcessTrusted() else {
+            if requesting {
+                let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
+                _ = AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
+            }
+            send("denied accessibility")
+            exit(2)
         }
+        let mask: CGEventMask = (1 << CGEventType.keyDown.rawValue)
+            | (1 << CGEventType.keyUp.rawValue)
+            | (1 << CGEventType.flagsChanged.rawValue)
+            | (1 << CGEventType.leftMouseDown.rawValue)
+            | (1 << CGEventType.rightMouseDown.rawValue)
+            | (1 << CGEventType.otherMouseDown.rawValue)
+            | (1 << CGEventType.scrollWheel.rawValue)
+        tap = CGEvent.tapCreate(
+            tap: .cgSessionEventTap,
+            place: .headInsertEventTap,
+            options: .defaultTap,
+            eventsOfInterest: mask,
+            callback: handle,
+            userInfo: nil
+        )
+        guard let port = tap else {
+            let inputDenied = !CGPreflightListenEventAccess()
+            if requesting && inputDenied { _ = CGRequestListenEventAccess() }
+            send(inputDenied ? "denied input" : "denied failed")
+            exit(2)
+        }
+        if probing { send("ready"); exit(0) }
+        if args.count == 3 {
+            captureKeys = Set(args[0].split(separator: ",").compactMap { Int($0) })
+            functionKeys = Set(args[1].split(separator: ",").compactMap { Int($0) })
+            typingKeys = Set(args[2].split(separator: ",").compactMap { Int($0) })
+        }
+        CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(kCFAllocatorDefault,port,0), .commonModes)
+        CGEvent.tapEnable(tap:port,enable:true)
+        DispatchQueue.global().async {
+            while let line = autoreleasepool(invoking: { readLine() }) {
+                // Keep at most one pending insertion and let the pipe apply backpressure.
+                DispatchQueue.main.sync {
+                    autoreleasepool { command(line) }
+                }
+            }
+            DispatchQueue.main.sync { insertion.shutdown() }
+            exit(0)
+        }
+        send("ready")
+        CFRunLoopRun()
+
     }
-    exit(0)
 }
-send("ready")
-CFRunLoopRun()

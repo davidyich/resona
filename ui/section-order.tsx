@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { GripVertical } from 'lucide-react'
 import { sectionFlags, visibleSections, type LibrarySection, type Preferences } from '../desktop/domain'
 import { t } from '../desktop/i18n'
+import { BetaBadge } from './beta-badge'
 import { Toggle } from './common'
 
 export function SectionOrder({
@@ -43,10 +44,10 @@ export function SectionOrder({
       ),
     ],
     objects: [
-      t('Объекты', 'Objects'),
+      t('Расширенные объекты', 'Advanced objects'),
       t(
-        'Люди, проекты и термины из записей и связи между ними.',
-        'People, projects and terms from your recordings and their connections.',
+        'Люди, проекты, термины, факты, свои типы и связи между ними.',
+        'People, projects, terms, facts, custom types, and their relationships.',
       ),
     ],
   }
@@ -117,7 +118,10 @@ export function SectionOrder({
           </div>
         )}
         <span>
-          <strong>{title}</strong>
+          <strong>
+            {title}
+            {id === 'objects' && <BetaBadge />}
+          </strong>
           <small>{description}</small>
         </span>
         {flag ? (

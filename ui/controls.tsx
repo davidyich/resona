@@ -104,7 +104,7 @@ function setNativeValue(element: HTMLInputElement | HTMLSelectElement, value: st
   )
 }
 
-function usePanel(open: boolean, close: () => void) {
+export function usePanel(open: boolean, close: () => void) {
   const group = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   const panel = useRef<HTMLDivElement>(null)
@@ -129,7 +129,10 @@ function usePanel(open: boolean, close: () => void) {
       popup.style.maxWidth = `${availableWidth}px`
       popup.style.minWidth = `${Math.min(rect.width, availableWidth)}px`
       const width = popup.offsetWidth
-      const naturalHeight = popup.scrollHeight
+      const scroller = popup.querySelector('.rs-popover-scroll')
+      const naturalHeight = scroller
+        ? scroller.scrollHeight + popup.clientHeight - scroller.clientHeight
+        : popup.scrollHeight
       const below = bottom - Math.max(rect.bottom, y) - inset - gap
       const above = Math.min(rect.top, bottom) - y - inset - gap
       const upward = below < naturalHeight && above > below
@@ -378,32 +381,34 @@ export function Select({
         aria-labelledby={labelledBy}
         className="rs-popover rs-options"
       >
-        {options.map((option, index) => (
-          <div
-            key={index}
-            id={`${listId}-${index}`}
-            role="option"
-            aria-disabled={option.disabled || undefined}
-            aria-selected={selected === index}
-            data-active={active === index || undefined}
-            onPointerMove={() => {
-              if (!option.disabled) setActive(index)
-            }}
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={(event) => {
-              // A surrounding label would forward this click to the trigger and reopen the menu.
-              event.preventDefault()
-              activate(index)
-            }}
-          >
-            {open && optionIcon?.(option.value)}
-            <span>
-              {option.label}
-              {open && optionDetail?.(option.value)}
-            </span>
-            {selected === index && <Check size={15} aria-hidden="true" />}
-          </div>
-        ))}
+        <div className="rs-popover-scroll" role="presentation">
+          {options.map((option, index) => (
+            <div
+              key={index}
+              id={`${listId}-${index}`}
+              role="option"
+              aria-disabled={option.disabled || undefined}
+              aria-selected={selected === index}
+              data-active={active === index || undefined}
+              onPointerMove={() => {
+                if (!option.disabled) setActive(index)
+              }}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={(event) => {
+                // A surrounding label would forward this click to the trigger and reopen the menu.
+                event.preventDefault()
+                activate(index)
+              }}
+            >
+              {open && optionIcon?.(option.value)}
+              <span>
+                {option.label}
+                {open && optionDetail?.(option.value)}
+              </span>
+              {selected === index && <Check size={15} aria-hidden="true" />}
+            </div>
+          ))}
+        </div>
       </div>
     </div>
   )
@@ -681,6 +686,74 @@ function DatePanel({
   )
 }
 
+/** A date label opens the app calendar directly, without an intermediate input dialog. */
+export function DatePopover({
+  value,
+  onChange,
+  children,
+  className = '',
+  disabled,
+  label,
+}: {
+  value: string
+  onChange: (value: string) => void
+  children: ReactNode
+  className?: string
+  disabled?: boolean
+  label: string
+}) {
+  const [open, setOpen] = useState(false)
+  const { group, trigger, panel } = usePanel(open, () => setOpen(false))
+  const panelId = useId()
+  useEffect(() => {
+    if (!open) return
+    panel.current
+      ?.querySelector<HTMLButtonElement>('[data-date][tabindex="0"]')
+      ?.focus({ preventScroll: true })
+  }, [open])
+  return (
+    <div ref={group} className="rs-control rs-date-label">
+      <button
+        ref={trigger}
+        type="button"
+        className={className}
+        disabled={disabled}
+        aria-label={label}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-controls={panelId}
+        onClick={() => setOpen(!open)}
+      >
+        {children}
+      </button>
+      <div
+        ref={panel}
+        id={panelId}
+        className="rs-popover rs-date-popover"
+        popover="manual"
+        role="dialog"
+        aria-label={t('Дата и время', 'Date and time')}
+      >
+        <div className="rs-popover-scroll">
+          {open && (
+            <DatePanel
+              value={value}
+              dateOnly={false}
+              panelId={panelId}
+              panelRef={panel}
+              choose={(next) => {
+                onChange(next)
+                setOpen(false)
+                trigger.current?.focus({ preventScroll: true })
+              }}
+            />
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export function DateTime({
   value,
   defaultValue,
@@ -827,16 +900,18 @@ export function DateTime({
         role="dialog"
         aria-label={dateOnly ? t('Дата', 'Date') : t('Дата и время', 'Date and time')}
       >
-        {open && (
-          <DatePanel
-            value={iso}
-            choose={choose}
-            panelId={panelId}
-            panelRef={panel}
-            dateOnly={dateOnly}
-            minDay={dateOnly && typeof min === 'string' ? min : undefined}
-          />
-        )}
+        <div className="rs-popover-scroll">
+          {open && (
+            <DatePanel
+              value={iso}
+              choose={choose}
+              panelId={panelId}
+              panelRef={panel}
+              dateOnly={dateOnly}
+              minDay={dateOnly && typeof min === 'string' ? min : undefined}
+            />
+          )}
+        </div>
       </div>
     </div>
   )
@@ -873,27 +948,29 @@ export function ActionMenu({
         role="menu"
         aria-label={label}
       >
-        {open &&
-          items.map(({ text, icon, detail, run }) => (
-            <button
-              key={text}
-              role="menuitem"
-              onClick={() => {
-                setOpen(false)
-                run()
-              }}
-            >
-              {icon}
-              {detail ? (
-                <span>
-                  {text}
-                  {detail}
-                </span>
-              ) : (
-                text
-              )}
-            </button>
-          ))}
+        <div className="rs-popover-scroll" role="presentation">
+          {open &&
+            items.map(({ text, icon, detail, run }) => (
+              <button
+                key={text}
+                role="menuitem"
+                onClick={() => {
+                  setOpen(false)
+                  run()
+                }}
+              >
+                {icon}
+                {detail ? (
+                  <span>
+                    {text}
+                    {detail}
+                  </span>
+                ) : (
+                  text
+                )}
+              </button>
+            ))}
+        </div>
       </div>
     </div>
   )

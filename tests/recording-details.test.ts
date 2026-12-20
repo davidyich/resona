@@ -85,6 +85,33 @@ test('capture finish waits for attachments, preserves last input, and keeps orig
   assert.equal(readFileSync(original, 'utf8'), 'original document')
 })
 
+test('editing a Markdown attachment preserves its object, encoding and library encryption', async (t) => {
+  const { root, vault, id, details } = await fixture(t)
+  const source = '\ufeff# Heading\r\n\r\n| A | B |\r\n| --- | --- |\r\n| 1 | 2 |\r\n'
+  await details.attach([{ name: 'notes.md', bytes: Buffer.from(source) }], 10)
+  await details.finish()
+  const current = vault.update(id, { status: 'ready' })
+  const topic = current.objects[0]
+  const file = topic.file!
+  const before = vault.readMarkdownAttachment(id, file.id)
+  assert.equal(before.text, source)
+  await vault.setEncryption(true)
+  vault.update(id, { title: 'Updated recording' })
+  assert.throws(() => vault.saveMarkdownAttachment(id, file.id, before.revision, 'stale'))
+  const { revision } = vault.readMarkdownAttachment(id, file.id)
+  const change = source.slice(1).replaceAll('\r\n', '\n').replace('| 1 | 2 |', '| 3 | 4 |')
+  assert.equal(vault.saveMarkdownAttachment(id, file.id, revision, change), true)
+  const next = await Vault.open(root, keychain)
+  const edited = next.get(id).objects[0]
+  assert.equal(edited.id, topic.id)
+  assert.equal(edited.file!.name, file.name)
+  assert.equal(
+    next.readMarkdownAttachment(id, edited.file!.id).text,
+    source.replace('| 1 | 2 |', '| 3 | 4 |'),
+  )
+  assert.equal(existsSync(join(root, id, 'attachment-' + file.id + '.bin.box')), false)
+})
+
 test('discard removes unpublished drafts, audio and files, even when another batch is starting', async (t) => {
   const { root, vault, id, details } = await fixture(t)
   details.edit({ notes: 'Keep this private' })
@@ -134,4 +161,15 @@ test('web links keep punctuation in paths and exclude credentials, non-web schem
     'https://host/\nabc',
   ])
     assert.equal(validWebLink(value), false)
+})
+
+test('closing a capture flushes the pending draft and rejects late edits', async (t) => {
+  const { vault, id, details } = await fixture(t)
+  details.edit({ title: 'Weekly', notes: 'First draft' })
+  details.edit({ notes: 'Edited by hand.' })
+  await details.finish()
+  vault.update(id, { status: 'pending' })
+  assert.throws(() => details.edit({ notes: 'Late edit' }))
+  assert.equal(vault.get(id).title, 'Weekly')
+  assert.equal(vault.get(id).recordingNotes, 'Edited by hand.')
 })

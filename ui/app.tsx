@@ -1,4 +1,6 @@
 import { mergeChanges, type EntryChanges } from '../desktop/library-updates'
+import { BetaBadge } from './beta-badge'
+import { engineLabel } from '../speech/backend'
 import { noSpeechMessage } from '../desktop/domain'
 import { UnlockLibrary } from './library-encryption'
 import { Spinner } from './spinner'
@@ -9,12 +11,12 @@ import { ActionMenu, Segments } from './controls'
 import { ImportQueueBar } from './import-queue'
 import { LanguagePicker } from './language'
 import { setupHints } from './hints'
+import { observeMenuBlur } from './floating-surfaces'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   Settings as Gear,
   CircleHelp,
-  PanelLeft,
   Minus,
   Maximize2,
   ArrowLeft,
@@ -49,6 +51,10 @@ import {
   type Snapshot,
   transcript,
   visibleSections,
+  sectionFlags,
+  type LibrarySection,
+  onboardingFeatures,
+  recordingEnabled,
 } from '../desktop/domain'
 import { topicEnabled, type TopicOccurrence } from '../desktop/objects'
 import { Access, Settings, type SettingsTab } from './settings'
@@ -58,7 +64,6 @@ import {
   Mark,
   Wave,
   kindName,
-  modelNames,
   time,
   stamp,
   act,
@@ -84,10 +89,14 @@ import {
 import { useBrowserNavigation } from './navigation'
 import { TasksView } from './tasks'
 import { ModelSetup } from './model-setup'
+import { AccessGuide } from './access-guide'
+import { rememberGuide, resumeGuide, type GuideLocation } from './setup-guide'
 import './workspace.css'
 import { DictationList, DictationDetail } from './dictations'
+import { recordingDescription } from '../desktop/recording-description'
+import { SearchResults } from './search-results'
 import { pendingItems } from './suggestions'
-import { AssistantBar } from './assistant-bar'
+import { AssistantBar, type AssistantHandle } from './assistant-bar'
 import type { SearchHit } from '../desktop/retrieval'
 import { saveTopic } from './topic-actions'
 import './library.css'
@@ -95,10 +104,12 @@ import { applyAppearance } from './appearance'
 import './appearance.css'
 import './settings-controls.css'
 import './scroll-edges.css'
+import './glass-checkbox.css'
 import { Support, WhatsNew } from './support'
 import { hasSearchableRecordings, recordingFilters, resolveRecordingFilter } from './library-filters'
 
 const screens = () => ({
+  search: t('Результаты поиска', 'Search results'),
   vocabulary: t('Словарь', 'Dictionary'),
   all: t('Все записи', 'All recordings'),
   summaries: t('Выжимки', 'Summaries'),
@@ -125,75 +136,104 @@ const status = () => ({
   pending: t('Ожидает расшифровки', 'Awaiting transcription'),
   ready: '',
 })
-function DictationTools({ s, settings }: { s: Snapshot; settings: (tab: SettingsTab) => void }) {
+function DictationTools({
+  s,
+  settings,
+  setup,
+}: {
+  s: Snapshot
+  settings: (tab: SettingsTab) => void
+  setup: () => void
+}) {
+  const empty = !s.entries.some((e) => e.kind === 'dictation' && !e.deleted && e.status !== 'recording')
   const key = shortcutLabel(s.prefs.hotkey, s.mac)
   const model = s.prefs.dictation
   const installed = s.models.some((item) => item.id === model && item.installed)
   const mic = !s.mac || s.permissions.mic === 'granted' || s.verified.mic
   const listen = s.prefs.listen
-  const global = listen && s.permissions.hook
-  const recording = s.active?.kind === 'dictation'
+  const needsShortcut = !s.permissions.shortcutsReserved && !(listen && s.permissions.hook)
+  const needsSetup = needsShortcut || !mic || !installed
+  const recording = s.dictationId
+  const unavailable = s.active?.paused
+    ? t('Сначала возобновите запись', 'Resume the recording first')
+    : s.active?.hasMic === false
+      ? t('Встреча записывается без микрофона', 'This meeting is recording without a microphone')
+      : undefined
   return (
-    <section className="dictation-tools">
+    <section className={empty ? 'empty dictation-empty' : 'dictation-tools'}>
+      {empty && (
+        <>
+          <Wave large />
+          <h2>
+            {recording
+              ? t('Говорите…', 'Listening…')
+              : t('Здесь появятся ваши диктовки', 'Your dictations will appear here')}
+          </h2>
+          <p>
+            {recording
+              ? t(
+                  'Когда закончите, нажмите «Завершить диктовку».',
+                  'Click Finish dictation when you’re done.',
+                )
+              : needsSetup
+                ? t(
+                    'Проверьте микрофон, настройте клавиши и попробуйте продиктовать первую фразу.',
+                    'Check your microphone, set up shortcuts and try your first dictation.',
+                  )
+                : t(
+                    'Надиктуйте пару фраз. Здесь можно будет прослушать запись и скопировать текст.',
+                    'Dictate a few words. You can play back the recording and copy the text here.',
+                  )}
+          </p>
+        </>
+      )}
       <div className="dictation-actions">
-        <button
-          className="dictation-help"
-          onClick={() => settings('access')}
-          data-hint={t('Настроить клавиши диктовки', 'Customize shortcuts')}
-        >
-          <span>
-            {t('Удерживайте', 'Hold')} <kbd>{key}</kbd>
-          </span>
-          <span>
-            {t('Без рук', 'Hands-free')} <kbd>{shortcutLabel(s.prefs.handsFreeHotkey, s.mac)}</kbd>
-          </span>
-        </button>
+        {needsSetup ? null : s.permissions.shortcutsReserved ? (
+          !empty && <span>{t('Диктовка в Resona Test', 'Dictation in Resona Test')}</span>
+        ) : (
+          <button
+            className="dictation-help"
+            onClick={() => settings('access')}
+            data-hint={t('Настроить клавиши диктовки', 'Customize shortcuts')}
+          >
+            <span>
+              {t('Удерживайте', 'Hold')} <kbd>{key}</kbd>
+            </span>
+            <span>
+              {t('Без рук', 'Hands-free')} <kbd>{shortcutLabel(s.prefs.handsFreeHotkey, s.mac)}</kbd>
+            </span>
+          </button>
+        )}
         {recording ? (
-          <button className="primary" onClick={act({ op: 'stop' })}>
-            {t('Завершить', 'Finish')}
+          <button className="primary" onClick={act({ op: 'stopDictation', id: recording })}>
+            {t('Завершить диктовку', 'Finish dictation')}
           </button>
         ) : installed && mic ? (
           <button
             className="primary"
-            disabled={!!s.active}
+            disabled={!!unavailable}
             onClick={act({ op: 'dictate' })}
-            data-hint={t(
-              'Сохранит текст в диктовках без вставки в другие приложения',
-              'Saves to Dictations without pasting into other apps',
-            )}
+            data-hint={
+              unavailable ??
+              t(
+                'Сохранит текст в диктовках без вставки в другие приложения',
+                'Saves to Dictations without pasting into other apps',
+              )
+            }
           >
             <Mic size={15} />
             {t('Диктовать здесь', 'Dictate here')}
           </button>
         ) : null}
       </div>
-      {(!global || !mic || !installed) && (
+      {!recording && (needsSetup || empty) && (
         <div className="dictation-fixes">
-          {!global && (
-            <button className="secondary" onClick={() => settings('access')}>
-              {!listen
-                ? t('Включить горячую клавишу', 'Enable shortcut')
-                : s.permissions.issue === 'input'
-                  ? t('Разрешить мониторинг ввода', 'Allow Input Monitoring')
-                  : s.mac && s.permissions.issue === 'accessibility'
-                    ? t('Настроить доступ', 'Set up access')
-                    : t('Проверить клавиши', 'Check shortcuts')}
-              <ArrowUpRight size={14} />
-            </button>
-          )}
-          {!mic && (
-            <button className="secondary" onClick={() => settings('access')}>
-              {t('Разрешить микрофон', 'Allow microphone')}
-              <ArrowUpRight size={14} />
-            </button>
-          )}
-          {!installed && (
-            <button className="secondary" onClick={() => settings('voice')}>
-              {t('Скачать ', 'Download ')}
-              {modelNames[model]}
-              <ArrowUpRight size={14} />
-            </button>
-          )}
+          <button
+            className={needsSetup && !(installed && mic) ? 'primary' : 'secondary'}
+            onClick={setup}
+          >
+            {t('Настроить по шагам', 'Step-by-step setup')}
+          </button>
         </div>
       )}
     </section>
@@ -215,6 +255,7 @@ function List({
 }) {
   const player = useAudioPlayer()
   const statuses = status()
+  const kind = importKind(s, page)
   const available = new Set(s.media)
   const [playing, play] = useState('')
   const entries = s.entries.filter(
@@ -269,34 +310,27 @@ function List({
                   ? t('Заметок пока нет', 'No notes yet')
                   : t('Здесь появятся ваши записи', 'Your recordings will appear here')}
             </h2>
-            <p>
-              {t(
-                'Начните запись в боковом меню или перетащите сюда аудиофайл.',
-                'Record from the sidebar or drop an audio file here.',
-              )}
-            </p>
-            <button
-              className="secondary"
-              onClick={act({ op: 'import', kind: page === 'note' ? 'note' : 'meeting' })}
-            >
-              <Upload />
-              {t('Загрузить файл', 'Import file')}
-            </button>
+            {kind && (
+              <>
+                {' '}
+                <p>
+                  {t(
+                    'Начните запись в боковом меню или перетащите сюда аудиофайл.',
+                    'Record from the sidebar or drop an audio file here.',
+                  )}
+                </p>
+                <button className="secondary" onClick={act({ op: 'import', kind })}>
+                  <Upload />
+                  {t('Загрузить файл', 'Import file')}
+                </button>
+              </>
+            )}
           </div>
         )
       )}
       <audio ref={player} onEnded={() => play('')} onPause={() => play('')} />
       {entries.map((e, i) => {
-        const preview = (
-          e.notes ||
-          e.recordingNotes ||
-          (e.segments.length
-            ? e.segments
-                .slice(0, 12)
-                .map((s) => s.text)
-                .join(' ')
-            : translateMessage(e.message || ''))
-        ).slice(0, 600)
+        const preview = recordingDescription(e)
         const dateLabel = date(e.createdAt)
         return (
           <div key={e.id} className="list-item">
@@ -308,7 +342,7 @@ function List({
             <article>
               <button className="text-button" onClick={() => open(e.id)}>
                 <strong>{e.title}</strong>
-                {preview && <span>{preview}</span>}
+                {preview && <span className="recording-description">{preview}</span>}
               </button>
               <div className="meta">
                 {available.has(e.id) && e.status !== 'recording' && e.status !== 'importing' && (
@@ -325,20 +359,11 @@ function List({
                   </PlaybackButton>
                 )}
                 <span>{stamp(e.createdAt)}</span>
-                {e.dayKey ? (
-                  <span className="kind summary-kind">
-                    <CalendarDays size={15} />
-                    {e.digestKey?.startsWith('weekly/')
-                      ? t('Итоги недели', 'Weekly summary')
-                      : t('Итоги дня', 'Daily summary')}
-                    {!!e.summarySources?.length &&
-                      ' · ' + t('Встреч', 'Meetings') + ' ' + e.summarySources.length}
+                <KindIcon entry={e} />
+                {!!e.summarySources?.length && (
+                  <span>
+                    {t('Встреч', 'Meetings')} · {e.summarySources.length}
                   </span>
-                ) : (
-                  <KindIcon kind={e.kind} />
-                )}
-                {e.source === 'Импорт' && e.status !== 'importing' && (
-                  <span className="import-origin">{t('Импортировано', 'Imported')}</span>
                 )}
                 <ReviewButton entry={e} s={s} review={review} />
                 {e.syncConflictOf && <span>{t('Вторая версия', 'Conflict copy')}</span>}
@@ -397,6 +422,19 @@ function List({
     </>
   )
 }
+function SidebarIcon() {
+  // A single silhouette keeps the divider inside the frame at fractional display scales.
+  return (
+    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
+      <path
+        fillRule="evenodd"
+        d="M3.25 1h9.5A2.25 2.25 0 0 1 15 3.25v9.5A2.25 2.25 0 0 1 12.75 15h-9.5A2.25 2.25 0 0 1 1 12.75v-9.5A2.25 2.25 0 0 1 3.25 1Z
+           M3.25 2.25h2v11.5h-2a1 1 0 0 1-1-1v-9.5a1 1 0 0 1 1-1Z
+           M6.5 2.25h6.25a1 1 0 0 1 1 1v9.5a1 1 0 0 1-1 1H6.5Z"
+      />
+    </svg>
+  )
+}
 function FrameButtons({ setup = false, quit = false }: { setup?: boolean; quit?: boolean }) {
   return (
     <div className="frame-buttons">
@@ -423,6 +461,17 @@ function FrameButtons({ setup = false, quit = false }: { setup?: boolean; quit?:
 function ProcessingStatus({ s }: { s: Snapshot }) {
   const id = s.queue.find((id) => id !== s.imports?.entryId)
   const analyzing = s.analyzing.filter((id) => id !== s.imports?.entryId)
+  const device = id ? s.transcriptionDevices?.[id] : undefined
+  const stage = device?.stage
+  const label =
+    stage === 'preparing'
+      ? t('Подготовка звука', 'Preparing audio')
+      : stage === 'speech'
+        ? t('Поиск речи', 'Detecting speech')
+        : stage === 'speakers'
+          ? t('Разделение реплик', 'Separating voices')
+          : t('Расшифровка', 'Transcribing')
+  const compute = device && !stage ? (device.gpu ? engineLabel(device) + ' + CPU' : 'CPU') : ''
   const download = Object.values(s.downloads)[0]
   type Job = { text: string; id?: string; phase?: 'transcribing' | 'analyzing' }
   const jobs: Job[] = [
@@ -431,7 +480,7 @@ function ProcessingStatus({ s }: { s: Snapshot }) {
           {
             id,
             phase: 'transcribing' as const,
-            text: t('Расшифровка', 'Transcribing') + ' ' + (s.progress[id] ?? 0) + '%',
+            text: label + ' ' + (s.progress[id] ?? 0) + '%' + (compute ? ' · ' + compute : ''),
           },
         ]
       : []),
@@ -446,7 +495,22 @@ function ProcessingStatus({ s }: { s: Snapshot }) {
       : []),
   ]
   const title = (job: Job) => s.entries.find((entry) => entry.id === job.id)?.title
-  const hint = jobs.map((job) => [job.text, title(job)].filter(Boolean).join(' · ')).join('\n')
+  const describe = (job: Job) =>
+    [
+      job.text,
+      job.phase === 'transcribing' && device && !stage && device.device,
+      job.phase === 'transcribing' &&
+        device?.fallback &&
+        (device.fallback === 'cuda'
+          ? t('CUDA недоступна, используем резервный режим', 'CUDA unavailable, using fallback')
+          : device.fallback === 'unavailable'
+            ? t('Видеокарта недоступна', 'No compatible GPU available')
+            : t('Vulkan не ответил, продолжаем на CPU', 'Vulkan failed, continuing on CPU')),
+      title(job),
+    ]
+      .filter(Boolean)
+      .join(' · ')
+  const hint = jobs.map(describe).join('\n')
   if (!jobs.length) return null
   return (
     <span className="job-progress">
@@ -461,7 +525,11 @@ function ProcessingStatus({ s }: { s: Snapshot }) {
           .join(': ')
         return (
           <span className="processing-job" key={job.id ? job.phase + ':' + job.id : index}>
-            {job.id && job.phase ? (
+            {!job.phase && <Spinner size={13} />}
+            <span className="processing-label" role="status" data-hint={describe(job)}>
+              {job.text}
+            </span>
+            {job.id && job.phase && (
               <button
                 type="button"
                 className="processing-stop"
@@ -472,16 +540,7 @@ function ProcessingStatus({ s }: { s: Snapshot }) {
                 <Spinner size={13} />
                 <span className="processing-stop-square" aria-hidden="true" />
               </button>
-            ) : (
-              <Spinner size={13} />
             )}
-            <span
-              className="processing-label"
-              role="status"
-              data-hint={[job.text, title(job)].filter(Boolean).join(' · ')}
-            >
-              {job.text}
-            </span>
           </span>
         )
       })}
@@ -501,13 +560,16 @@ function ProcessingStatus({ s }: { s: Snapshot }) {
 function SyncIndicator({ s }: { s: Snapshot }) {
   const { prefs, lastSync, syncing, syncFailed } = s
   const github = !!prefs.repo && s.keys.token
+  const service = prefs.syncProvider === 'cloudflare' ? 'Cloudflare' : 'GitHub'
   const localEncrypted = s.libraryProtection !== 'plain'
-  const local = t('На устройстве', 'On device')
+  const local = s.originalLibrary
+    ? t('Основная Resona', 'Original Resona')
+    : t('На устройстве', 'On device')
   const encrypted = github ? prefs.encrypted : localEncrypted
   const protection = encrypted ? t('Зашифровано', 'Encrypted') : t('Без шифрования', 'Unencrypted')
   const StorageLock = encrypted ? LockKeyhole : LockKeyholeOpen
   const progress = t('Синхронизация', 'Syncing')
-  const label = github ? 'GitHub' : syncing ? progress : local
+  const label = github ? service : syncing ? progress : local
   const fileCount = s.syncText.match(/файлов: (\d+)/)?.[1]
   const time =
     lastSync &&
@@ -536,7 +598,7 @@ function SyncIndicator({ s }: { s: Snapshot }) {
                 ? t('Получаем', 'Downloading')
                 : github
                   ? progress
-                  : 'GitHub',
+                  : progress,
       }
     if (github && syncFailed) return { Icon: CloudAlert, detail: t('Ошибка связи', 'Sync failed') }
     if (github && lastSync)
@@ -553,10 +615,13 @@ function SyncIndicator({ s }: { s: Snapshot }) {
             : t(`Каждые ${prefs.syncMinutes} мин`, `Every ${prefs.syncMinutes} min`)
           : t('Вручную', 'Manual'),
       }
-    return { Icon: HardDrive, detail: protection }
+    return {
+      Icon: HardDrive,
+      detail: s.previewLibrary ? t('Правки в Test', 'Edits in Test') : protection,
+    }
   }
   const { Icon, detail } = status()
-  const details = [(github ? 'GitHub · ' + prefs.repo : local) + ' · ' + protection]
+  const details = [(github ? service + ' · ' + prefs.repo : local) + ' · ' + protection]
   if (github) {
     if (phase === 'done') details.push(t('Последний обмен', 'Last sync') + ' · ' + time)
     if (s.syncText && phase === 'busy') details.push(progress)
@@ -606,14 +671,47 @@ function ReviewButton({ entry, s, review }: { entry: Entry; s: Snapshot; review:
     </button>
   )
 }
-type Selection = { id: string; at: number; review?: boolean; channel?: Channel; objects?: ObjectPath }
-type Visit = { page: Page; tab: SettingsTab; selection: Selection; top: number }
+function importKind(s: Snapshot, page: Page) {
+  const preferred = page === 'note' ? 'note' : 'meeting'
+  if (recordingEnabled(s.prefs, preferred)) return preferred
+  if (page === 'all' && s.prefs.voiceNotesEnabled) return 'note'
+}
+
+type Selection = {
+  id: string
+  at: number
+  review?: boolean
+  channel?: Channel
+  objects?: ObjectPath
+  sourceTopicId?: string
+  section?: 'notes' | 'transcript'
+}
+type Visit = { page: Page; tab: SettingsTab; selection: Selection; top: number; query: string }
 function Library({ s }: { s: Snapshot }) {
   const titles = screens()
   const filters = useMemo(() => recordingFilters(s.entries), [s.entries])
-  const hasRecordings = filters.length > 0 || hasSearchableRecordings(s.entries)
-  const [requestedPage, setPage] = useState<Page>(s.setupAccess ? 'settings' : 'all')
-  const page = resolveRecordingFilter(requestedPage, filters)
+  const hasRecordings =
+    filters.length > 0 ||
+    hasSearchableRecordings(s.entries) ||
+    s.entries.some(
+      (e) => !e.deleted && e.objectRecord && e.objects.some((o) => topicEnabled(s.prefs, o)),
+    )
+  const [chooseAgain, setChooseAgain] = useState(false)
+  const [guide, showGuide] = useState<GuideLocation | undefined>(() => resumeGuide(s))
+  const [requestedPage, setPage] = useState<Page>(
+    guide?.goal === 'dictation' && s.prefs.showDictations
+      ? 'dictation'
+      : s.setupAccess
+        ? 'settings'
+        : 'all',
+  )
+  const availablePages = visibleSections(s.prefs)
+  const page =
+    requestedPage in sectionFlags && !availablePages.includes(requestedPage as LibrarySection)
+      ? 'all'
+      : resolveRecordingFilter(requestedPage, filters)
+  const uploadKind = importKind(s, page)
+  const canRecord = s.prefs.meetingsEnabled || s.prefs.voiceNotesEnabled
   useEffect(() => {
     // Keep "All" as the intent when only one tab exists. The first entry
     // of a new kind must appear without making the user change filters.
@@ -623,6 +721,7 @@ function Library({ s }: { s: Snapshot }) {
   const [support, setSupport] = useState<SupportPage | { notes: string }>()
   useEffect(() => window.resona.onSupport(setSupport), [])
   useEffect(() => {
+    if (guide) return
     void call<string>({ op: 'updates', action: 'whatsNew' }).then((notes) => {
       if (notes) setSupport((current) => current ?? { notes })
     })
@@ -630,6 +729,7 @@ function Library({ s }: { s: Snapshot }) {
   const [dropping, highlight] = useState(false)
   const dragDepth = useRef(0)
   const [focusRequest, focusSearch] = useState(0)
+  const [searchQuery, setSearchQuery] = useState('')
   const [object, editObject] = useState<TopicOccurrence>()
   const [selected, select] = useState<Selection>({ id: '', at: -1 }),
     [day, setDay] = useState(new Date())
@@ -656,12 +756,14 @@ function Library({ s }: { s: Snapshot }) {
   }, [liveId])
   const scroll = useRef<HTMLDivElement>(null)
   const detail = useRef<DetailNavigation>(null)
+  const assistantHandle = useRef<AssistantHandle>(null)
   const past = useRef<Visit[]>([])
   const future = useRef<Visit[]>([])
   const current = s.entries.find((e) => e.id === selected.id)
   function visit(objects?: ObjectPath): Visit {
     return {
       page: requestedPage,
+      query: searchQuery,
       tab,
       selection: current ? selected : { id: '', at: -1, objects },
       top: scroll.current?.scrollTop ?? 0,
@@ -694,18 +796,43 @@ function Library({ s }: { s: Snapshot }) {
         return toast(t('Объект недоступен', 'Item unavailable'))
       editObject({ entry, topic, when: entry.createdAt + topic.at })
     } else {
-      open(entry.id, hit.at)
+      open(
+        entry.id,
+        hit.at,
+        false,
+        undefined,
+        undefined,
+        undefined,
+        hit.field === 'notes' || hit.field === 'recordingNotes' ? 'notes' : undefined,
+      )
       if (entry.kind === 'dictation') setPage('dictation')
     }
+  }
+  function showSearch(query: string) {
+    if (!query.trim()) return
+    remember()
+    setSearchQuery(query.trim())
+    setPage('search')
+    select({ id: '', at: -1 })
+    show(false)
+    scroll.current?.scrollTo(0, 0)
   }
   function settings(t: SettingsTab) {
     setTab(t)
     go('settings')
   }
   useEffect(() => window.resona.onOpenAccess(() => settings('access')), [s.prefs.onboarded])
-  function open(id: string, at = -1, review = false, channel?: Channel, path?: ObjectPath) {
+  function open(
+    id: string,
+    at = -1,
+    review = false,
+    channel?: Channel,
+    path?: ObjectPath,
+    sourceTopicId?: string,
+    section?: 'notes' | 'transcript',
+  ) {
     remember(path)
-    select({ id, at, review, channel })
+    select({ id, at, review, channel, sourceTopicId, section })
     scroll.current?.scrollTo(0, 0)
   }
   function navigate(step: 'back' | 'forward') {
@@ -716,10 +843,11 @@ function Library({ s }: { s: Snapshot }) {
     while (stack.current.length) {
       const target = stack.current.pop()!
       if (target.selection.id && !s.entries.some((e) => e.id === target.selection.id)) continue
-      if (target.page === 'objects' && !s.prefs.showObjects) continue
-      if (target.page === 'tasks' && !s.prefs.showTasks) continue
+      if (target.page in sectionFlags && !availablePages.includes(target.page as LibrarySection))
+        continue
       opposite.current.push(visit())
       setPage(target.page)
+      setSearchQuery(target.query)
       setTab(target.tab)
       select(target.selection)
       if (target.selection.at < 0) requestAnimationFrame(() => scroll.current?.scrollTo(0, target.top))
@@ -784,16 +912,60 @@ function Library({ s }: { s: Snapshot }) {
   const inLibrary = page === 'all' || page === 'meeting' || page === 'note' || page === 'summaries'
   const section = inLibrary ? 'all' : page
   const dock = page !== 'settings' && hasRecordings
-  const inline = !!current && current.kind !== 'dictation'
   const assistant = (
-    <AssistantBar s={s} inline={inline} visible={dock} focusRequest={focusRequest} follow={follow} />
+    <div className="workspace-dock">
+      <AssistantBar
+        s={s}
+        visible={dock}
+        focusRequest={focusRequest}
+        follow={follow}
+        openCreatedFile={(entry) => {
+          const current = s.entries.find((item) => item.id === entry.id) ?? entry
+          if (current.deleted) return toast(t('Файл удалён', 'File deleted'))
+          const topic = current.objects.find((item) => item.type === 'file' && item.file)
+          if (topic) editObject({ entry: current, topic, when: current.createdAt + topic.at })
+        }}
+        searchAll={showSearch}
+        handle={assistantHandle}
+        applyNoteEdit={(request, result) => detail.current?.applyNoteEdit(request, result) ?? false}
+      />
+      <div id="suggestions-actions" />
+      <div id="graph-actions" />
+    </div>
   )
+  if (chooseAgain || guide?.welcome) {
+    return (
+      <SetupFrame mac={s.mac} testBuild={s.testBuild}>
+        {chooseAgain ? (
+          <Welcome
+            s={s}
+            finish={async (_skip, goal) => {
+              if (goal) await call({ op: 'settings', prefs: onboardingFeatures(goal) })
+              const choice = resumeGuide(s)
+              showGuide(choice)
+              setChooseAgain(false)
+              go(choice?.goal === 'dictation' && s.prefs.showDictations ? 'dictation' : 'all')
+            }}
+          />
+        ) : (
+          guide && (
+            <AccessGuide
+              s={s}
+              initial={guide}
+              close={() => showGuide(undefined)}
+              onReturn={() => setChooseAgain(true)}
+            />
+          )
+        )}
+      </SetupFrame>
+    )
+  }
   return (
     <div
       onDragEnter={(event) => {
         if (!event.dataTransfer.types.includes('Files')) return
         event.preventDefault()
-        if (liveId) return
+        if (liveId || !uploadKind) return
         dragDepth.current++
         highlight(true)
       }}
@@ -812,7 +984,7 @@ function Library({ s }: { s: Snapshot }) {
         if (!event.dataTransfer.types.includes('Files')) return
         event.preventDefault()
         const files = Array.from(event.dataTransfer.files)
-        const kind = page === 'note' ? 'note' : 'meeting'
+        const kind = uploadKind
         if (!files.length) return
         if (liveId) {
           void window.resona
@@ -820,6 +992,7 @@ function Library({ s }: { s: Snapshot }) {
             .catch(() => toast(t('Не удалось прикрепить файл.', 'Could not attach the file.')))
           return
         }
+        if (!kind) return
         go(kind === 'note' ? 'note' : 'all')
         void window.resona
           .importDropped(files, kind)
@@ -836,7 +1009,7 @@ function Library({ s }: { s: Snapshot }) {
       {dropping && (
         <div className="drop-zone" role="status">
           <Upload />
-          {page === 'note'
+          {uploadKind === 'note'
             ? t('Добавить в заметки', 'Import as notes')
             : t('Добавить во встречи', 'Import as meetings')}
         </div>
@@ -855,7 +1028,7 @@ function Library({ s }: { s: Snapshot }) {
               <FrameButtons quit={!s.prefs.quitToTray} />
             ) : (
               <div className="wordmark">
-                <Mark />
+                <Mark testBuild={s.testBuild} />
                 Resona
               </div>
             )}
@@ -870,7 +1043,7 @@ function Library({ s }: { s: Snapshot }) {
               </button>
             )}
             <IconButton label={t('Скрыть панель', 'Hide sidebar')} onClick={toolbar}>
-              <PanelLeft />
+              <SidebarIcon />
             </IconButton>
           </div>
           <nav>
@@ -880,6 +1053,7 @@ function Library({ s }: { s: Snapshot }) {
                 <button key={p} aria-pressed={p === section} onClick={() => go(p)}>
                   <Icon />
                   {titles[p]}
+                  {p === 'objects' && <BetaBadge inline />}
                 </button>
               )
             })}
@@ -891,9 +1065,11 @@ function Library({ s }: { s: Snapshot }) {
             </button>
           </div>
         </div>
-        <div className="aside-recorder">
-          <RecorderBar s={s} access={() => settings('access')} />
-        </div>
+        {(canRecord || liveId) && (
+          <div className="aside-recorder">
+            <RecorderBar s={s} access={() => settings('access')} />
+          </div>
+        )}
       </aside>
       <main>
         <div className="toolbar">
@@ -903,7 +1079,7 @@ function Library({ s }: { s: Snapshot }) {
             className={s.active ? 'opener is-recording' : 'opener'}
             onClick={toolbar}
           >
-            <PanelLeft />
+            <SidebarIcon />
           </IconButton>
           {current ? (
             <button className="back" onClick={back} aria-keyshortcuts="Meta+[ Alt+ArrowLeft">
@@ -911,18 +1087,23 @@ function Library({ s }: { s: Snapshot }) {
               {titles[page]}
             </button>
           ) : (
-            <h1 className="section-title">{titles[section]}</h1>
+            <h1 className="section-title">
+              {titles[section]}
+              {section === 'objects' && <BetaBadge />}
+            </h1>
           )}
           <div className="toolbar-drag-region" aria-hidden="true" />
-          <IconButton
-            label={t('Свернуть в панель', 'Collapse to bar')}
-            onClick={(event) => {
-              const { x, y, width, height } = event.currentTarget.getBoundingClientRect()
-              void call({ op: 'mini', anchor: { x, y, width, height } })
-            }}
-          >
-            <Minimize2 />
-          </IconButton>
+          {(canRecord || liveId) && (
+            <IconButton
+              label={t('Свернуть в панель', 'Collapse to bar')}
+              onClick={(event) => {
+                const { x, y, width, height } = event.currentTarget.getBoundingClientRect()
+                void call({ op: 'mini', anchor: { x, y, width, height } })
+              }}
+            >
+              <Minimize2 />
+            </IconButton>
+          )}
           {!s.mac && <FrameButtons quit={!s.prefs.quitToTray} />}
         </div>
         <div ref={scroll} className="scroll">
@@ -933,19 +1114,27 @@ function Library({ s }: { s: Snapshot }) {
               <Detail
                 setupModel={() => settings('voice')}
                 key={current.id}
-                dock={assistant}
                 openSource={open}
+                sourceTopicId={selected.sourceTopicId}
+                initialSection={selected.section}
                 e={current}
                 s={s}
                 at={selected.at}
                 channel={selected.channel}
                 navigation={detail}
+                editNote={(request) => assistantHandle.current?.editNote(request)}
                 review={selected.review}
                 back={back}
               />
+            ) : page === 'search' ? (
+              <SearchResults query={searchQuery} s={s} follow={follow} />
             ) : page === 'dictation' ? (
               <>
-                <DictationTools s={s} settings={settings} />
+                <DictationTools
+                  s={s}
+                  settings={settings}
+                  setup={() => showGuide({ goal: 'dictation', step: 'mic' })}
+                />
                 <DictationList s={s} />
               </>
             ) : page === 'vocabulary' ? (
@@ -970,7 +1159,7 @@ function Library({ s }: { s: Snapshot }) {
               <ObjectsView
                 s={s}
                 restore={selected.objects}
-                open={(id, at, channel, path) => open(id, at, false, channel, path)}
+                open={(id, at, channel, path, topicId) => open(id, at, false, channel, path, topicId)}
               />
             ) : (
               <>
@@ -987,18 +1176,20 @@ function Library({ s }: { s: Snapshot }) {
                         onChange={go}
                       />
                     )}
-                    <button
-                      className="import-file secondary"
-                      aria-label={t('Импорт', 'Import')}
-                      onClick={act({ op: 'import', kind: page === 'note' ? 'note' : 'meeting' })}
-                      data-hint={t(
-                        'Аудио и голосовые сообщения · WAV, MP3, WebM, OGG, Opus, FLAC…',
-                        'Audio and voice messages · WAV, MP3, WebM, OGG, Opus, FLAC…',
-                      )}
-                    >
-                      <Upload />
-                      <span>{t('Импорт', 'Import')}</span>
-                    </button>
+                    {uploadKind && (
+                      <button
+                        className="import-file secondary"
+                        aria-label={t('Импорт', 'Import')}
+                        onClick={act({ op: 'import', kind: uploadKind })}
+                        data-hint={t(
+                          'Аудио и голосовые сообщения · WAV, MP3, WebM, OGG, Opus, FLAC…',
+                          'Audio and voice messages · WAV, MP3, WebM, OGG, Opus, FLAC…',
+                        )}
+                      >
+                        <Upload />
+                        <span>{t('Импорт', 'Import')}</span>
+                      </button>
+                    )}
                   </div>
                 )}
                 <List
@@ -1016,9 +1207,11 @@ function Library({ s }: { s: Snapshot }) {
             )}
           </div>
         </div>
-        {support &&
+        {guide && <AccessGuide s={s} initial={guide} close={() => showGuide(undefined)} />}
+        {!guide &&
+          support &&
           (typeof support === 'string' ? (
-            <Support page={support} mac={s.mac} open={setSupport} />
+            <Support page={support} mac={s.mac} testBuild={s.testBuild} open={setSupport} />
           ) : (
             <WhatsNew
               version={s.appVersion}
@@ -1026,9 +1219,8 @@ function Library({ s }: { s: Snapshot }) {
               close={() => setSupport(undefined)}
             />
           ))}
-        <div id="detail-dock" />
         <div id="object-action-slot" />
-        {!inline && assistant}
+        {assistant}
         <footer className="status-bar">
           <div className="job-state">
             <ImportQueueBar s={s} setup={() => settings('voice')} />
@@ -1060,7 +1252,9 @@ function Library({ s }: { s: Snapshot }) {
             prefs={s.prefs}
             entries={s.entries}
             close={() => editObject(undefined)}
-            save={async (topic) => !!(await saveTopic(object, topic))}
+            save={async (topic, description, unlinkRelations) =>
+              !!(await saveTopic(object, topic, description, unlinkRelations))
+            }
           />
         )}
       </main>
@@ -1083,10 +1277,12 @@ try {
 
 function SetupFrame({
   mac,
+  testBuild,
   children,
   onPick,
 }: {
   mac: boolean
+  testBuild: boolean
   children: ReactNode
   onPick?: (language: Snapshot['prefs']['uiLanguage']) => void
 }) {
@@ -1096,7 +1292,7 @@ function SetupFrame({
         <div className="toolbar">
           {mac && <FrameButtons setup={!!onPick} />}
           <div className="wordmark">
-            <Mark />
+            <Mark testBuild={testBuild} />
             Resona
           </div>
           <div className="toolbar-drag-region" aria-hidden="true" />
@@ -1115,48 +1311,105 @@ function Welcome({
   finish,
 }: {
   s: Extract<BootState, { phase: 'setup' }> | Snapshot
-  finish: (skip: boolean) => void
+  finish: (skip: boolean, goal?: 'combined' | 'dictation') => void
 }) {
-  const [permissions, showPermissions] = useState(false)
-  if (permissions || ('phase' in s && s.resumeAccess))
-    return <Access s={s} done={() => finish(false)} />
+  if ('phase' in s && s.resumeAccess) return <Access s={s} done={() => finish(false)} />
   return (
     <div className="welcome intro">
-      <Mark />
-      <h1>{t('Добро пожаловать в Resona', 'Welcome to Resona')}</h1>
-      <div className="intro-facts">
-        <span>
-          <AudioLines />
-          {t('Встречи без ботов и голосовые заметки', 'Meetings without bots and voice notes')}
-        </span>
-        <span>
-          <Mic />
-          {t('Диктовка в любом приложении', 'Dictation in any app')}
-        </span>
-      </div>
-      <div className="intro-facts">
-        <span>
-          <HardDrive />
-          {t('Расшифровка на устройстве', 'On-device transcription')}
-        </span>
-        <span>
-          <LockKeyhole />
-          {t('Библиотека на устройстве', 'Local library')}
-        </span>
-      </div>
-      <div className="setup-actions">
-        <button className="secondary" onClick={() => finish(true)}>
-          {t('Пропустить всё', 'Skip setup')}
-        </button>
+      <h1>{t('Как будете пользоваться Resona?', 'How will you use Resona?')}</h1>
+      <div className="guide-choices welcome-choices">
         <button
-          className="primary"
+          className="welcome-choice"
           onClick={() => {
-            if ('phase' in s) void call({ op: 'setupAccess', language: uiLanguage() })
-            else showPermissions(true)
+            rememberGuide(
+              { goal: 'dictation', step: 'mic', welcome: true },
+              'originalLibrary' in s && s.originalLibrary,
+            )
+            finish(true, 'dictation')
           }}
         >
-          {t('Настроить', 'Set up')}
+          <svg className="welcome-illustration" viewBox="0 0 160 120" fill="none" aria-hidden="true">
+            <rect x="37" y="16" width="86" height="88" rx="12" fill="currentColor" opacity=".10" />
+            <path
+              d="M53 39h35M53 50h53M53 61h27"
+              stroke="currentColor"
+              opacity=".72"
+              strokeWidth="3"
+              strokeLinecap="round"
+            />
+            <rect
+              x="88"
+              y="58"
+              width="18"
+              height="28"
+              rx="9"
+              fill="var(--bg)"
+              stroke="currentColor"
+              strokeWidth="2.5"
+            />
+            <path
+              d="M82 77v2a15 15 0 0 0 30 0v-2M97 94v10M89 104h16"
+              stroke="currentColor"
+              strokeWidth="2.5"
+              strokeLinecap="round"
+            />
+          </svg>
+          <strong>{t('Только диктовка', 'Dictation only')}</strong>
+          <span>{t('Вводите текст голосом в любом приложении.', 'Speak to type in any app.')}</span>
         </button>
+        <button
+          className="welcome-choice"
+          onClick={() => {
+            rememberGuide(
+              { goal: 'combined', step: 'mic', welcome: true },
+              'originalLibrary' in s && s.originalLibrary,
+            )
+            finish(true, 'combined')
+          }}
+        >
+          <svg className="welcome-illustration" viewBox="0 0 160 120" fill="none" aria-hidden="true">
+            <rect x="25" y="22" width="110" height="73" rx="12" fill="currentColor" opacity=".10" />
+            <rect x="35" y="32" width="90" height="53" rx="7" stroke="currentColor" strokeWidth="2.5" />
+            <circle cx="64" cy="51" r="7" fill="currentColor" opacity=".72" />
+            <path
+              d="M51 73c0-15 26-15 26 0"
+              stroke="currentColor"
+              opacity=".72"
+              strokeWidth="2.5"
+              strokeLinecap="round"
+            />
+            <path
+              d="M88 52v13M95 46v25M102 54v9M109 49v19M71 96h18M80 86v10"
+              stroke="currentColor"
+              strokeWidth="2.5"
+              strokeLinecap="round"
+            />
+          </svg>
+          <strong>{t('Диктовка и встречи', 'Dictation and meetings')}</strong>
+          <span>
+            {t(
+              'Записывайте встречи и получайте расшифровки.',
+              'Dictate text and record conversations.',
+            )}
+          </span>
+        </button>
+      </div>
+      <div className="intro-links">
+        <button
+          className="quiet"
+          onClick={() => {
+            rememberGuide(undefined, 'originalLibrary' in s && s.originalLibrary)
+            finish(true)
+          }}
+        >
+          {t('Пропустить', 'Skip')}
+        </button>
+        {__RESONA_TEST_TOOLS__ && s.testBuild && (
+          <button className="quiet" onClick={act({ op: 'switchWorkspace', preview: true })}>
+            <LibraryBig size={16} />
+            {t('Открыть библиотеку', 'Open library')}
+          </button>
+        )}
       </div>
     </div>
   )
@@ -1183,11 +1436,12 @@ function Opening() {
   if (!boot) return null
   if (!language) applyLanguage(boot.language)
   if (boot.phase !== 'opening') {
-    const open = (skip: boolean) =>
-      void call({ op: 'initialize', language: language ?? boot.language, skip })
+    const open = (skip: boolean, goal?: 'combined' | 'dictation') =>
+      void call({ op: 'initialize', language: language ?? boot.language, skip, goal })
     return (
       <SetupFrame
         mac={boot.mac}
+        testBuild={boot.testBuild}
         onPick={(value) => {
           applyLanguage(value)
           changeLanguage(value)
@@ -1196,7 +1450,11 @@ function Opening() {
         }}
       >
         {boot.phase === 'locked' ? (
-          <UnlockLibrary retry={() => open(false)} />
+          <UnlockLibrary
+            retry={() => open(false)}
+            preview={boot.previewLibrary}
+            legacy={boot.legacyPassword}
+          />
         ) : (
           <Welcome s={boot} finish={open} />
         )}
@@ -1207,7 +1465,7 @@ function Opening() {
   if (!error && boot.libraryProtection === 'plain') return null
   return (
     <div className="opening" data-unlocking={readyToOpen}>
-      <Mark />
+      <Mark testBuild={boot.testBuild} />
       <h2>
         {error
           ? t('Не удалось открыть библиотеку', 'Could not open the library')
@@ -1229,6 +1487,11 @@ function Opening() {
         <button className="secondary" onClick={act({ op: 'quit' })}>
           {t('Выйти', 'Quit')}
         </button>
+        {__RESONA_TEST_TOOLS__ && error && boot.previewLibrary && (
+          <button className="secondary" onClick={act({ op: 'switchWorkspace', preview: false })}>
+            {t('К тестовой библиотеке', 'Open test library')}
+          </button>
+        )}
         {error && (
           <button className="primary" onClick={act({ op: 'restart' })}>
             {t('Перезапустить', 'Restart')}
@@ -1313,13 +1576,14 @@ function App() {
       ) : compact ? (
         <RecorderBar s={s} access={act({ op: 'library', access: true })} />
       ) : !s.prefs.onboarded ? (
-        <SetupFrame mac={s.mac}>
+        <SetupFrame mac={s.mac} testBuild={s.testBuild}>
           <Welcome
             s={s}
-            finish={(skip) =>
+            finish={(skip, goal) =>
               void call({
                 op: 'settings',
                 prefs: {
+                  ...onboardingFeatures(goal),
                   onboarded: true,
                   modelsReviewed: skip,
                 },
@@ -1328,7 +1592,7 @@ function App() {
           />
         </SetupFrame>
       ) : !s.prefs.modelsReviewed ? (
-        <SetupFrame mac={s.mac}>
+        <SetupFrame mac={s.mac} testBuild={s.testBuild}>
           <ModelSetup s={s} />
         </SetupFrame>
       ) : (
@@ -1338,6 +1602,7 @@ function App() {
         <button
           role="status"
           className="toast"
+          data-key-notice={(!message && s?.keyNotice) || undefined}
           onClick={() => {
             notify('')
             void call({ op: 'dismiss' })
@@ -1385,4 +1650,5 @@ document.addEventListener(
   true,
 )
 setupHints()
+observeMenuBlur()
 createRoot(document.getElementById('root')!).render(<App />)

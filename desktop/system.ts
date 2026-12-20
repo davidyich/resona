@@ -280,14 +280,14 @@ export class Keys {
     this.worker?.stdin.write('capture off\n')
     this.finishCapture(null)
   }
-  target(id: number) {
+  target(id: number, mode: 'instant' | 'animated' = 'instant') {
     const worker = this.worker
     return (text: string) => {
       if (!worker || this.worker !== worker || !this.ready || worker.stdin.writableNeedDrain) {
         this.callback('miss')
         return
       }
-      worker.stdin.write(id + ' ' + Buffer.from(text).toString('base64') + '\n')
+      worker.stdin.write(id + ' ' + mode + ' ' + Buffer.from(text).toString('base64') + '\n')
     }
   }
 }

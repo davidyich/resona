@@ -15,6 +15,7 @@ import {
   ChevronRight,
   FilePlus2,
   FileText,
+  FileUp,
   Plus,
   RefreshCw,
   Repeat2,
@@ -23,6 +24,8 @@ import {
 import type { CalendarEvent, Entry, Snapshot } from '../desktop/domain'
 import { calendarOccurrences, type CalendarOccurrence } from '../desktop/calendar-recurrence'
 import { EventEditor } from './calendar-event-editor'
+import { SummaryIcon, summaryLabel, importHint } from './entry-label'
+import { calendarLanes } from './calendar-layout'
 import { IconButton, call, providers, stamp } from './common'
 import './calendar.css'
 
@@ -48,18 +51,20 @@ function shiftMonth(date: Date, change: number) {
   return new Date(date.getFullYear(), date.getMonth() + change, Math.min(date.getDate(), end))
 }
 
-type CalendarItem = CalendarOccurrence & ({ kind: 'event' } | { kind: 'meeting'; entry: Entry })
+type CalendarItem = CalendarOccurrence &
+  ({ kind: 'event' } | { kind: 'meeting' | 'note'; entry: Entry })
 
-function meetingItem(entry: Entry): CalendarItem & { kind: 'meeting' } {
+function recordingItem(entry: Entry): CalendarItem & { entry: Entry } {
   const end = Number.isFinite(entry.endedAt)
     ? entry.endedAt!
     : entry.createdAt + (Number.isFinite(entry.duration) ? entry.duration : 0)
   return {
     id: entry.id,
-    title: entry.title.trim() || t('Встреча', 'Meeting'),
+    title:
+      entry.title.trim() || (entry.kind === 'meeting' ? t('Встреча', 'Meeting') : t('Заметка', 'Note')),
     start: entry.createdAt,
     end: Math.max(entry.createdAt, end),
-    kind: 'meeting',
+    kind: entry.kind === 'meeting' ? 'meeting' : 'note',
     entry,
   }
 }
@@ -225,7 +230,6 @@ function MonthPicker({
 const hours = Array.from({ length: 25 }, (_, hour) => hour)
 const hourHeight = 64
 const minuteHeight = hourHeight / 60
-const minCardHeight = 44
 
 function dayMinute(time: number, day: Date) {
   if (time <= +localDate(day)) return 0
@@ -240,41 +244,10 @@ function visibleTime(time: number, day: Date) {
   return stamp(time)
 }
 
-type PositionedItem = {
-  item: CalendarItem
-  top: number
-  height: number
-  column: number
-}
-
-function layoutDay(items: CalendarItem[], day: Date) {
-  const positions = items
-    .map((item) => {
-      const top = dayMinute(item.start, day) * minuteHeight
-      const height = Math.max(minCardHeight, dayMinute(item.end, day) * minuteHeight - top - 2)
-      return { item, top, height }
-    })
-    .sort((a, b) => a.top - b.top || b.height - a.height)
-  const blocks: { ends: number[]; items: PositionedItem[] }[] = []
-  let blockEnd = 0
-  for (const { item, top, height } of positions) {
-    if (!blocks.length || top >= blockEnd) {
-      blocks.push({ ends: [], items: [] })
-      blockEnd = top
-    }
-    const block = blocks.at(-1)!
-    let column = block.ends.findIndex((end) => end <= top)
-    if (column < 0) column = block.ends.length
-    block.ends[column] = top + height + 2
-    blockEnd = Math.max(blockEnd, block.ends[column])
-    block.items.push({ item, top, height, column })
-  }
-  return blocks
-}
-
 function CalendarGrid({
   day,
   items,
+  summaries,
   view,
   reset,
   select,
@@ -283,6 +256,7 @@ function CalendarGrid({
 }: {
   day: Date
   items: CalendarItem[]
+  summaries: Entry[]
   view: 'day' | 'week'
   reset: number
   select: (day: Date) => void
@@ -290,11 +264,26 @@ function CalendarGrid({
   edit: (event: CalendarOccurrence) => void
 }) {
   const viewport = useRef<HTMLDivElement>(null)
+  const heading = useRef<HTMLDivElement>(null)
+  // Keep the weekday labels out of the fading vertical viewport. Keyboard
+  // navigation can scroll either row horizontally on a narrow week.
+  function syncColumns(event: React.UIEvent<HTMLDivElement>) {
+    const source = event.currentTarget
+    const target = source === heading.current ? viewport.current : heading.current
+    if (!target) return
+    const left = source.scrollLeft
+    if (target.scrollLeft !== left) target.scrollLeft = left
+    const frame = source.parentElement!
+    if (frame.style.getPropertyValue('--week-offset') !== left + 'px')
+      frame.style.setProperty('--week-offset', left + 'px')
+  }
   const [now, setNow] = useState(Date.now)
   const todayKey = dayKey(new Date(now))
   const first = view === 'week' ? startOfWeek(day) : day
   const days = Array.from({ length: view === 'week' ? 7 : 1 }, (_, index) => localDate(first, index))
   const groups = days.map((date) => items.filter((item) => onDay(item, date)))
+  const allDay = days.map((day) => summaries.filter((entry) => entry.dayKey === dayKey(day)))
+  const showAllDay = allDay.some((entries) => entries.length > 0)
   const selected = Math.max(
     0,
     days.findIndex((date) => dayKey(date) === dayKey(day)),
@@ -330,13 +319,14 @@ function CalendarGrid({
 
   useLayoutEffect(() => {
     const container = viewport.current
-    const column = container?.querySelector<HTMLElement>('[data-cal-selected]')
+    const column = heading.current?.querySelector<HTMLElement>('[data-cal-selected]')
     if (!container || !column || view !== 'week') return
     const revealSelected = () => {
+      if (heading.current) heading.current.scrollLeft = container.scrollLeft
       const { left, right } = column.getBoundingClientRect()
       const viewportBounds = container.getBoundingClientRect()
       const gutter =
-        container.querySelector('.calendar-grid-corner')?.getBoundingClientRect().width ?? 0
+        heading.current?.querySelector('.calendar-grid-corner')?.getBoundingClientRect().width ?? 0
       if (left < viewportBounds.left + gutter)
         container.scrollLeft -= viewportBounds.left + gutter - left
       else if (right > viewportBounds.right) container.scrollLeft += right - viewportBounds.right
@@ -348,121 +338,175 @@ function CalendarGrid({
   }, [firstKey, selectedKey, view])
 
   return (
-    <div
-      className="calendar-grid-scroll"
-      data-view={view}
-      aria-label={
-        view === 'week'
-          ? t('Календарь на неделю', 'Weekly calendar')
-          : t('Календарь на день', 'Daily calendar')
-      }
-      role="region"
-      tabIndex={0}
-      ref={viewport}
-    >
+    <div className="calendar-grid-frame" data-view={view}>
+      {(view === 'week' || showAllDay) && (
+        <div ref={heading} className="calendar-heading-scroll" onScroll={syncColumns}>
+          {view === 'week' && (
+            <div className="calendar-grid-header">
+              <span className="calendar-grid-corner" />
+              {days.map((date, index) => {
+                const key = dayKey(date)
+                return (
+                  <button
+                    type="button"
+                    className="calendar-grid-day"
+                    style={{ '--day-index': index } as CSSProperties}
+                    key={key}
+                    aria-label={fullDate(date)}
+                    aria-current={key === todayKey ? 'date' : undefined}
+                    aria-pressed={key === selectedKey}
+                    data-cal-selected={key === selectedKey || undefined}
+                    onClick={() => select(date)}
+                  >
+                    <span>{weekdayShort(first, index)}</span>
+                    <span className="calendar-grid-number">{date.getDate()}</span>
+                  </button>
+                )
+              })}
+            </div>
+          )}
+          {showAllDay && (
+            <div
+              className="calendar-grid-header calendar-all-day"
+              role="group"
+              aria-label={t('Весь день', 'All day')}
+            >
+              <span className="calendar-grid-corner">{t('Весь день', 'All day')}</span>
+              {allDay.map((entries, index) => (
+                <div
+                  key={dayKey(days[index])}
+                  className="calendar-all-day-cell"
+                  style={{ '--day-index': index } as CSSProperties}
+                >
+                  {entries.map((entry) => (
+                    <button
+                      type="button"
+                      key={entry.id}
+                      className="calendar-all-day-summary"
+                      onClick={() => open(entry.id)}
+                      data-hint={entry.title}
+                      aria-label={summaryLabel(entry) + ' · ' + entry.title}
+                    >
+                      <SummaryIcon size={14} aria-hidden />
+                      <span>{summaryLabel(entry)}</span>
+                    </button>
+                  ))}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
       <div
-        className="calendar-grid-inner"
-        style={{ '--calendar-hour': `${hourHeight}px` } as CSSProperties}
+        onScroll={syncColumns}
+        className="calendar-grid-scroll"
+        data-view={view}
+        aria-label={
+          view === 'week'
+            ? t('Календарь на неделю', 'Weekly calendar')
+            : t('Календарь на день', 'Daily calendar')
+        }
+        role="region"
+        tabIndex={0}
+        ref={viewport}
       >
-        {view === 'week' && (
-          <div className="calendar-grid-header">
-            <span className="calendar-grid-corner" />
+        <div
+          className="calendar-grid-inner"
+          style={{ '--calendar-hour': `${hourHeight}px` } as CSSProperties}
+        >
+          <div className="calendar-grid-body">
+            <div className="calendar-axis" aria-hidden="true">
+              {hours.map((hour) => (
+                <span style={{ top: hour * hourHeight }} key={hour}>
+                  {String(hour).padStart(2, '0')}:00
+                </span>
+              ))}
+            </div>
             {days.map((date, index) => {
               const key = dayKey(date)
+              const isToday = key === todayKey
               return (
-                <button
-                  type="button"
-                  className="calendar-grid-day"
+                <section
+                  className="calendar-grid-column"
+                  style={{ '--day-index': index } as CSSProperties}
                   key={key}
                   aria-label={fullDate(date)}
-                  aria-current={key === todayKey ? 'date' : undefined}
-                  aria-pressed={key === selectedKey}
-                  data-cal-selected={key === selectedKey || undefined}
-                  onClick={() => select(date)}
+                  data-today={isToday || undefined}
                 >
-                  <span>{weekdayShort(first, index)}</span>
-                  <span className="calendar-grid-number">{date.getDate()}</span>
-                </button>
+                  {isToday && (
+                    <span
+                      className="calendar-now"
+                      style={{ top: dayMinute(now, date) * minuteHeight }}
+                      aria-hidden="true"
+                    />
+                  )}
+                  {calendarLanes(groups[index], +date, +localDate(date, 1)).flatMap(
+                    ({ ends, items: block }) =>
+                      block.map(({ item, start: from, end: to, column }) => {
+                        const top = dayMinute(from, date) * minuteHeight
+                        const duration = (dayMinute(to, date) - dayMinute(from, date)) * minuteHeight
+                        const height = duration > 3 ? duration - 1 : Math.max(1, duration)
+                        const start = visibleTime(item.start, date)
+                        const end = visibleTime(item.end, date)
+                        const range = start === end ? start : `${start}–${end}`
+                        const kind =
+                          item.kind === 'meeting'
+                            ? t('Запись встречи', 'Meeting recording')
+                            : item.series
+                              ? t('Повторяющееся событие', 'Recurring event')
+                              : item.kind === 'note'
+                                ? t('Заметка', 'Note')
+                                : t('Событие', 'Event')
+                        const imported = item.kind !== 'event' ? importHint(item.entry) : undefined
+                        const label = `${kind}: ${item.title}, ${range}${imported ? ' · ' + t('Импортировано', 'Imported') : ''}`
+                        return (
+                          <div
+                            className="calendar-event-slot"
+                            key={`${item.kind}-${item.id}`}
+                            data-tall={height >= 54 || undefined}
+                            data-compact={height < 34 || undefined}
+                            data-marker={height < 15 || undefined}
+                            style={{
+                              top,
+                              height,
+                              left: `${(column * 100) / ends.length}%`,
+                              width: `${100 / ends.length}%`,
+                            }}
+                          >
+                            <button
+                              className="calendar-event"
+                              type="button"
+                              data-kind={item.kind}
+                              aria-label={label}
+                              data-hint={imported ? label + '\n' + imported : label}
+                              onClick={() => (item.kind === 'event' ? edit(item) : open(item.id))}
+                            >
+                              <span className="calendar-event-title">
+                                {imported ? (
+                                  <FileUp size={13} aria-hidden="true" />
+                                ) : item.kind === 'meeting' ? (
+                                  <AudioLines size={13} aria-hidden="true" />
+                                ) : item.kind === 'note' ? (
+                                  <FileText size={13} aria-hidden="true" />
+                                ) : null}
+                                {item.series && <Repeat2 size={12} aria-hidden="true" />}
+                                <strong data-wrap={/\s/.test(item.title.trim()) || undefined}>
+                                  {item.title}
+                                </strong>
+                              </span>
+                              <span className="calendar-event-time" aria-hidden="true">
+                                <span>{start}</span>
+                                {start !== end && <span>–{end}</span>}
+                              </span>
+                            </button>
+                          </div>
+                        )
+                      }),
+                  )}
+                </section>
               )
             })}
           </div>
-        )}
-        <div className="calendar-grid-body">
-          <div className="calendar-axis" aria-hidden="true">
-            {hours.map((hour) => (
-              <span style={{ top: hour * hourHeight }} key={hour}>
-                {String(hour).padStart(2, '0')}:00
-              </span>
-            ))}
-          </div>
-          {days.map((date, index) => {
-            const key = dayKey(date)
-            const isToday = key === todayKey
-            return (
-              <section
-                className="calendar-grid-column"
-                key={key}
-                aria-label={fullDate(date)}
-                data-today={isToday || undefined}
-              >
-                {isToday && (
-                  <span
-                    className="calendar-now"
-                    style={{ top: dayMinute(now, date) * minuteHeight }}
-                    aria-hidden="true"
-                  />
-                )}
-                {layoutDay(groups[index], date).flatMap(({ ends, items: block }) =>
-                  block.map(({ item, top, height, column }) => {
-                    const recorded = item.kind === 'meeting'
-                    const start = visibleTime(item.start, date)
-                    const end = visibleTime(item.end, date)
-                    const range = start === end ? start : `${start}–${end}`
-                    const kind = recorded
-                      ? t('Запись встречи', 'Meeting recording')
-                      : item.series
-                        ? t('Повторяющееся событие', 'Recurring event')
-                        : t('Событие', 'Event')
-                    const label = `${kind}: ${item.title}, ${range}`
-                    return (
-                      <div
-                        className="calendar-event-slot"
-                        key={`${item.kind}-${item.id}`}
-                        data-tall={height >= 54 || undefined}
-                        style={{
-                          top,
-                          height,
-                          left: `${(column * 100) / ends.length}%`,
-                          width: `${100 / ends.length}%`,
-                        }}
-                      >
-                        <button
-                          className="calendar-event"
-                          type="button"
-                          data-kind={item.kind}
-                          aria-label={label}
-                          data-hint={label}
-                          onClick={() => (item.kind === 'meeting' ? open(item.id) : edit(item))}
-                        >
-                          <span className="calendar-event-title">
-                            {recorded && <AudioLines size={13} aria-hidden="true" />}
-                            {item.series && <Repeat2 size={12} aria-hidden="true" />}
-                            <strong data-wrap={/\s/.test(item.title.trim()) || undefined}>
-                              {item.title}
-                            </strong>
-                          </span>
-                          <span className="calendar-event-time" aria-hidden="true">
-                            <span>{start}</span>
-                            {start !== end && <span>–{end}</span>}
-                          </span>
-                        </button>
-                      </div>
-                    )
-                  }),
-                )}
-              </section>
-            )
-          })}
         </div>
       </div>
     </div>
@@ -511,20 +555,28 @@ export function CalendarView({
   const [editor, setEditor] = useState<{ event: CalendarEvent; occurrence?: CalendarOccurrence }>()
   const view = s.prefs.calendarView === 'week' ? 'week' : 'day'
   const events = s.prefs.events ?? []
-  const meetings = s.entries
-    .filter((entry) => !entry.deleted && entry.kind === 'meeting')
-    .map(meetingItem)
+  const recordings = s.entries
+    .filter(
+      (entry) =>
+        !entry.deleted &&
+        !entry.objectRecord &&
+        !entry.dayKey &&
+        entry.kind !== 'dictation' &&
+        entry.status !== 'importing',
+    )
+    .map(recordingItem)
   const first = view === 'week' ? startOfWeek(day) : localDate(day)
   const last = localDate(first, view === 'week' ? 7 : 1)
   const occurrences = calendarOccurrences(events, first, last)
   const items = [
-    ...meetings,
+    ...recordings,
     ...occurrences.map((event) => ({ ...event, kind: 'event' as const })),
   ].sort((a, b) => a.start - b.start || b.end - a.end)
-  const daily = meetings.filter((meeting) => onDay(meeting, day))
-  const summaries = s.entries.filter(
-    (entry) => !entry.deleted && !entry.objectRecord && entry.kind === 'note' && entry.dayKey === dayId,
+  const daily = recordings.filter((recording) => recording.kind === 'meeting' && onDay(recording, day))
+  const allSummaries = s.entries.filter(
+    (entry) => !entry.deleted && !entry.objectRecord && entry.kind === 'note' && entry.dayKey,
   )
+  const summaries = allSummaries.filter((entry) => entry.dayKey === dayId)
   const summary = summaries.find((item) => !item.digestKey?.startsWith('weekly/'))
   const canSummarize = daily.some(
     ({ entry }) =>
@@ -678,7 +730,7 @@ export function CalendarView({
                   <MonthPicker
                     day={pickerDate}
                     today={today}
-                    items={meetings}
+                    items={recordings}
                     events={events}
                     select={setPickerDate}
                     choose={(date) => {
@@ -710,7 +762,7 @@ export function CalendarView({
                 <ActionMenu
                   label={summaries.length ? t('Выжимки', 'Summaries') : createSummary}
                   items={summaryActions}
-                  icon={<FileText size={17} aria-hidden="true" />}
+                  icon={<SummaryIcon size={17} aria-hidden="true" />}
                 />
               ) : (
                 <IconButton
@@ -728,7 +780,7 @@ export function CalendarView({
                   {pendingDay === dayId && !summaries.length ? (
                     <Spinner size={16} />
                   ) : (
-                    <FileText size={17} />
+                    <SummaryIcon size={17} />
                   )}
                 </IconButton>
               )}
@@ -761,6 +813,7 @@ export function CalendarView({
         <CalendarGrid
           day={day}
           items={items}
+          summaries={allSummaries}
           view={view}
           reset={reset}
           select={setDay}

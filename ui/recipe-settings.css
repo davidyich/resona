@@ -1,0 +1,114 @@
+.recipe-heading,
+.recipe-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.recipe-settings {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--settings-gap);
+}
+.recipe-row .recipe-title {
+  flex: 1;
+  justify-content: space-between;
+  text-align: start;
+}
+.recipe-title svg {
+  color: var(--muted);
+}
+.recipe-title > span,
+.recipe-types button > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.recipe-row > button:focus-visible {
+  background: var(--control-hover);
+}
+.recipe-card > :is(.good, .failed) {
+  margin: 8px 0 0;
+}
+
+dialog:has(.recipe-fields) {
+  width: 580px;
+}
+.settings dialog:has(.recipe-fields) > .modal {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 36px);
+  gap: 16px;
+}
+.settings dialog:has(.recipe-fields) :is(header h2, .actions, .failed) {
+  margin: 0;
+}
+.recipe-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin-inline: -8px;
+  padding-inline: 8px;
+  font: var(--text-label);
+}
+.modal .recipe-fields label:not(:has(input[type='checkbox'])),
+.recipe-sources,
+.recipe-schedule {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+  margin: 0;
+}
+.recipe-fields .hint {
+  margin: 0;
+}
+.recipe-fields :is(input, textarea) {
+  width: 100%;
+  font: var(--text-body-small);
+}
+.recipe-fields :is(input, textarea):is(:hover, :focus-visible) {
+  background: var(--control-hover);
+}
+.recipe-fields :is(input, button, .rs-control .rs-trigger) {
+  height: var(--settings-control);
+  min-height: var(--settings-control);
+  border-radius: var(--settings-control-radius);
+}
+.recipe-fields button:focus-visible {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.recipe-types {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.recipe-types button:is(.primary, .secondary) {
+  max-width: 100%;
+  padding: 0 11px;
+}
+.recipe-basics,
+.recipe-grid {
+  display: grid;
+  align-items: end;
+  gap: var(--settings-gap);
+}
+.recipe-basics:has(> label + label) {
+  grid-template-columns: minmax(0, 1fr) 128px;
+}
+.recipe-schedule {
+  padding: var(--settings-inset);
+  border-radius: 16px;
+  background: var(--settings-group-surface);
+}
+.recipe-grid {
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+}
+@media (max-width: 540px) {
+  .recipe-grid,
+  .recipe-basics:has(> label + label) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

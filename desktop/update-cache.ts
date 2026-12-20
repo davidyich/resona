@@ -12,6 +12,13 @@ import {
 import { join } from 'node:path'
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 
+export type UpdateChannel = 'release' | 'test'
+export function validUpdateVersion(version: unknown, channel: UpdateChannel) {
+  if (typeof version !== 'string') return false
+  return channel === 'test'
+    ? /^(?:0|[1-9]\d{0,7})(?:\.(?:0|[1-9]\d{0,7})){2}-beta\.[1-9]\d{0,7}$/.test(version)
+    : /^(?:0|[1-9]\d{0,7})(?:\.(?:0|[1-9]\d{0,7})){2}$/.test(version)
+}
 export type PlatformPackage = 'dmg' | 'exe' | 'zip'
 export type UpdatePackage = { id: number; name: string; size: number; digest: string }
 export type CachedRelease = {
@@ -41,22 +48,28 @@ const manifestName = 'package.json'
 export const offlineCacheAge = 7 * 24 * 60 * 60 * 1000
 const retention = 30 * 24 * 60 * 60 * 1000
 
-export function packageName(version: string, platform: PlatformPackage) {
+export function packageName(
+  version: string,
+  platform: PlatformPackage,
+  channel: UpdateChannel = 'release',
+) {
+  const name = channel === 'test' ? 'Resona-Test' : 'Resona'
   return platform === 'dmg'
-    ? 'Resona-' + version + '-mac-arm64.dmg'
+    ? name + '-' + version + '-mac-arm64.dmg'
     : platform === 'exe'
-      ? 'Resona-Setup-' + version + '-win-x64.exe'
-      : 'Resona-' + version + '-win-x64.zip'
+      ? name + '-Setup-' + version + '-win-x64.exe'
+      : name + '-' + version + '-win-x64.zip'
 }
 
 export function samePackage(a: UpdatePackage, b: UpdatePackage) {
   return a.id === b.id && a.name === b.name && a.size === b.size && a.digest === b.digest
 }
 
-function validManifest(data: any) {
+function validManifest(data: any, channel: UpdateChannel) {
   return (
     data?.owner === marker &&
-    /^(?:0|[1-9]\d{0,7})(?:\.(?:0|[1-9]\d{0,7})){2}$/.test(data.version) &&
+    validUpdateVersion(data.version, channel) &&
+    (channel !== 'test' || data.preview === true) &&
     ['dmg', 'exe', 'zip'].includes(data.platform) &&
     typeof data.preview === 'boolean' &&
     typeof data.notes === 'string' &&
@@ -65,7 +78,7 @@ function validManifest(data: any) {
     Number.isSafeInteger(data.checkedAt) &&
     data.checkedAt > 0 &&
     data.checkedAt <= Date.now() + 60_000 &&
-    data.asset?.name === packageName(data.version, data.platform) &&
+    data.asset?.name === packageName(data.version, data.platform, channel) &&
     Number.isSafeInteger(data.asset.id) &&
     data.asset.id > 0 &&
     Number.isSafeInteger(data.asset.size) &&
@@ -84,6 +97,7 @@ export class UpdateCache {
     readonly root: string,
     readonly platform: PlatformPackage,
     private protection?: CacheProtection,
+    private channel: UpdateChannel = 'release',
   ) {}
 
   private key() {
@@ -156,7 +170,7 @@ export class UpdateCache {
         const stat = await lstat(path)
         if (!stat.isFile() || stat.size > 1024 * 1024) continue
         const data = JSON.parse(await readFile(path, 'utf8'))
-        if (!validManifest(data)) continue
+        if (!validManifest(data, this.channel)) continue
         const key = await this.key()
         const expected =
           key &&

@@ -16,15 +16,17 @@ export function ModelSetup({ s }: { s: Snapshot }) {
   const info = (id: Model) => s.models.find((m) => m.id === id)!
   // Finding a file on disk does not opt a user into automatic transcription.
   const [meeting, chooseMeeting] = useState<Meeting | ''>(
-    s.prefs.meeting !== 'openai' && s.prefs.autoTranscribe && info(s.prefs.meeting).installed
+    s.prefs.meeting !== 'openai' &&
+      s.prefs.meeting !== 'gigaam' &&
+      s.prefs.autoTranscribe &&
+      info(s.prefs.meeting).installed
       ? s.prefs.meeting
       : '',
   )
   const [silence, chooseSilence] = useState(s.prefs.silence)
   const [separate, chooseSeparation] = useState(s.prefs.separate && info('sortformer').installed)
-  const [dictation, chooseDictation] = useState<Dictation | ''>(() =>
-    !info(s.prefs.dictation).installed && info('gigaam4').installed ? 'gigaam4' : s.prefs.dictation,
-  )
+  const [pickedDictation, chooseDictation] = useState<Dictation | ''>()
+  const dictation = pickedDictation ?? (s.prefs.dictation === 'gigaam' ? '' : s.prefs.dictation)
   const [batch, setBatch] = useState<Batch>()
   const [saving, setSaving] = useState(false)
   const [failed, setFailed] = useState<Model>()
@@ -72,8 +74,9 @@ export function ModelSetup({ s }: { s: Snapshot }) {
           ...(!skip && {
             silence,
             separate,
-            ...(meeting && { meeting, autoTranscribe: true }),
+            ...(meeting && { meeting, meetingChosen: true, autoTranscribe: true }),
             ...(dictation && { dictation }),
+            ...(pickedDictation && { dictationChosen: true }),
           }),
         },
       })
@@ -136,7 +139,7 @@ export function ModelSetup({ s }: { s: Snapshot }) {
         >
           <option value="">{t('Выбрать позже', 'Choose later')}</option>
           {choices.map((id) => (
-            <option value={id} key={id} disabled={id === 'gigaam' && s.prefs.language === 'en'}>
+            <option value={id} key={id}>
               {modelNames[id]}
             </option>
           ))}

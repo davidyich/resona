@@ -33,7 +33,7 @@ dialog:has(.support) .modal {
   border-radius: 10px;
 }
 .support-topics summary:focus-visible {
-  box-shadow: inset 0 0 0 2px var(--accent-ink);
+  background-color: var(--control-hover);
 }
 /* Let the centered dialog follow the intrinsic height on both open and close. */
 @media (prefers-reduced-motion: no-preference) {
@@ -245,4 +245,33 @@ dialog:has(.update-view) > .modal {
 .release-notes-content blockquote {
   border-left: 2px solid var(--line);
   padding-left: 10px;
+}
+.update-access {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.update-token,
+.update-token-links {
+  --update-control-height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.update-token input {
+  flex: 1;
+  min-width: 0;
+}
+.update-token :is(input, button),
+.update-token-links button {
+  height: var(--update-control-height);
+  min-height: var(--update-control-height);
+}
+.update-token-links {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+}
+.update-token-links button {
+  padding-inline: 9px;
 }

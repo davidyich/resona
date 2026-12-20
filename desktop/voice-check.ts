@@ -49,7 +49,12 @@ export async function checkVoice(dir: string, model: ModelId, options: Options =
     }
   }
   const language = options.language === 'en' && model !== 'gigaam' ? 'en' : 'ru'
+  let hardware = ''
   const result = await transcribe({
+    meeting: model === 'gigaam4',
+    onDevice: ({ backend, device, gpu }) => {
+      hardware = ' · ' + (gpu ? 'GPU' : 'CPU') + ' · ' + (gpu ? backend + ' · ' : '') + device
+    },
     dir,
     model,
     pcm: audio(language),
@@ -67,5 +72,5 @@ export async function checkVoice(dir: string, model: ModelId, options: Options =
   if (expected.filter((word) => normalized.includes(word)).length < 2) {
     throw Error('Тестовая фраза распознана с ошибками: «' + text.slice(0, 180) + '»')
   }
-  return 'Распознавание работает. Тестовая запись: «' + text.slice(0, 180) + '»'
+  return 'Распознавание работает. Тестовая запись: «' + text.slice(0, 180) + '»' + hardware
 }

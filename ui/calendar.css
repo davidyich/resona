@@ -10,6 +10,22 @@
   color: var(--ink);
 }
 
+@media (prefers-reduced-transparency: no-preference) {
+  :root[data-glass='true'] .calendar-view {
+    --calendar-grid-bg: transparent;
+    --calendar-header-bg: transparent;
+    --calendar-grid-line: color-mix(in srgb, var(--ink) 10%, transparent);
+  }
+
+  /* Clip scrolling columns at the fixed time labels without painting a
+     second background over the desktop material. */
+  :root[data-glass='true']
+    .calendar-grid-frame[data-view='week']
+    :is(.calendar-grid-day, .calendar-grid-column, .calendar-all-day-cell) {
+    clip-path: inset(0 0 0 max(0px, calc(var(--week-offset, 0px) - 100% * var(--day-index))));
+  }
+}
+
 .calendar-view .calendar-toolbar,
 .calendar-view .calendar-page-actions,
 .calendar-view .calendar-period,
@@ -116,12 +132,15 @@
     0 6px 26px #191d2919,
     0 1px 5px #191d2910;
   max-height: calc(100dvh - 128px);
-  overflow: auto;
+  overflow: hidden;
 }
 
 .calendar-view .calendar-month {
   display: grid;
   gap: 8px;
+  max-height: calc(100dvh - 150px);
+  overflow: auto;
+  overscroll-behavior: contain;
 }
 
 .calendar-view .calendar-month-heading {
@@ -226,10 +245,23 @@
   opacity: 0.6;
 }
 
-.calendar-view .calendar-grid-scroll {
-  --calendar-gutter: 49px;
+.calendar-view .calendar-grid-frame {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  --calendar-gutter: 72px;
   --calendar-count: 1;
   --calendar-column-min: 0px;
+}
+.calendar-view .calendar-heading-scroll {
+  overflow: hidden;
+  flex: none;
+  scrollbar-gutter: stable;
+  border-radius: 10px 10px 0 0;
+}
+.calendar-view .calendar-grid-scroll {
   position: relative;
   flex: 1;
   min-height: 0;
@@ -242,14 +274,17 @@
   scrollbar-gutter: stable;
 }
 
-.calendar-view .calendar-grid-scroll[data-view='week'] {
+.calendar-view .calendar-grid-frame[data-view='week'] {
   --calendar-count: 7;
   --calendar-column-min: 82px;
 }
 
-.calendar-view .calendar-grid-inner {
+.calendar-view .calendar-grid-inner,
+.calendar-view .calendar-grid-header {
   min-width: calc(var(--calendar-gutter) + var(--calendar-count) * var(--calendar-column-min));
-  padding-block-end: var(--calendar-dock-clearance, 88px);
+}
+.calendar-view .calendar-grid-inner {
+  padding-block-end: max(var(--calendar-dock-clearance, 88px), calc(var(--dock-clearance, 0px) + 32px));
 }
 
 .calendar-view .calendar-grid-header,
@@ -257,14 +292,57 @@
   display: grid;
   grid-template-columns: var(--calendar-gutter) repeat(var(--calendar-count), minmax(0, 1fr));
 }
+.calendar-view .calendar-all-day {
+  padding-block: 4px;
+  min-height: 0;
+}
+.calendar-all-day .calendar-grid-corner {
+  align-self: start;
+  color: var(--muted);
+  font: var(--text-caption);
+  text-align: end;
+  white-space: nowrap;
+  padding-inline-end: 8px;
+  padding-block-start: 5px;
+}
+.calendar-all-day-cell {
+  display: grid;
+  align-content: start;
+  min-width: 0;
+  gap: 3px;
+  padding-inline: 3px;
+}
+.calendar-all-day-summary {
+  width: fit-content;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 28px;
+  justify-content: flex-start;
+  gap: 4px;
+  padding: 3px 4px;
+  border-radius: 7px;
+  color: var(--accent-ink);
+  background: light-dark(#f0f3ff, #2e3045);
+  font: var(--text-caption-strong);
+}
+.calendar-all-day-summary svg {
+  flex: none;
+}
+.calendar-all-day-summary span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 
 .calendar-view .calendar-grid-header {
-  position: sticky;
-  inset-block-start: 0;
-  z-index: 4;
   min-height: 43px;
   background: var(--calendar-header-bg);
   border-block-end: 1px solid var(--calendar-grid-line);
+}
+.calendar-view .calendar-grid-header.calendar-all-day {
+  min-height: 36px;
+  padding-block: 4px;
+  border: 0;
+  align-items: start;
 }
 
 .calendar-view .calendar-grid-corner,
@@ -406,7 +484,7 @@
 
 .calendar-view .calendar-event {
   --event-tone: var(--accent-ink);
-  --event-fill: color-mix(in srgb, var(--accent-ink) 12%, var(--calendar-grid-bg));
+  --event-fill: color-mix(in srgb, var(--accent-ink) 12%, light-dark(#fff, #242428));
   position: relative;
   display: flex;
   flex-direction: column;
@@ -427,7 +505,25 @@
 
 .calendar-view .calendar-event[data-kind='meeting'] {
   --event-tone: var(--ink);
-  --event-fill: var(--panel);
+  --event-fill: light-dark(#e9edf4, #363943);
+}
+.calendar-view .calendar-event[data-kind='note'] {
+  --event-tone: light-dark(#705426, #efc78a);
+  --event-fill: light-dark(#fbefdc, #443725);
+}
+.calendar-view .calendar-event-slot[data-compact] .calendar-event {
+  padding-block: 0;
+  justify-content: center;
+}
+.calendar-view .calendar-event-slot[data-compact] .calendar-event-time,
+.calendar-view .calendar-event-slot[data-marker] .calendar-event-title {
+  display: none;
+}
+.calendar-view .calendar-event-slot[data-marker] .calendar-event {
+  background: var(--event-tone);
+}
+.calendar-view .calendar-event-slot:focus-within {
+  z-index: 3;
 }
 
 .calendar-view .calendar-event::before {
@@ -522,8 +618,8 @@
 }
 
 @container (max-width: 590px) {
-  .calendar-view .calendar-grid-scroll {
-    --calendar-gutter: 43px;
+  .calendar-view .calendar-grid-frame {
+    --calendar-gutter: 64px;
   }
 }
 
@@ -614,10 +710,6 @@
   min-height: 0;
   padding-block: 0;
   background: transparent;
-}
-/* Fade the scrollbar and its gutter together with the calendar field. */
-.calendar-view .calendar-grid-scroll {
-  mask-image: linear-gradient(to bottom, #000 calc(100% - max(28px, var(--library-fade))), transparent);
 }
 
 @container (max-width: 390px) {

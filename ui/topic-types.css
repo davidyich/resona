@@ -236,3 +236,28 @@ dialog:has(.type-manager) .modal > header h2 {
     display: none;
   }
 }
+
+.type-description {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+  font: var(--text-body-small);
+  overflow-wrap: anywhere;
+}
+:root .type-description textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 82px;
+  resize: none;
+  field-sizing: content;
+  max-height: 25vh;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: var(--field-surface, var(--control-fill));
+  font: var(--text-body-small);
+}
+.type-description small {
+  color: var(--muted);
+  font: var(--text-caption);
+}

@@ -16,6 +16,7 @@ export function ObjectRelations({
   tasksEnabled,
   value,
   onChange,
+  onRemoveIncoming,
   onCreate,
   customTypes,
   styles,
@@ -28,6 +29,7 @@ export function ObjectRelations({
   tasksEnabled: boolean
   value: string[]
   onChange: (ids: string[]) => void
+  onRemoveIncoming: (id: string) => void
   onCreate: (title: string, type: TopicType, customType?: string) => void
   customTypes: string[]
   styles: Preferences['topicStyles']
@@ -296,16 +298,16 @@ export function ObjectRelations({
                 ) : (
                   <span className="object-relation-link">{content}</span>
                 )}
-                {editable && (
-                  <button
-                    type="button"
-                    disabled={disabled}
-                    aria-label={t('Убрать связь с ', 'Unlink ') + title}
-                    onClick={() => onChange(value.filter((id) => id !== key))}
-                  >
-                    <X size={13} />
-                  </button>
-                )}
+                <button
+                  type="button"
+                  disabled={disabled}
+                  aria-label={t('Убрать связь с ', 'Unlink ') + title}
+                  onClick={() =>
+                    editable ? onChange(value.filter((id) => id !== key)) : onRemoveIncoming(key)
+                  }
+                >
+                  <X size={13} />
+                </button>
               </li>
             )
           })}

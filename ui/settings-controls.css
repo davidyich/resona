@@ -115,6 +115,36 @@
   --control-hover: var(--hover);
 }
 
+/* Let content scroll behind the upper half of the save buttons. */
+.settings:has(> .save) {
+  --save-height: 34px;
+  --save-padding: 12px;
+  --save-overlap: calc(var(--save-padding) + var(--save-height) / 2);
+}
+.settings > .actions.save {
+  --action-height: var(--save-height);
+  padding-block: var(--save-padding);
+  pointer-events: none;
+}
+.settings > .actions.save > button {
+  pointer-events: auto;
+  height: var(--action-height);
+  border-radius: 9px;
+  backdrop-filter: none;
+}
+.settings > .actions.save > button:not(.primary) {
+  background: light-dark(#fff, #353535);
+  box-shadow: var(--hairline);
+}
+.settings > .actions.save > button:not(.primary):is(:hover, :focus-visible) {
+  background: light-dark(#efefef, #414141);
+}
+.settings:has(> .save) > .settings-scroll {
+  margin-block-end: calc(-1 * var(--save-overlap));
+  padding-block-end: calc(36px + var(--save-overlap));
+  --fade-depth: 40px;
+}
+
 :root
   :is(
     .settings-scroll.settings-layout,
@@ -153,6 +183,7 @@
   > :is(
     .row + .row,
     .row + .field,
+    .analysis-extraction + .prompt-field,
     .row + .model-entry,
     .model-entry + .row,
     .voice-model + .row,
@@ -339,14 +370,48 @@
   top: auto;
   bottom: -6px;
 }
+.settings .row > .meeting-stats {
+  flex: 0 0 auto;
+  cursor: help;
+  font-variant-numeric: tabular-nums;
+}
+.settings .meeting-stats:focus-visible,
+.settings > .actions.save > button:focus-visible {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.settings .recording-bindings {
+  display: grid;
+  gap: var(--settings-gap);
+}
+.settings .settings-scroll .recording-bindings > .row + .row,
+.settings .recording-bindings > .dictation-binding + .dictation-binding {
+  margin-top: 0;
+}
+.settings .recording-bindings .shortcut-input > button {
+  height: var(--settings-control);
+  min-height: var(--settings-control);
+}
 .settings .digest-settings,
 .settings .digest-period {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--settings-gap);
 }
-.settings .digest-settings .hint {
-  margin: 0;
+.settings .digest-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--settings-gap);
+  padding-inline-end: 5px;
+  min-height: var(--settings-control);
+}
+.settings .digest-heading strong {
+  margin-inline-end: auto;
+  font: var(--text-body-strong);
+}
+.settings .digest-heading .toggle {
+  flex: none;
+  height: var(--settings-control);
 }
 
 .settings .digest-details {
@@ -356,12 +421,13 @@
 }
 .settings .digest-time {
   display: flex;
-  align-items: end;
-  gap: 12px;
+  align-items: center;
+  gap: 8px;
   min-width: 0;
 }
 .settings .digest-time > .field:last-child {
-  width: 86px;
+  flex: none;
+  width: 74px;
 }
 .settings .digest-time input {
   text-align: center;
@@ -412,6 +478,9 @@
 .settings .settings-title h2 {
   margin: 0;
 }
+.settings-scroll[data-settings-tab='features'] > .group + .settings-title {
+  margin-top: 20px;
+}
 .settings > dialog .modal header h2 {
   margin: 0;
 }
@@ -435,6 +504,17 @@
 }
 .settings .row small {
   margin-top: 1px;
+}
+.settings .settings-scroll h2:has(+ .hint) {
+  margin-bottom: 4px;
+}
+.settings .settings-scroll h2 + .hint {
+  margin-top: 0;
+  margin-bottom: 16px;
+}
+.settings .sections-types,
+.settings .analysis-extraction {
+  margin-top: var(--settings-gap);
 }
 .settings
   .settings-scroll
@@ -491,7 +571,7 @@
   margin-inline-end: 0;
 }
 .settings .digest-time .field:first-child:not(:only-child) {
-  min-width: 134px;
+  width: 136px;
 }
 .settings .group .digest-time .rs-select {
   width: 100%;
@@ -571,16 +651,19 @@
 .settings .settings-scroll .row > .rs-select {
   min-width: 0;
 }
-@container main (width < 680px) {
+@container main (width < 460px) {
+  .settings .digest-heading {
+    gap: 6px;
+    padding-inline-end: 0;
+  }
   .settings .digest-time {
-    display: grid;
-    grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+    gap: 6px;
   }
   .settings .digest-time > .field:last-child {
-    width: 100%;
+    width: 62px;
   }
   .settings .digest-time input {
-    text-align: left;
+    padding-inline: 5px;
   }
 }
 @container main (width < 540px) {
@@ -619,4 +702,63 @@
 
 .settings-scroll.settings-layout > .group > .unfold + .prompt-field {
   margin-top: var(--settings-gap);
+}
+
+.settings .row:has(+ .analysis-extraction) > .rs-select,
+.settings .analysis-types-select {
+  flex: 0 0 min(192px, 52%);
+  min-width: 0;
+}
+.settings .analysis-types-select .rs-trigger {
+  width: 100%;
+}
+.rs-control .rs-popover.analysis-types-popover {
+  width: 280px;
+  padding: 6px;
+  overflow: auto;
+}
+.analysis-type-option {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--settings-control);
+  padding: 6px 8px;
+  border-radius: var(--settings-control-radius);
+  cursor: pointer;
+  font: var(--text-label);
+}
+.analysis-type-option > span:last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.analysis-type-check {
+  margin-right: 2px;
+}
+.analysis-type-option:has(input:focus-visible) {
+  background: var(--control-hover);
+}
+.analysis-type-option:hover:has(input:enabled) {
+  background: var(--control-hover);
+}
+.analysis-type-option[data-hidden='true'] {
+  color: var(--muted);
+  cursor: default;
+}
+
+.analysis-type-option input[type='checkbox'] {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+.analysis-types-popover .analysis-types-sections {
+  color: var(--accent-ink);
+  width: 100%;
+  justify-content: flex-start;
+  height: var(--settings-control);
+  font: var(--text-label);
+  padding: 0 8px;
 }

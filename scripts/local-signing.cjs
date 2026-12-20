@@ -44,7 +44,8 @@ function verifyMacBundle(bundle, env = process.env) {
     env.RESONA_SIGN_MAC_LOCAL !== '0' &&
     identityName(env) === defaultIdentity
   const leaf = `certificate leaf = H"${releaseCertificate}"`
-  const requirement = pinned ? [`-R=identifier "run.devos.resona" and ${leaf}`] : []
+  const { appId } = require('./build-channel.cjs')(env)
+  const requirement = pinned ? [`-R=identifier "${appId}" and ${leaf}`] : []
   execFileSync('/usr/bin/codesign', ['--verify', '--deep', '--strict', ...requirement, bundle])
   if (pinned) {
     for (const name of binaries) {

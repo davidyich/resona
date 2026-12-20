@@ -10,14 +10,44 @@
     <title>Resona</title>
   </head>
   <body>
-    <!-- In a translucent native window Chromium blends the blurred sample back
-         over the sharp page. Keep its blurred color, but cover the original. -->
     <svg aria-hidden="true" width="0" height="0" style="position: absolute">
       <defs>
-        <filter id="opaque-blur" color-interpolation-filters="sRGB">
-          <feComponentTransfer>
-            <feFuncA type="linear" slope="0" intercept="1" />
-          </feComponentTransfer>
+        <filter
+          id="window-blur"
+          color-interpolation-filters="sRGB"
+          x="0%"
+          y="0%"
+          width="100%"
+          height="100%"
+        >
+          <!-- Chromium samples transparent pixels outside the window even with
+               edgeMode="duplicate". Measure that loss with the same kernel on
+               white. Multiply premultiplied RGBA by (1+d)(1+d²)(1+d⁴), where
+               d is the missing coverage, so translucent edges keep their tint. -->
+          <feGaussianBlur stdDeviation="9" result="blur" />
+          <feFlood flood-color="white" result="white" />
+          <feGaussianBlur stdDeviation="9" result="coverage" />
+          <feComposite in="white" in2="coverage" operator="out" result="loss" />
+          <feComposite in="loss" in2="loss" operator="in" result="loss2" />
+          <feComposite in="loss2" in2="loss2" operator="in" result="loss4" />
+          <feComposite in="blur" in2="loss" operator="arithmetic" k1="1" k2="1" result="pass1" />
+          <feComposite in="pass1" in2="loss2" operator="arithmetic" k1="1" k2="1" result="pass2" />
+          <feComposite in="pass2" in2="loss4" operator="arithmetic" k1="1" k2="1" />
+        </filter>
+        <filter
+          id="menu-blur"
+          color-interpolation-filters="sRGB"
+          x="0%"
+          y="0%"
+          width="100%"
+          height="100%"
+        >
+          <feMerge result="boxes" />
+          <feGaussianBlur in="boxes" stdDeviation="3" result="mask" />
+          <feGaussianBlur in="SourceGraphic" stdDeviation="16" result="blur" />
+          <feComposite in="blur" in2="mask" operator="in" result="inside" />
+          <feComposite in="SourceGraphic" in2="mask" operator="out" result="outside" />
+          <feComposite in="outside" in2="inside" operator="arithmetic" k2="1" k3="1" />
         </filter>
       </defs>
     </svg>

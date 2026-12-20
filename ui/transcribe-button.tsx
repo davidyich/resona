@@ -24,10 +24,8 @@ export function TranscribeButton({
   primary?: boolean
   recording?: boolean
 }) {
-  const available: MeetingModel[] = meetingChoices(s.prefs).filter(
-    (id) =>
-      (id !== 'gigaam' || s.prefs.language !== 'en') &&
-      s.models.some((m) => m.id === id && m.installed),
+  const available: MeetingModel[] = meetingChoices(s.prefs).filter((id) =>
+    s.models.some((m) => m.id === id && m.installed),
   )
   // Only offer the cloud if the user has explicitly selected and configured it.
   if (s.prefs.meeting === 'openai' && s.keys.openai) available.push('openai')
@@ -35,20 +33,29 @@ export function TranscribeButton({
   const style = primary ? 'primary' : 'secondary'
   if (!selected && !disabled)
     return (
-      <button className={style} onClick={setup}>
-        {t('Настроить модель', 'Set up model')}
+      <button
+        className={`${style} transcription-main`}
+        onClick={setup}
+        aria-label={t('Настроить модель', 'Set up model')}
+        data-hint={t('Настроить модель', 'Set up model')}
+      >
+        <AudioLines size={14} />
+        <span className="transcription-label">{t('Настроить модель', 'Set up model')}</span>
       </button>
     )
   const action = (
     <button
-      className={style}
+      className={`${style} transcription-main`}
+      aria-label={label}
       disabled={disabled}
       onClick={() => onRun(selected)}
-      data-hint={modelNames[selected]}
+      data-hint={label}
     >
-      {recording && <RotateCcw size={14} />}
-      {label}
-      {selected === 'openai' && ' · OpenAI'}
+      {recording ? <RotateCcw size={14} /> : <AudioLines size={14} />}
+      <span className="transcription-label">
+        {label}
+        {selected === 'openai' && ' · OpenAI'}
+      </span>
     </button>
   )
   if (available.length < 2 || disabled) return action

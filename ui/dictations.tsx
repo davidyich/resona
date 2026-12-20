@@ -1,9 +1,8 @@
 import { Spinner } from './spinner'
 import { useRef, useState } from 'react'
-import { Check, Copy, Mic, Pencil, RotateCcw, Trash2 } from 'lucide-react'
+import { Pencil, RotateCcw, Trash2 } from 'lucide-react'
 import { dictationText, type Entry, type Snapshot } from '../desktop/domain'
 import { t, translateMessage } from '../desktop/i18n'
-import { shortcutLabel } from './shortcut'
 import {
   busy,
   call,
@@ -20,7 +19,6 @@ import { Range } from './controls'
 import './dictations.css'
 
 function Copyable({ text, compact = false }: { text: string; compact?: boolean }) {
-  const [copied, setCopied] = useState(false)
   return (
     <button
       className={'dictation-copy ' + (compact ? 'compact' : '')}
@@ -30,19 +28,13 @@ function Copyable({ text, compact = false }: { text: string; compact?: boolean }
       onClick={async () => {
         try {
           await navigator.clipboard.writeText(text)
-          setCopied(true)
           toast(t('Текст скопирован', 'Text copied'))
         } catch {
           toast(t('Буфер обмена недоступен', 'Clipboard unavailable'))
         }
       }}
-      onBlur={() => setCopied(false)}
-      onMouseLeave={() => setCopied(false)}
     >
       <span className="dictation-words">{text}</span>
-      <span className="dictation-copy-icon" aria-hidden="true">
-        {copied ? <Check size={15} /> : <Copy size={15} />}
-      </span>
     </button>
   )
 }
@@ -141,25 +133,9 @@ function Status({ e, s }: { e: Entry; s: Snapshot }) {
 
 export function DictationList({ s }: { s: Snapshot }) {
   const entries = s.entries
-    .filter((e) => e.kind === 'dictation' && !e.deleted)
+    .filter((e) => e.kind === 'dictation' && !e.deleted && e.status !== 'recording')
     .sort((a, b) => b.createdAt - a.createdAt)
-  if (!entries.length)
-    return (
-      <div className="dictation-empty">
-        <Mic size={24} />
-        <p>{t('Здесь появятся ваши диктовки', 'Your dictations will appear here')}</p>
-        <p>
-          {s.mac ? t('Удерживайте ', 'Hold ') : t('Нажмите ', 'Press ')}
-          <kbd>{shortcutLabel(s.prefs.hotkey, s.mac)}</kbd>
-          {s.mac
-            ? t(' в поле ввода и говорите.', ' in a text field and speak.')
-            : t(
-                ' в поле ввода, говорите и нажмите снова для завершения.',
-                ' in a text field, speak, then press again to finish.',
-              )}
-        </p>
-      </div>
-    )
+  if (!entries.length) return null
   return (
     <div className="dictation-list">
       {entries.map((e) => (

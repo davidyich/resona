@@ -49,6 +49,14 @@ const bridge: Bridge = {
 }
 contextBridge.exposeInMainWorld('resona', bridge)
 
+window.addEventListener(
+  'DOMContentLoaded',
+  () => {
+    document.documentElement.dataset.platform = process.platform
+  },
+  { once: true },
+)
+
 if (location.hash === '#mini')
   observeMaterialSurfaces(
     '.recorder.floating, .audio-sources:has(.audio-sources-content), .audio-sources .rs-popover, .rs-popover:popover-open, .hint-bubble:popover-open, .toast, dialog:modal',

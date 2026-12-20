@@ -6,9 +6,12 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { pipeline } from 'node:stream/promises'
 import type { UpdateState } from './domain'
+import { testRepo, type TestFeed } from './test-updates'
 import {
   UpdateCache,
   offlineCacheAge,
+  validUpdateVersion,
+  type UpdateChannel,
   packageName,
   samePackage,
   type CacheEntry,
@@ -20,8 +23,8 @@ export type { PlatformPackage } from './update-cache'
 import type { PlatformPackage } from './update-cache'
 
 const repo = 'davidyich/resona'
-const endpoint = 'repos/' + repo + '/releases'
-export const releasesUrl = 'https://github.com/' + repo + '/releases'
+export const releasesUrl = (test: boolean) =>
+  'https://github.com/' + (test ? testRepo : repo) + '/releases'
 type Package = UpdatePackage
 type Release = { version: string; preview: boolean; notes: string; asset?: Package }
 type Issue = NonNullable<UpdateState['issue']>
@@ -44,19 +47,25 @@ export function compareVersions(a: string, b: string) {
 
 // The public channel publishes its test builds as prereleases, with ordinary vX.Y.Z tags.
 // Only a matching name, GitHub asset ID, byte count and SHA-256 authorize a download.
-export function latestRelease(data: unknown, platform: PlatformPackage): Release {
+export function latestRelease(
+  data: unknown,
+  platform: PlatformPackage,
+  channel: UpdateChannel = 'release',
+): Release {
   if (!Array.isArray(data)) throw new UpdateError('network')
   let best: Release | undefined
   for (const item of data) {
     if (
       item?.draft !== false ||
       typeof item.tag_name !== 'string' ||
-      !/^v(?:0|[1-9]\d{0,7})(?:\.(?:0|[1-9]\d{0,7})){2}$/.test(item.tag_name)
+      !item.tag_name.startsWith('v') ||
+      (channel === 'test' && item.prerelease !== true) ||
+      !validUpdateVersion(item.tag_name.slice(1), channel)
     )
       continue
     const version = item.tag_name.slice(1)
     if (best && compareVersions(version, best.version) <= 0) continue
-    const name = packageName(version, platform)
+    const name = packageName(version, platform, channel)
     const asset = Array.isArray(item.assets) && item.assets.find((a: Package) => a?.name === name)
     // Keep both translations until the renderer selects the current interface language.
     // GitHub limits a release body to 125,000 characters.
@@ -80,13 +89,31 @@ export function latestRelease(data: unknown, platform: PlatformPackage): Release
 }
 
 type Source = AsyncIterable<Uint8Array>
-async function* github(signal: AbortSignal, id?: number): Source {
+async function* github(signal: AbortSignal, test?: TestFeed, id?: number): Source {
+  const endpoint = 'repos/' + (test ? testRepo : repo) + '/releases'
+  let token: string | undefined
+  if (test) {
+    try {
+      token = await test.token()
+      if (!token) {
+        yield* test.cli(signal, id)
+        return
+      }
+    } catch {
+      signal.throwIfAborted()
+      throw new UpdateError('access')
+    }
+  }
   const path = id ? endpoint + '/assets/' + id : endpoint + '?per_page=100'
   const accept = id ? 'application/octet-stream' : 'application/vnd.github+json'
   const options = { signal, redirect: 'manual' as const }
   let res = await fetch('https://api.github.com/' + path, {
     ...options,
-    headers: { Accept: accept, 'User-Agent': 'Resona' },
+    headers: {
+      Accept: accept,
+      'User-Agent': 'Resona',
+      ...(token ? { Authorization: 'Bearer ' + token } : {}),
+    },
   })
   if ([401, 403, 404].includes(res.status)) throw new UpdateError('access')
   if (id && res.status === 302) {
@@ -107,10 +134,10 @@ async function* github(signal: AbortSignal, id?: number): Source {
     await reader.cancel().catch(() => {})
   }
 }
-async function list(signal: AbortSignal) {
+async function list(signal: AbortSignal, test?: TestFeed) {
   const chunks: Uint8Array[] = []
   let size = 0
-  for await (const chunk of github(signal)) {
+  for await (const chunk of github(signal, test)) {
     size += chunk.length
     if (size > 8 * 1024 ** 2) throw new UpdateError('package')
     chunks.push(chunk)
@@ -205,9 +232,16 @@ export class Updates {
     private notify: (state: UpdateState) => void,
     private canInstall?: () => Promise<boolean>,
     cache?: UpdateCacheOptions,
+    private test?: TestFeed,
   ) {
     this.state = { installed, phase: 'idle' }
-    if (cache) this.cache = new UpdateCache(cache.root, platform, cache.protection)
+    if (cache)
+      this.cache = new UpdateCache(
+        cache.root,
+        platform,
+        cache.protection,
+        this.test ? 'test' : 'release',
+      )
   }
   private set(patch: Partial<UpdateState> & Pick<UpdateState, 'phase'>) {
     this.state = { installed: this.state.installed, ...patch }
@@ -291,7 +325,7 @@ export class Updates {
     return this.run(20000, async (signal) => {
       let data: unknown
       try {
-        data = await list(signal)
+        data = await list(signal, this.test)
       } catch (error) {
         signal.throwIfAborted()
         if (!(error instanceof UpdateError) && (await this.restoreCached(signal))) return
@@ -303,7 +337,7 @@ export class Updates {
           return
         throw error
       }
-      const release = latestRelease(data, this.platform)
+      const release = latestRelease(data, this.platform, this.test ? 'test' : 'release')
       signal.throwIfAborted()
       this.checkedAt = Date.now()
       const entries = (await this.cache?.prune(this.state.installed, compareVersions)) ?? []
@@ -356,7 +390,7 @@ export class Updates {
         this.file = await (entry ? writePackage : savePackage)(
           entry?.directory ?? folder!,
           asset,
-          github(signal, asset.id),
+          github(signal, this.test, asset.id),
           (percent) => this.set({ ...this.state, phase: 'downloading', percent }),
           signal,
         )

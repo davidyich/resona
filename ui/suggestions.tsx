@@ -1,4 +1,5 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Check } from 'lucide-react'
 import type { Entry, Snapshot, Topic } from '../desktop/domain'
 import { objectLabels, topicName } from '../desktop/domain'
@@ -24,6 +25,10 @@ export function Suggestions({
   locked: boolean
   unsaved: boolean
 }) {
+  const [actionHost, setActionHost] = useState<HTMLElement | null>(null)
+  useEffect(() => {
+    setActionHost(document.getElementById('suggestions-actions'))
+  }, [])
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [filter, setFilter] = useState('all')
   const anchor = useRef<number | null>(null)
@@ -43,7 +48,18 @@ export function Suggestions({
   const visible = topics.filter(
     (topic) => currentFilter === 'all' || topicTypeKey(topic) === currentFilter,
   )
+  const linkCount = topics.filter((topic) => topic.existingId && selected.has(topic.id)).length
+  const confirmLabel =
+    linkCount === 0
+      ? t('Добавить', 'Add')
+      : linkCount === selected.size
+        ? t('Связать', 'Link')
+        : t('Применить', 'Apply')
   const allVisible = !!visible.length && visible.every((topic) => selected.has(topic.id))
+  function toggleAll() {
+    setSelected(allVisible ? new Set() : new Set(visible.map((topic) => topic.id)))
+    anchor.current = null
+  }
   function range(index: number, start: number, checked: boolean, initial = selected) {
     const next = new Set(initial)
     for (let n = Math.min(start, index); n <= Math.max(start, index); n++) {
@@ -101,11 +117,7 @@ export function Suggestions({
         <button
           className="secondary"
           disabled={busy || rejecting || !visible.length}
-          onClick={() => {
-            const next = new Set(selected)
-            visible.forEach((topic) => (allVisible ? next.delete(topic.id) : next.add(topic.id)))
-            setSelected(next)
-          }}
+          onClick={toggleAll}
         >
           {allVisible ? t('Снять выбор', 'Clear selection') : t('Выбрать все', 'Select all')}
         </button>
@@ -185,7 +197,10 @@ export function Suggestions({
             <span className="suggestion-content">
               <strong>
                 {topic.title}
-                <span>{topic.customType ?? topicName(topic.type)}</span>
+                <span>
+                  {topic.existingId && t('Связать · ', 'Link · ')}
+                  {topic.customType ?? topicName(topic.type)}
+                </span>
               </strong>
               {topic.description && <span>{topic.description}</span>}
               {topic.evidence?.[0] && <q>{topic.evidence[0].quote}</q>}
@@ -209,34 +224,49 @@ export function Suggestions({
           {t('Сначала сохраните или отмените изменения записи.', 'Save or discard your edits first.')}
         </p>
       )}
-      <footer>
-        {rejecting && (
-          <>
-            <span className="suggestions-hint">
-              {t('Отклонить выбранные предложения?', 'Reject selected suggestions?')}
-            </span>
-            <button className="secondary" disabled={busy} onClick={() => setRejecting(false)}>
-              {t('Отмена', 'Cancel')}
-            </button>
-          </>
-        )}
-        <button
-          className={rejecting ? 'primary danger' : 'secondary danger'}
-          disabled={busy || !selected.size}
-          onClick={() => (rejecting ? void apply(true) : setRejecting(true))}
-        >
-          {t('Отклонить', 'Reject')} {selected.size || ''}
-        </button>
-        {!rejecting && (
-          <button
-            className="primary"
-            disabled={busy || !selected.size}
-            onClick={() => void apply(false)}
-          >
-            {posting ? t('Сохранение…', 'Saving…') : t('Добавить', 'Add')} {selected.size || ''}
-          </button>
-        )}
-      </footer>
+      {selected.size > 0 && actionHost
+        ? createPortal(
+            <footer
+              className="suggestions-actions"
+              aria-label={t('Действия с предложениями', 'Suggestion actions')}
+            >
+              <span
+                className="suggestions-selection-count"
+                role="status"
+                aria-label={t(`Выбрано: ${selected.size}`, `Selected: ${selected.size}`)}
+              >
+                {selected.size}
+              </span>
+              {rejecting && (
+                <>
+                  <span className="suggestions-hint">
+                    {t('Отклонить выбранные предложения?', 'Reject selected suggestions?')}
+                  </span>
+                  <button className="secondary" disabled={busy} onClick={() => setRejecting(false)}>
+                    {t('Отмена', 'Cancel')}
+                  </button>
+                </>
+              )}
+              <button
+                className={rejecting ? 'primary danger' : 'secondary danger'}
+                disabled={busy || !selected.size}
+                onClick={() => (rejecting ? void apply(true) : setRejecting(true))}
+              >
+                {t('Отклонить', 'Reject')}
+              </button>
+              {!rejecting && (
+                <button
+                  className="primary"
+                  disabled={busy || !selected.size}
+                  onClick={() => void apply(false)}
+                >
+                  {posting ? t('Сохранение…', 'Saving…') : confirmLabel}
+                </button>
+              )}
+            </footer>,
+            actionHost,
+          )
+        : null}
     </section>
   )
 }

@@ -1,9 +1,12 @@
 import { useState } from 'react'
 import { FolderOpen, Trash2 } from 'lucide-react'
 import type { Snapshot } from '../desktop/domain'
-import { eraseConfirmation, t, translateMessage } from '../desktop/i18n'
-import { Modal, act, call, toast } from './common'
+import type { MeetingPerformance } from '../speech/backend'
+import { eraseConfirmation, t, translateMessage, uiLanguage } from '../desktop/i18n'
+import { Modal, act, call, toast, time } from './common'
 import { Spinner } from './spinner'
+import { Segments } from './controls'
+import { rememberGuide } from './setup-guide'
 import './library-settings.css'
 
 function working(s: Snapshot) {
@@ -15,6 +18,241 @@ function working(s: Snapshot) {
     s.syncing ||
     Object.keys(s.downloads).length ||
     (s.imports && !['stopped', 'complete'].includes(s.imports.phase))
+  )
+}
+
+function meetingHint(stats: MeetingPerformance) {
+  const seconds = (ms: number) =>
+    (ms / 1000).toLocaleString(uiLanguage(), { maximumFractionDigits: 2 }) + t(' с', ' s')
+  const memory = Math.round(stats.peakWorkerRss / 1048576)
+  return [
+    stats.vadMs && t('Поиск речи', 'Speech detection') + ' · ' + seconds(stats.vadMs),
+    stats.separationBackend &&
+      t('Разделение голосов', 'Speaker separation') +
+        ' (' +
+        stats.separationBackend +
+        ') · ' +
+        seconds(stats.separationMs),
+    t('Распознавание', 'Recognition') + ' · ' + seconds(stats.recognizeMs),
+    t('Фрагментов одновременно', 'Peak parallel fragments') + ' · ' + stats.parallel,
+    t('Суммарно по фрагментам', 'Totals across fragments'),
+    t('Кодирование', 'Encoding') + ' · ' + seconds(stats.encodeMs),
+    t('Декодирование', 'Decoding') + ' · ' + seconds(stats.decodeMs),
+    t(`Память распознавания до ${memory} МиБ`, `Recognizer memory up to ${memory} MiB`),
+    t('Этапы могут идти параллельно.', 'Stages can overlap.'),
+  ]
+    .filter(Boolean)
+    .join('\n')
+}
+
+export function TestWorkspace({ s, dirty }: { s: Snapshot; dirty: boolean }) {
+  const active = s.originalLibrary ? 'original' : 'test'
+  const [selected, select] = useState<'test' | 'original'>(active)
+  const [pending, setPending] = useState(false)
+  const [confirm, setConfirm] = useState<'onboarding' | 'resetAccess'>()
+  const blocked = working(s) || pending || dirty
+  const original = selected === 'original'
+  const refresh = original && selected === active
+  const archive = s.originalArchive
+  const stats = s.lastMeetingPerformance
+  const label = t('Библиотека в Resona Test', 'Library in Resona Test')
+  async function open() {
+    if (blocked) return
+    setPending(true)
+    if (!(await call<boolean>({ op: 'switchWorkspace', preview: original }))) setPending(false)
+  }
+  async function restart() {
+    if (!confirm || blocked || s.originalLibrary) return
+    setPending(true)
+    if (confirm === 'onboarding') rememberGuide(undefined, false)
+    if (!(await call<boolean>({ op: 'testWorkspace', action: confirm, confirmed: true })))
+      setPending(false)
+  }
+  return (
+    <>
+      {stats && (
+        <div className="group">
+          <div className="row">
+            <span>
+              <strong>{t('Последняя расшифровка GigaAM v4', 'Last GigaAM v4 transcription')}</strong>
+              <small>
+                {stats.devices.join(' → ')}
+                {stats.fallback && (
+                  <>
+                    <br />
+                    {stats.fallback === 'cuda'
+                      ? t('CUDA недоступна', 'CUDA unavailable')
+                      : t('Использован резервный режим', 'Fallback used')}
+                  </>
+                )}
+              </small>
+            </span>
+            <span className="meeting-stats" tabIndex={0} data-hint={meetingHint(stats)}>
+              {time(stats.durationMs)} {t('за', 'in')}{' '}
+              {(stats.elapsedMs / 1000).toLocaleString(uiLanguage(), { maximumFractionDigits: 2 })}{' '}
+              {t('с', 's')}
+            </span>
+          </div>
+        </div>
+      )}
+      <h2>{label}</h2>
+      <div className="group test-workspace">
+        <div className="row">
+          <Segments
+            label={label}
+            value={selected}
+            onChange={select}
+            options={[
+              { id: 'test', label: t('Тестовая', 'Test') },
+              { id: 'original', label: t('Основная', 'Original') },
+            ]}
+            disabled={pending}
+          />
+          {(refresh || selected !== active) && (
+            <button className="secondary" disabled={blocked} onClick={open}>
+              {pending ? <Spinner /> : null}
+              {refresh ? t('Обновить', 'Refresh') : t('Открыть', 'Open')}
+            </button>
+          )}
+        </div>
+        <p className="hint">
+          {dirty
+            ? t(
+                'Сначала сохраните или отмените изменения настроек.',
+                'Save or discard your settings changes first.',
+              )
+            : working(s)
+              ? t(
+                  'Дождитесь окончания записи и обработки.',
+                  'Wait for recording and processing to finish.',
+                )
+              : original
+                ? s.previewLibrary && !s.permissions.shortcutsReserved
+                  ? t(
+                      'Правки остаются в Test. Нажмите «Обновить», чтобы открыть основную библиотеку с полным доступом.',
+                      'Edits stay in Test. Click Refresh to open the original library with full access.',
+                    )
+                  : s.permissions.shortcutsReserved
+                    ? t(
+                        'Обычная Resona использует библиотеку. Правки останутся в Test, синхронизация отключена. Для полного доступа закройте Resona через меню в трее.',
+                        'Resona is using the library. Edits stay in Test and sync is off. Quit the regular app from the tray for full access.',
+                      )
+                    : t(
+                        'Полный доступ к записям, настройкам, ключам ИИ и синхронизации. Все изменения сохраняются в основной библиотеке.',
+                        'Full access to recordings, settings, AI keys and sync. Changes are saved in the original library.',
+                      )
+                : t(
+                    'У тестовой версии своя папка записей и свои настройки.',
+                    'The test app has its own recordings folder and settings.',
+                  )}
+        </p>
+      </div>
+      <h2>{t('Первый запуск и доступы', 'First launch and access')}</h2>
+      <div className="group">
+        <div className="row">
+          <span>{t('Снова пройти первый запуск', 'Run first-time setup again')}</span>
+          <button
+            className="secondary"
+            disabled={blocked || s.originalLibrary}
+            onClick={() => setConfirm('onboarding')}
+          >
+            {t('Открыть онбординг', 'Open onboarding')}
+          </button>
+        </div>
+        <div className="row">
+          <span>{t('Сбросить доступы Resona Test', 'Reset Resona Test access')}</span>
+          <button
+            className="secondary"
+            disabled={blocked || s.originalLibrary}
+            onClick={() => setConfirm('resetAccess')}
+          >
+            {t('Сбросить', 'Reset')}
+          </button>
+        </div>
+        {s.originalLibrary && (
+          <p className="hint">
+            {t(
+              'Для этих действий откройте тестовую библиотеку.',
+              'Open the test library to use these actions.',
+            )}
+          </p>
+        )}
+      </div>
+      {confirm && (
+        <Modal
+          title={
+            confirm === 'onboarding'
+              ? t('Повторить первый запуск?', 'Run first-time setup again?')
+              : t('Сбросить доступы?', 'Reset access?')
+          }
+          close={() => {
+            if (!pending) setConfirm(undefined)
+          }}
+        >
+          <p>
+            {confirm === 'onboarding'
+              ? t(
+                  'Resona Test перезапустится и откроет экран выбора функций. Записи и модели сохранятся.',
+                  'Resona Test will restart and open feature selection. Recordings and models are kept.',
+                )
+              : s.mac
+                ? t(
+                    'Resona Test удалит свой токен обновлений, сбросит системные разрешения приложения и перезапустится.',
+                    'Resona Test will remove its update token, reset its system permissions, and restart.',
+                  )
+                : t(
+                    'Resona Test удалит свой токен обновлений и перезапустится. Системными разрешениями управляет Windows.',
+                    'Resona Test will remove its update token and restart. Windows manages system permissions.',
+                  )}
+          </p>
+          <div className="actions">
+            <button className="secondary" disabled={pending} onClick={() => setConfirm(undefined)}>
+              {t('Отменить', 'Cancel')}
+            </button>
+            <button
+              className={'primary' + (confirm === 'resetAccess' ? ' danger' : '')}
+              disabled={pending}
+              onClick={() => void restart()}
+            >
+              {confirm === 'onboarding'
+                ? t('Перезапустить', 'Restart')
+                : t('Сбросить и перезапустить', 'Reset and restart')}
+            </button>
+          </div>
+        </Modal>
+      )}
+      {s.previewLibrary && archive && (
+        <>
+          <h2>{t('Защита и синхронизация', 'Protection and sync')}</h2>
+          <div className="group">
+            <div className="row">
+              <strong>{t('Основная библиотека', 'Original library')}</strong>
+              <span>
+                {s.libraryProtection === 'plain'
+                  ? t('Без шифрования', 'Unencrypted')
+                  : t('Зашифрована', 'Encrypted')}
+              </span>
+            </div>
+            <div className="row">
+              <span>
+                <strong>{s.prefs.syncProvider === 'cloudflare' ? 'Cloudflare' : 'GitHub'}</strong>
+                {archive.connected && (
+                  <small>
+                    {archive.encrypted
+                      ? t('Архив зашифрован', 'Encrypted archive')
+                      : t('Архив без шифрования', 'Unencrypted archive')}{' '}
+                    · {archive.autoSync ? t('Автоматически', 'Automatic') : t('Вручную', 'Manual')}
+                  </small>
+                )}
+              </span>
+              <span className="library-path">
+                {archive.connected ? archive.repo : t('Не подключён', 'Not connected')}
+              </span>
+            </div>
+          </div>
+        </>
+      )}
+    </>
   )
 }
 
@@ -44,7 +282,11 @@ export function LibraryFolder({ s }: { s: Snapshot }) {
   }
   return (
     <>
-      <h2>{t('Папка библиотеки', 'Library folder')}</h2>
+      <h2>
+        {s.originalLibrary
+          ? t('Папка основной Resona', 'Original Resona folder')
+          : t('Папка библиотеки', 'Library folder')}
+      </h2>
       <div className="group library-folder">
         <div className="row">
           <span>
@@ -52,15 +294,17 @@ export function LibraryFolder({ s }: { s: Snapshot }) {
               {s.libraryPath}
             </strong>
             <small>
-              {s.libraryProtection === 'plain'
-                ? t(
-                    'Аудио в FLAC и расшифровки в TXT можно открыть вне Resona.',
-                    'Open FLAC audio and TXT transcripts in other apps.',
-                  )
-                : t(
-                    'Аудио и тексты зашифрованы. Открывайте их в Resona.',
-                    'Audio and text are encrypted. Open them in Resona.',
-                  )}
+              {s.previewLibrary
+                ? t('Исходные файлы доступны только для чтения.', 'Original files are read-only.')
+                : s.libraryProtection === 'plain'
+                  ? t(
+                      'Аудио в FLAC и расшифровки в TXT можно открыть вне Resona.',
+                      'Open FLAC audio and TXT transcripts in other apps.',
+                    )
+                  : t(
+                      'Аудио и тексты зашифрованы. Открывайте их в Resona.',
+                      'Audio and text are encrypted. Open them in Resona.',
+                    )}
             </small>
             {s.transcriptError && (
               <small role="alert" className="failed">
@@ -76,20 +320,22 @@ export function LibraryFolder({ s }: { s: Snapshot }) {
               <FolderOpen size={15} />
               {t('Открыть', 'Open')}
             </button>
-            <button
-              type="button"
-              className="secondary"
-              disabled={moving || working(s)}
-              onClick={async () => {
-                const folder = await call<string>({ op: 'chooseLibraryFolder' })
-                if (folder) {
-                  fail('')
-                  select(folder)
-                }
-              }}
-            >
-              {t('Изменить…', 'Change…')}
-            </button>
+            {!s.originalLibrary && (
+              <button
+                type="button"
+                className="secondary"
+                disabled={moving || working(s)}
+                onClick={async () => {
+                  const folder = await call<string>({ op: 'chooseLibraryFolder' })
+                  if (folder) {
+                    fail('')
+                    select(folder)
+                  }
+                }}
+              >
+                {t('Изменить…', 'Change…')}
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -140,7 +386,7 @@ export function DataRemoval({ s, testing }: { s: Snapshot; testing: boolean }) {
   const [cleaning, setCleaning] = useState(false)
   const [error, fail] = useState('')
   const erase = action === 'erase'
-  const disabled = working(s) || testing || cleaning
+  const disabled = working(s) || testing || cleaning || !!(s.testBuild && s.originalLibrary)
   const phrase = eraseConfirmation()
   const confirmed = !erase || confirmation === phrase
   function close() {
@@ -237,40 +483,47 @@ export function DataRemoval({ s, testing }: { s: Snapshot; testing: boolean }) {
           close={close}
         >
           {erase ? (
-            <div className="erase-library">
-              <p className="hint">
-                {t(
-                  'Записи, расшифровки, объекты, настройки, ключи и модели будут удалены безвозвратно. Resona перезапустится с начальной настройкой.',
-                  'Recordings, transcripts, objects, settings, keys and models will be permanently deleted. Resona will restart with first-time setup.',
-                )}
-              </p>
-              <strong className="library-path" dir="auto">
-                {s.libraryPath}
-              </strong>
-              <p className="hint">
-                {t(
-                  'Архив GitHub и исходные файлы импорта сохранятся.',
-                  'Your GitHub archive and original imported files will stay.',
-                )}
-              </p>
-              <label htmlFor="erase-confirmation">
-                {t(
-                  'Для подтверждения введите или вставьте фразу',
-                  'To confirm, type or paste the phrase',
-                )}
-              </label>
-              <strong className="erase-phrase">{phrase}</strong>
-              <input
-                id="erase-confirmation"
-                value={confirmation}
-                onChange={(e) => type(e.target.value)}
-                disabled={cleaning}
-                autoComplete="off"
-                autoCorrect="off"
-                spellCheck={false}
-                data-initial-field
-              />
-            </div>
+            <>
+              <div className="erase-library">
+                <p>
+                  {t(
+                    'Resona удалит библиотеку, настройки, ключи и модели с этого устройства, затем откроет начальную настройку.',
+                    'Resona will permanently delete your library, settings, keys and models from this device, then open first-time setup.',
+                  )}
+                </p>
+                <div className="erase-location">
+                  <strong>{t('Папка библиотеки', 'Library folder')}</strong>
+                  <span className="library-path" dir="auto">
+                    {s.libraryPath}
+                  </span>
+                  <small>
+                    {t(
+                      'Архив на сервере и исходные файлы импорта сохранятся.',
+                      'Your remote archive and original imported files will stay.',
+                    )}
+                  </small>
+                </div>
+              </div>
+              <div className="erase-confirmation">
+                <label htmlFor="erase-confirmation">
+                  {t('Введите фразу для подтверждения', 'Enter the confirmation phrase')}
+                </label>
+                <strong className="erase-phrase" id="erase-phrase">
+                  {phrase}
+                </strong>
+                <input
+                  id="erase-confirmation"
+                  aria-describedby="erase-phrase"
+                  value={confirmation}
+                  onChange={(e) => type(e.target.value)}
+                  disabled={cleaning}
+                  autoComplete="off"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  data-initial-field
+                />
+              </div>
+            </>
           ) : (
             <p className="hint">
               {action === 'application'

@@ -1,6 +1,7 @@
 import { app, nativeImage, type BrowserWindow, type NativeImage } from 'electron'
 import { join } from 'node:path'
 import { t } from './i18n'
+import { appId, productName, testBuild } from './build-channel'
 import { loadLibrary } from './native-library'
 
 type IconState = { dark: boolean; recording?: boolean }
@@ -38,6 +39,10 @@ function image(name: string) {
 
 /** An in-memory icon; never writes to the app bundle or installed executable. */
 export function applicationIcon({ dark, recording = false }: IconState) {
+  // WM_SETICON uses the bitmap at its original size. Supply the small tile
+  // drawn for the taskbar instead of a 1024px Dock image.
+  if (testBuild && process.platform === 'win32') return image('icon-test-32')
+  if (testBuild) return image('icon-test' + (recording ? '-recording' : ''))
   // The Windows recording tile changes color without baking in a second badge.
   // Its single status badge is a taskbar overlay, also used by pinned groups.
   if (recording && process.platform === 'win32') return image('icon-win-recording')
@@ -46,6 +51,11 @@ export function applicationIcon({ dark, recording = false }: IconState) {
 
 export function trayIcon({ dark, recording = false }: IconState) {
   const mac = process.platform === 'darwin'
+  if (testBuild) {
+    const icon = image('tray-test' + (recording ? '-recording' : '')).resize({ width: mac ? 18 : 24 })
+    icon.setTemplateImage(false)
+    return icon
+  }
   const icon = image(
     recording ? 'active' : mac ? 'tray' : 'tray-win-' + (dark ? 'dark' : 'light'),
   ).resize({ width: mac ? 18 : 24 })
@@ -57,6 +67,15 @@ function updateTaskbarWindow(window: BrowserWindow, state: IconState) {
   if (window.isDestroyed()) return
   let binding = taskbarWindows.get(window)
   if (!binding) {
+    // Explorer can use the group's relaunch icon instead of WM_GETICON.
+    // Bind both to this channel before the taskbar button is created.
+    if (app.isPackaged)
+      window.setAppDetails({
+        appId,
+        appIconPath: join(__dirname, testBuild ? 'icon-test.ico' : 'icon.ico'),
+        relaunchCommand: '"' + process.execPath + '"',
+        relaunchDisplayName: productName,
+      })
     binding = { state }
     taskbarWindows.set(window, binding)
     let pending: ReturnType<typeof setImmediate> | undefined

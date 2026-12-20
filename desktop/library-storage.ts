@@ -2,6 +2,7 @@ import {
   createCipheriv,
   createDecipheriv,
   createHash,
+  createHmac,
   randomBytes,
   randomUUID,
   timingSafeEqual,
@@ -20,6 +21,7 @@ import {
 import { join, relative } from 'node:path'
 import { writeFile, unlink } from 'node:fs/promises'
 import { setImmediate } from 'node:timers/promises'
+import { Envelope } from '../sync/crypto'
 import type { LibraryProtection } from './domain'
 import { t } from './i18n'
 import { managedTranscriptFile, transcriptFilename } from './readable-transcript'
@@ -125,7 +127,7 @@ async function protect(key: Buffer, safe: Keychain) {
     throw new KeyStoreUnavailable()
   }
 }
-async function systemKey(safe: Keychain, data: Buffer, path: string) {
+async function systemKey(safe: Keychain, data: Buffer, path?: string) {
   let value
   try {
     if (!(await safe.isAsyncEncryptionAvailable())) throw new KeyStoreUnavailable()
@@ -135,16 +137,29 @@ async function systemKey(safe: Keychain, data: Buffer, path: string) {
   }
   const key = Buffer.from(value.result, 'base64')
   if (key.length !== 32) throw new KeyStoreUnavailable()
-  if (value.shouldReEncrypt) atomic(path, await protect(key, safe))
+  if (value.shouldReEncrypt && path) atomic(path, await protect(key, safe))
   return key
 }
 
-// A recovery password is a lossless, URL-safe encoding of the random 256-bit key.
+// A pre-existing library may have a different random key than the verified
+// archive. Wrap its key locally instead of re-encrypting audio or Git history.
+const recoveryFile = '.resona-recovery'
+function readRecovery(root: string) {
+  const file = join(root, recoveryFile)
+  const info = lstatSync(file, { throwIfNoEntry: false })
+  if (!info) return
+  if (!info.isFile() || info.size > 32768) throw new PasswordError()
+  const record = JSON.parse(readFileSync(file, 'utf8'))
+  if (record?.version !== 1 || typeof record.wrapped !== 'string' || typeof record.copy !== 'string')
+    throw new PasswordError()
+  return { wrapped: Buffer.from(record.wrapped, 'base64'), copy: Buffer.from(record.copy, 'base64') }
+}
+const copyContext = (wrapped: Buffer) =>
+  'recovery/1/' + createHash('sha256').update(wrapped).digest('hex')
+
 // Authenticate an existing record before allowing any repair, cleanup or writes.
-function recoveryKey(root: string, password: string) {
-  if (typeof password !== 'string' || !/^[a-zA-Z0-9_-]{43}$/.test(password)) throw new PasswordError()
-  const key = Buffer.from(password, 'base64url')
-  if (key.toString('base64url') !== password) throw new PasswordError()
+function authenticateKey(root: string, key: Buffer) {
+  if (key.length !== 32) throw new PasswordError()
   const sample = existsSync(join(root, 'settings.box'))
     ? 'settings'
     : readdirSync(root)
@@ -160,6 +175,28 @@ function recoveryKey(root: string, password: string) {
     throw new PasswordError()
   }
   return key
+}
+
+async function recoveryKey(root: string, password: string) {
+  if (typeof password !== 'string' || !password.trim() || password.length > 4096)
+    throw new PasswordError()
+  // Keep the original recovery key usable even if an older backup lacks the wrapper.
+  const direct = Buffer.from(password, 'base64url')
+  if (direct.length === 32 && direct.toString('base64url') === password) {
+    try {
+      return authenticateKey(root, direct)
+    } catch {
+      direct.fill(0)
+    }
+  }
+  try {
+    const saved = readRecovery(root)
+    if (!saved) throw new PasswordError()
+    const envelope = await Envelope.open(true, password, saved.wrapped)
+    return authenticateKey(root, envelope.unpack(saved.wrapped, 'local-recovery'))
+  } catch {
+    throw new PasswordError()
+  }
 }
 
 const inconsistent = () =>
@@ -301,6 +338,7 @@ function recover(root: string, encrypted: boolean) {
 
 export class LibraryStorage {
   #key?: Buffer
+  #sharedPassword?: string
   #busy = false
   #pendingWrites = 0
   #root: string
@@ -318,6 +356,7 @@ export class LibraryStorage {
     private mode: LibraryProtection,
     private safe: Keychain,
     key?: Buffer,
+    private readonly readOnly = false,
   ) {
     this.#root = root
     this.#key = key
@@ -328,15 +367,159 @@ export class LibraryStorage {
     const data = readFileSync(path)
     return starts(data, localPrefix) ? 'plain' : 'system'
   }
+  static hasRecovery(root: string) {
+    return existsSync(join(root, recoveryFile))
+  }
+  // Old installations stored the archive password inside encrypted settings.
+  // After an authenticated unlock, bind it to the existing data key. Nothing
+  // else is opened for writing, including the OS envelope and audio files.
+  static async linkLegacyArchive(root: string, safe: Keychain, localPassword?: string) {
+    if (this.protection(root) === 'plain' || this.hasRecovery(root)) return false
+    const source = await this.load(root, safe, localPassword, true)
+    if (!source.#key || !existsSync(join(root, 'settings.box'))) return false
+    const settings = source.read('settings')
+    const { repo, encrypted, keys } = JSON.parse(settings.toString())
+    const password = keys?.passphrase
+    if (
+      !repo ||
+      !encrypted ||
+      typeof password !== 'string' ||
+      !password.trim() ||
+      password === source.recoveryPassword()
+    )
+      return false
+    const master = readFileSync(join(root, 'master.key'))
+    const writer = new LibraryStorage(root, source.mode, safe, source.#key)
+    await writer.writeRecovery(password, () => {
+      if (
+        this.hasRecovery(root) ||
+        !readFileSync(join(root, 'master.key')).equals(master) ||
+        !source.read('settings').equals(settings)
+      )
+        throw inconsistent()
+    })
+    return true
+  }
   static async open(root: string, safe: Keychain, password?: string) {
-    mkdirSync(root, { recursive: true, mode: 0o700 })
+    return this.load(root, safe, password, false)
+  }
+  private testProfile?: string
+  // Bind the protected unlock to this local library, not the app version.
+  // Never reuse it across a replacement, a password change or a new master key.
+  private static testCache(root: string, profile: string) {
+    const identity = createHash('sha256').update(root).digest('hex')
+    const fingerprint = createHash('sha256')
+    for (const name of ['.resona-library', 'master.key', recoveryFile]) {
+      const file = join(root, name)
+      const info = lstatSync(file, { throwIfNoEntry: false })
+      if (info && (!info.isFile() || info.size > 32768)) throw inconsistent()
+      fingerprint.update(name)
+      if (info) fingerprint.update(readFileSync(file))
+    }
+    const dir = join(profile, 'unlocks')
+    const info = lstatSync(dir, { throwIfNoEntry: false })
+    if (info && !info.isDirectory()) throw inconsistent()
+    return { dir, file: join(dir, identity), fingerprint: fingerprint.digest('hex') }
+  }
+  static async rememberedTestKey(
+    root: string,
+    profile: string,
+    safe: Keychain,
+  ): Promise<string | undefined> {
+    try {
+      if (!existsSync(join(root, 'master.key'))) return
+      const cache = this.testCache(root, profile)
+      const file = lstatSync(cache.file, { throwIfNoEntry: false })
+      if (!file?.isFile() || file.size > 32768 || !(await safe.isAsyncEncryptionAvailable())) return
+      const saved = JSON.parse((await safe.decryptStringAsync(readFileSync(cache.file))).result)
+      if (saved.fingerprint !== cache.fingerprint || typeof saved.key !== 'string') return
+      const key = Buffer.from(saved.key, 'base64url')
+      if (key.length !== 32) return
+      authenticateKey(root, key)
+      return key.toString('base64url')
+    } catch {
+      return undefined
+    }
+  }
+  private async rememberUnlock() {
+    if (!this.testProfile) return
+    try {
+      const cache = LibraryStorage.testCache(this.root, this.testProfile)
+      if (!this.#key) {
+        if (lstatSync(cache.file, { throwIfNoEntry: false })?.isFile()) unlinkSync(cache.file)
+        return
+      }
+      if (!(await this.safe.isAsyncEncryptionAvailable())) return
+      const envelope = await this.safe.encryptStringAsync(
+        JSON.stringify({
+          fingerprint: cache.fingerprint,
+          key: this.#key.toString('base64url'),
+        }),
+      )
+      mkdirSync(cache.dir, { recursive: true, mode: 0o700 })
+      atomic(cache.file, envelope)
+      if (this.mode === 'recovered') this.mode = 'system'
+    } catch {
+      /* No plaintext fallback when the OS key store is unavailable. */
+    }
+  }
+  static async openTest(
+    root: string,
+    profile: string,
+    safe: Keychain,
+    password?: string,
+    readOnly = false,
+  ) {
+    const remembered =
+      password === undefined ? await this.rememberedTestKey(root, profile, safe) : undefined
+    const storage = await this.load(root, safe, password ?? remembered, readOnly, true)
+    storage.testProfile = profile
+    if (remembered) storage.mode = 'system'
+    else if (storage.#key && storage.mode !== 'plain') {
+      authenticateKey(root, storage.#key)
+      await storage.rememberUnlock()
+    }
+    return storage
+  }
+  // The regular app can be recording or migrating its library. Never perform
+  // recovery, key rotation or legacy conversions on its behalf.
+  static async preview(root: string, profile: string, id: string, safe: Keychain, password?: string) {
+    if (!uuid.test(id)) throw inconsistent()
+    const source = await this.openTest(root, profile, safe, password, true)
+    // The overlay uses a separate derived key. A new source key gets a
+    // distinct workspace, never a plaintext copy of the protected entries.
+    const key = source.#key
+      ? createHmac('sha256', source.#key)
+          .update('resona/test/1/' + id)
+          .digest()
+      : undefined
+    const folder = key ? id + '-' + createHash('sha256').update(key).digest('hex').slice(0, 16) : id
+    const base = join(profile, 'previews')
+    const local = join(base, folder)
+    for (const dir of [base, local]) {
+      if (!existsSync(dir)) mkdirSync(dir, { mode: 0o700 })
+      if (!lstatSync(dir).isDirectory()) throw inconsistent()
+    }
+    return { source, storage: new LibraryStorage(local, source.mode, safe, key) }
+  }
+  private static async load(
+    root: string,
+    safe: Keychain,
+    password: string | undefined,
+    readOnly: boolean,
+    test = false,
+  ) {
+    if (readOnly) {
+      if (!lstatSync(root).isDirectory() || existsSync(join(root, journal))) throw inconsistent()
+    } else mkdirSync(root, { recursive: true, mode: 0o700 })
     const path = join(root, 'master.key')
+    if (readOnly && existsSync(path) && !lstatSync(path).isFile()) throw inconsistent()
     const data = existsSync(path) ? readFileSync(path) : undefined
     const legacyLocal = data && starts(data, localPrefix)
     let key: Buffer | undefined
     let mode: LibraryProtection = 'plain'
     if (password !== undefined) {
-      key = recoveryKey(root, password)
+      key = await recoveryKey(root, password)
       mode = 'recovered'
     } else if (data) {
       if (legacyLocal) {
@@ -344,17 +527,60 @@ export class LibraryStorage {
         if (key.length !== 32) throw inconsistent()
       } else {
         mode = 'system'
-        key = await systemKey(safe, data, path)
+        key = await systemKey(safe, data, readOnly || test ? undefined : path)
       }
     }
+    if (readOnly) return new LibraryStorage(root, mode, safe, key, true)
     recover(root, !!key)
     const storage = new LibraryStorage(root, mode, safe, key)
+    if (key && !legacyLocal) {
+      try {
+        const saved = readRecovery(root)
+        if (saved)
+          storage.#sharedPassword = unseal(key, copyContext(saved.wrapped), saved.copy).toString('utf8')
+      } catch {
+        // A damaged optional recovery file must never prevent an OS unlock.
+      }
+    }
     if (legacyLocal) await storage.convert()
     return storage
   }
   recoveryPassword() {
     if (!this.#key) throw inconsistent()
-    return this.#key.toString('base64url')
+    return this.#sharedPassword ?? this.#key.toString('base64url')
+  }
+  async useArchivePassword(password: string) {
+    return this.writeRecovery(password)
+  }
+  private async writeRecovery(password: string, beforeCommit?: () => void) {
+    if (!this.#key || this.recoveryPassword() === password) return
+    if (!password.trim() || password.length > 4096) throw new PasswordError()
+    this.assertWritable()
+    const key = this.#key
+    const file = join(this.root, recoveryFile)
+    const envelope = await Envelope.open(true, password)
+    const wrapped = envelope.pack(key, 'local-recovery')
+    const copy = seal(key, copyContext(wrapped), Buffer.from(password))
+    if (
+      !timingSafeEqual(envelope.unpack(wrapped, 'local-recovery'), key) ||
+      unseal(key, copyContext(wrapped), copy).toString('utf8') !== password
+    )
+      throw new PasswordError()
+    this.assertWritable()
+    if (this.#key !== key || file !== join(this.root, recoveryFile)) throw inconsistent()
+    beforeCommit?.()
+    atomic(
+      file,
+      Buffer.from(
+        JSON.stringify({
+          version: 1,
+          wrapped: wrapped.toString('base64'),
+          copy: copy.toString('base64'),
+        }),
+      ),
+    )
+    this.#sharedPassword = password
+    await this.rememberUnlock()
   }
   records() {
     return files(this.root, this.encrypted, false).filter((name) => uuid.test(name))
@@ -371,6 +597,11 @@ export class LibraryStorage {
       names.push('master.key')
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    }
+    const recovery = lstatSync(join(this.root, recoveryFile), { throwIfNoEntry: false })
+    if (recovery) {
+      if (!recovery.isFile()) throw inconsistent()
+      names.push(recoveryFile)
     }
     return names.sort()
   }
@@ -415,11 +646,13 @@ export class LibraryStorage {
     return pathFor(this.root, name, this.encrypted)
   }
   read(name: string) {
+    if (this.readOnly && (!lstatSync(this.path(name)).isFile() || existsSync(join(this.root, journal))))
+      throw inconsistent()
     const data = readFileSync(this.path(name))
     return this.#key ? unseal(this.#key, name, data) : data
   }
   assertWritable() {
-    if (this.#busy || existsSync(join(this.root, journal))) throw inconsistent()
+    if (this.readOnly || this.#busy || existsSync(join(this.root, journal))) throw inconsistent()
   }
   write(name: string, raw: Buffer) {
     this.assertWritable()
@@ -455,6 +688,11 @@ export class LibraryStorage {
         if (key.length !== 32 || (password && key.toString('base64url') !== password))
           throw new PasswordError()
         const envelope = await protect(key, this.safe)
+        if (this.#key && this.testProfile) {
+          await this.rememberUnlock()
+          if (this.mode !== 'system') throw new KeyStoreUnavailable()
+          return
+        }
         if (this.#key) {
           // Rebind after manual recovery. Keep the existing key and all recording files.
           atomic(join(this.root, 'master.key'), envelope)
@@ -465,6 +703,7 @@ export class LibraryStorage {
           throw new KeyStoreUnavailable()
         await this.convert()
       }
+      await this.rememberUnlock()
     } finally {
       this.#busy = false
     }
@@ -500,7 +739,10 @@ export class LibraryStorage {
       else unlinkSync(path)
       this.#key?.fill(0)
       this.#key = target?.key
+      this.#sharedPassword = undefined
       this.mode = target ? 'system' : 'plain'
+      if (!target && existsSync(join(this.root, recoveryFile)))
+        unlinkSync(join(this.root, recoveryFile))
     } finally {
       recover(this.root, this.encrypted)
     }

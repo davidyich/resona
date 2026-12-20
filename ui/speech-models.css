@@ -106,6 +106,41 @@
 .settings .voice-model-controls {
   gap: 8px;
 }
+.settings .voice-features {
+  display: grid;
+  gap: var(--settings-gap);
+}
+.settings .settings-scroll.settings-layout > .group.voice-features > .row {
+  margin-top: 0;
+}
+.settings .speech-cloud-connection {
+  margin-block: var(--settings-gap);
+}
+.settings .speech-cloud-fields {
+  display: grid;
+  grid-template-columns: minmax(140px, 1fr) minmax(130px, 180px) auto;
+  align-items: end;
+  gap: var(--settings-gap);
+}
+.settings .speech-cloud-fields .rs-select {
+  width: 100%;
+  max-width: none;
+}
+.settings .speech-cloud-fields :is(input, .rs-trigger, .probe) {
+  height: var(--settings-control);
+  min-height: var(--settings-control);
+}
+.settings .speech-cloud-fields .probe {
+  margin: 0;
+}
+@container main (width < 620px) {
+  .settings .speech-cloud-fields {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .settings .speech-cloud-fields > .field:first-child {
+    grid-column: 1 / -1;
+  }
+}
 .settings .voice-model-controls > .toggle {
   margin-inline: 5px;
 }

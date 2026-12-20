@@ -42,7 +42,7 @@ const inside = (parent: string, file: string) => {
   const part = relative(parent, file)
   return !isAbsolute(part) && part !== '..' && !part.startsWith('..' + sep)
 }
-function readMarker(root: string) {
+export function readMarker(root: string) {
   const file = join(root, marker)
   if (!info(root)?.isDirectory() || !info(file)?.isFile()) throw unavailable()
   const id = readFileSync(file, 'utf8')

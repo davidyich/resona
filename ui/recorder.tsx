@@ -30,6 +30,8 @@ import {
   maxRecordingFiles,
   maxRecordingNotes,
   type RecordingFile,
+  type RecordingMention,
+  type ReferenceEntry,
   type AudioInput,
   type Snapshot,
   type CaptureState,
@@ -38,6 +40,7 @@ import {
 } from '../desktop/domain'
 import { IconButton, time, act, call, compact, icons, singular } from './common'
 import { Segments, Select } from './controls'
+import { NoteEditor } from './note-editor'
 import { shortcutLabel } from './shortcut'
 import './sources.css'
 import './recording-workspace.css'
@@ -47,7 +50,8 @@ export function RecorderBar({ s, access }: { s: Snapshot; access: () => void }) 
     await call({ op: 'stop' })
   }
   const activeEntry = s.entries.find((entry) => entry.id === state?.entryId)
-  const choice = s.prefs.voiceNotesEnabled ? s.recordMode : 'meeting'
+  const { meetingsEnabled, voiceNotesEnabled } = s.prefs
+  const choice = !meetingsEnabled ? 'note' : !voiceNotesEnabled ? 'meeting' : s.recordMode
   const { mic, pid, name, apps } = s.input
   useEffect(() => set(s.active), [s.active])
   useEffect(() => window.resona.onLevel(set), [])
@@ -119,7 +123,7 @@ export function RecorderBar({ s, access }: { s: Snapshot; access: () => void }) 
   const stopLabel = t('Остановить и сохранить', 'Stop and save')
   const stopHint = recordingHint(
     stopLabel,
-    state?.kind === 'meeting' ? s.prefs.meetingKeys.stop : '',
+    !s.permissions.shortcutsReserved && state?.kind === 'meeting' ? s.prefs.meetingKeys.stop : '',
     s.mac,
   )
   if (state && state.kind !== 'dictation' && activeEntry)
@@ -168,7 +172,7 @@ export function RecorderBar({ s, access }: { s: Snapshot; access: () => void }) 
       }
       data-hint={recordingHint(
         t('Начать запись', 'Start recording'),
-        choice === 'meeting' ? s.prefs.meetingKeys.start : '',
+        !s.permissions.shortcutsReserved && choice === 'meeting' ? s.prefs.meetingKeys.start : '',
         s.mac,
       )}
       onClick={start}
@@ -230,7 +234,7 @@ export function RecorderBar({ s, access }: { s: Snapshot; access: () => void }) 
         ) : (
           <>
             {compact && windowTools}
-            {s.prefs.voiceNotesEnabled ? (
+            {meetingsEnabled && voiceNotesEnabled ? (
               <Segments<Snapshot['recordMode']>
                 label={t('Режим записи', 'Recording mode')}
                 value={choice}
@@ -272,6 +276,8 @@ function RecordingWorkspace({
 }) {
   const [title, setTitle] = useState(entry.titleSource === 'default' ? '' : entry.title)
   const [notes, setNotes] = useState(entry.recordingNotes ?? '')
+  const [mentions, setMentions] = useState(entry.recordingMentions ?? [])
+  const [references, setReferences] = useState<ReferenceEntry[]>()
   const [confirm, setConfirm] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -283,11 +289,30 @@ function RecordingWorkspace({
   // Electron restores focus to the previous input when its window is shown.
   // Accept the other window's draft even when that input still has focus.
   const pendingEdits = useRef(0)
+  useEffect(() => {
+    if (!compact) return
+    let active = true
+    function load() {
+      if (document.hidden) return
+      void call<ReferenceEntry[]>({ op: 'recordingReferences', id: entry.id }, setError).then(
+        (entries) => {
+          if (active) setReferences(entries ?? [])
+        },
+      )
+    }
+    load()
+    document.addEventListener('visibilitychange', load)
+    return () => {
+      active = false
+      document.removeEventListener('visibilitychange', load)
+    }
+  }, [entry.id])
   useLayoutEffect(() => {
     if (pendingEdits.current) return
     const incoming = entry.titleSource === 'default' ? '' : entry.title
     setTitle((current) => (current.trim().replace(/\s+/gu, ' ') === incoming ? current : incoming))
     setNotes(entry.recordingNotes ?? '')
+    setMentions(entry.recordingMentions ?? [])
   }, [entry])
   useEffect(() => {
     if (confirm) keep.current?.focus()
@@ -408,7 +433,7 @@ function RecordingWorkspace({
       setBusy(false)
     }
   }
-  function draft(value: { title?: string; notes?: string }) {
+  function draft(value: { title?: string; notes?: string; mentions?: RecordingMention[] }) {
     pendingEdits.current++
     void call({ op: 'recordingDraft', id: entry.id, ...value }, setError).finally(() => {
       pendingEdits.current--
@@ -442,7 +467,7 @@ function RecordingWorkspace({
         event.stopPropagation()
         if (depth.current && --depth.current === 0) setDragging(false)
       }}
-      onDrop={(event) => {
+      onDropCapture={(event) => {
         event.preventDefault()
         event.stopPropagation()
         depth.current = 0
@@ -456,26 +481,28 @@ function RecordingWorkspace({
           if (text) {
             const next = (notes + (notes ? '\n' : '') + text).slice(0, maxRecordingNotes)
             setNotes(next)
-            draft({ notes: next })
+            draft({ notes: next, mentions })
           }
         }
       }}
-      onPaste={(event) => {
-        event.stopPropagation()
+      onPasteCapture={(event) => {
         if (confirm) return
         const files = Array.from(event.clipboardData.files)
         if (files.length) {
           event.preventDefault()
+          event.stopPropagation()
           void attach(files)
         } else if (!(
-          event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement
+          event.target instanceof HTMLInputElement ||
+          event.target instanceof HTMLTextAreaElement ||
+          (event.target instanceof HTMLElement && event.target.isContentEditable)
         )) {
           const text = event.clipboardData.getData('text/plain')
           if (text) {
             event.preventDefault()
             const next = (notes + (notes ? '\n' : '') + text).slice(0, maxRecordingNotes)
             setNotes(next)
-            draft({ notes: next })
+            draft({ notes: next, mentions })
           }
         }
       }}
@@ -491,6 +518,19 @@ function RecordingWorkspace({
               : singular[sample.kind]}
         </span>
         {windowTools}
+        {!confirm &&
+          !allFiles &&
+          !sample.starting &&
+          s.activeInput &&
+          (sample.kind === 'meeting' ? (
+            <AudioSources
+              recordingId={entry.id}
+              input={s.activeInput.input}
+              micId={s.activeInput.micId}
+            />
+          ) : (
+            <NoteMicrophone recordingId={entry.id} micId={s.activeInput.micId} />
+          ))}
         {!confirm && (
           <button
             type="button"
@@ -528,7 +568,7 @@ function RecordingWorkspace({
                     event.preventDefault()
                     event.currentTarget
                       .closest('.recording-workspace')
-                      ?.querySelector<HTMLTextAreaElement>('.recording-notes')
+                      ?.querySelector<HTMLElement>('.recording-notes')
                       ?.focus()
                   }
                 }}
@@ -544,23 +584,31 @@ function RecordingWorkspace({
               />
             </div>
           )}
-          <div className="recording-content" hidden={confirm && (!compact || !notes)}>
-            <textarea
-              maxLength={maxRecordingNotes}
-              className="recording-notes"
-              readOnly={confirm}
-              aria-label={t('Замечания и ссылки', 'Notes and links')}
-              placeholder={
-                dragging
-                  ? t('Отпустите, чтобы добавить', 'Drop to attach')
-                  : t('Замечания и ссылки…', 'Notes and links…')
-              }
-              value={notes}
-              onChange={(event) => {
-                setNotes(event.target.value)
-                draft({ notes: event.target.value })
-              }}
-            />
+          <div
+            className="recording-content"
+            data-empty={!notes || undefined}
+            hidden={confirm && (!compact || !notes)}
+          >
+            {(!compact || references || !mentions.length) && (
+              <NoteEditor
+                editing
+                entryId={entry.id}
+                entries={compact ? (references ?? []) : s.entries}
+                disabled={confirm}
+                recordingMentions={mentions}
+                label={
+                  dragging
+                    ? t('Отпустите, чтобы добавить', 'Drop to attach')
+                    : t('Замечания и ссылки…', 'Notes and links…')
+                }
+                value={notes}
+                onChange={(notes, mentions = []) => {
+                  setNotes(notes)
+                  setMentions(mentions)
+                  draft({ notes, mentions })
+                }}
+              />
+            )}
           </div>
         </div>
         <div ref={fileActions} className="recording-attachment-actions" hidden={confirm}>
@@ -686,7 +734,7 @@ function RecordingWorkspace({
             {sample.kind === 'meeting' && (
               <RecordingWave system sample={sample} level={sample.system} />
             )}
-            {(sample.kind !== 'meeting' || s.input.mic) && (
+            {(sample.kind !== 'meeting' || sample.hasMic) && (
               <RecordingWave sample={sample} level={sample.mic} />
             )}
           </span>
@@ -741,7 +789,9 @@ function animateFiles(panel: HTMLElement, opening: boolean) {
   for (const { node, box, from } of cards) {
     if (!from || box.top >= bounds.bottom || box.bottom <= bounds.top) continue
     const x = from.x - box.x + (from.width - box.width) / 2
-    const y = from.y - box.y + (from.height - box.height) / 2
+    // The +N badge overhangs the bottom of the strip. Its centre would put
+    // the translated preview outside the grid and briefly create a scrollbar.
+    const y = Math.min(from.y - box.y + (from.height - box.height) / 2, bounds.bottom - box.bottom - 1)
     const stack = { transform: `translate(${x}px, ${y}px) scale(.86)` }
     const grid = { transform: 'none' }
     motion.push(
@@ -888,16 +938,20 @@ function SourcePopover({
     if (!open) return
     const popup = panel.current!
     const dock = trigger.current!.closest('.recorder')!
+    const live = dock.classList.contains('recording-workspace')
     const place = () => {
       const anchor = trigger.current!.getBoundingClientRect()
-      const bounds = dock.getBoundingClientRect()
-      const below = compact && document.documentElement.classList.contains('open-below')
-      const left = Math.max(9, Math.min(anchor.left, innerWidth - popup.offsetWidth - 9))
+      const bounds = live ? anchor : dock.getBoundingClientRect()
+      const below = live
+        ? innerHeight - bounds.bottom > bounds.top
+        : compact && document.documentElement.classList.contains('open-below')
+      const inset = live && compact ? 19 : 9
+      const left = Math.max(inset, Math.min(anchor.left, innerWidth - popup.offsetWidth - inset))
       popup.style.left = left + 'px'
       popup.style.setProperty('--menu-anchor', anchor.left + anchor.width / 2 - left + 'px')
       popup.style.top = below ? bounds.bottom + 5 + 'px' : 'auto'
       popup.style.bottom = below ? 'auto' : innerHeight - bounds.top + 5 + 'px'
-      const space = Math.max(0, (below ? innerHeight - bounds.bottom : bounds.top) - 14)
+      const space = Math.max(0, (below ? innerHeight - bounds.bottom : bounds.top) - inset - 5)
       popup.style.maxHeight = space + 'px'
     }
     const hide = () => {
@@ -934,7 +988,7 @@ function SourcePopover({
         if (exit.signal.aborted) return
         closing.current = null
         setMounted(false)
-        if (compact && !document.querySelector('.audio-sources:popover-open')) {
+        if (compact && !live && !document.querySelector('.audio-sources:popover-open')) {
           void call({ op: 'expand', active: false }).then(() => {
             if (!document.querySelector('.audio-sources:popover-open')) {
               document.documentElement.classList.remove('open-below')
@@ -953,7 +1007,7 @@ function SourcePopover({
     }
     closing.current?.abort()
     closing.current = null
-    if (compact) {
+    if (compact && !trigger.current?.closest('.recording-workspace')) {
       if (expanding.current) return
       expanding.current = true
       // Anchor the bar before the first frame with the larger native bounds.
@@ -1041,7 +1095,15 @@ function SourceList({ children, labelledBy }: { children: ReactNode; labelledBy?
   )
 }
 
-function AudioSources({ input, micId }: { input: AudioInput; micId: string }) {
+function AudioSources({
+  input,
+  micId,
+  recordingId,
+}: {
+  input: AudioInput
+  micId: string
+  recordingId?: string
+}) {
   const current = input.apps ?? (input.pid ? [{ pid: input.pid, name: input.name }] : [])
   const summary = current.length
     ? new Intl.ListFormat(locale()).format(current.map((app) => app.name))
@@ -1054,19 +1116,28 @@ function AudioSources({ input, micId }: { input: AudioInput; micId: string }) {
       icon={<AudioWaveform size={17} />}
     >
       {(close, titleId) => (
-        <MeetingSources input={input} micId={micId} current={current} close={close} titleId={titleId} />
+        <MeetingSources
+          recordingId={recordingId}
+          input={input}
+          micId={micId}
+          current={current}
+          close={close}
+          titleId={titleId}
+        />
       )}
     </SourcePopover>
   )
 }
 
 function MeetingSources({
+  recordingId,
   input,
   micId,
   current,
   close,
   titleId,
 }: {
+  recordingId?: string
   input: AudioInput
   micId: string
   current: SourceApp[]
@@ -1108,7 +1179,7 @@ function MeetingSources({
   async function apply() {
     setSaving(true)
     const saved = await call<boolean>({
-      op: 'input',
+      ...(recordingId ? { op: 'switchInput' as const, id: recordingId } : { op: 'input' as const }),
       micId: microphone === '__none__' ? undefined : microphone,
       input: {
         pid: selected[0]?.pid ?? 0,
@@ -1128,6 +1199,7 @@ function MeetingSources({
         <button
           type="button"
           className="audio-source-option"
+          disabled={saving}
           aria-pressed={selected.length === 0}
           onClick={() => setSelected([])}
         >
@@ -1149,6 +1221,7 @@ function MeetingSources({
                 type="button"
                 className="audio-source-option"
                 role="checkbox"
+                disabled={saving}
                 aria-checked={checked}
                 onClick={() =>
                   setSelected((items) =>
@@ -1213,19 +1286,23 @@ function MeetingSources({
   )
 }
 
-function NoteMicrophone({ micId }: { micId: string }) {
+function NoteMicrophone({ micId, recordingId }: { micId: string; recordingId?: string }) {
   return (
     <SourcePopover label={t('Выбрать микрофон', 'Choose microphone')} icon={<Mic size={17} />}>
-      {(close, titleId) => <MicrophoneOptions micId={micId} close={close} titleId={titleId} />}
+      {(close, titleId) => (
+        <MicrophoneOptions recordingId={recordingId} micId={micId} close={close} titleId={titleId} />
+      )}
     </SourcePopover>
   )
 }
 
 function MicrophoneOptions({
+  recordingId,
   micId,
   close,
   titleId,
 }: {
+  recordingId?: string
   micId: string
   close: () => void
   titleId: string
@@ -1250,7 +1327,12 @@ function MicrophoneOptions({
     }
     setFailed(false)
     setSaving(true)
-    const saved = await call<boolean>({ op: 'settings', prefs: { micId: id } }, () => {})
+    const saved = await call<boolean>(
+      recordingId
+        ? { op: 'switchInput', id: recordingId, input: { mic: true, pid: 0, name: '' }, micId: id }
+        : { op: 'settings', prefs: { micId: id } },
+      () => {},
+    )
     setSaving(false)
     if (saved) close()
     else setFailed(true)

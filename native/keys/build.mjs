@@ -11,6 +11,7 @@ if (process.platform === 'darwin')
     '-module-cache-path',
     'native/bin/ModuleCache',
     'native/keys/Keys.swift',
+    'native/keys/Insertion.swift',
     '-o',
     'native/bin/keys',
   ])

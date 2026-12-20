@@ -15,17 +15,104 @@
   height: var(--folder-action-height);
   min-height: var(--folder-action-height);
 }
-.erase-library .erase-phrase {
+dialog:has(.erase-library) {
+  width: 468px;
+  overflow: hidden;
+}
+dialog:has(.erase-library) .modal {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 20px;
+  max-height: calc(100dvh - 36px);
+}
+dialog:has(.erase-library) .modal > :is(header, .erase-confirmation, .actions, .failed) {
+  flex: none;
+}
+dialog:has(.erase-library) .modal h2 {
+  margin: 0;
+}
+.erase-library {
+  display: grid;
+  gap: 10px;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin-inline: -4px;
+  padding: 2px 4px;
+}
+.erase-library p,
+dialog:has(.erase-library) .modal .erase-confirmation label {
+  margin: 0;
+  font: var(--text-body-small);
+}
+.erase-location {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: 10px 12px;
+  background: var(--control-fill);
+  border-radius: 12px;
+  font: var(--text-body-small);
+}
+.erase-location small {
+  color: var(--muted);
+  font: var(--text-caption);
+}
+.erase-confirmation {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+  min-width: 0;
+}
+.erase-confirmation .erase-phrase {
   user-select: all;
   -webkit-user-select: all;
-  margin: 4px 0 10px;
+  background: var(--control-fill);
+  border-radius: 8px;
+  padding: 5px 8px;
+  font: var(--text-label);
 }
-.erase-library input {
+.erase-confirmation input {
   width: 100%;
+  min-width: 0;
+  height: 36px;
+  padding-block: 0;
+}
+dialog:has(.erase-library) .actions {
+  --action-height: 36px;
+  margin: 0;
+}
+dialog:has(.erase-library) .actions > button {
+  height: var(--action-height);
+  padding-block: 0;
 }
 @container main (width < 510px) {
   .settings :is(.library-folder, .data-removal) .row {
     flex-direction: column;
     align-items: flex-start;
   }
+}
+.settings .test-workspace .row {
+  --workspace-control: var(--settings-control);
+  padding-block: 0;
+  gap: 8px;
+}
+.settings .test-workspace .segments {
+  width: min(254px, 100%);
+  height: var(--workspace-control);
+  min-width: 0;
+}
+.settings .test-workspace .segments button {
+  min-height: 0;
+  padding-inline: 5px;
+}
+.settings .test-workspace .row > button.secondary {
+  flex: none;
+  height: var(--workspace-control);
+}
+.settings .test-workspace .hint {
+  color: var(--muted);
+  margin: 8px 0 0;
+  font: var(--text-body-small);
 }

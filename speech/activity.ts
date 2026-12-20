@@ -1,6 +1,7 @@
 import type { DiarizeSession, TranscribeModel, VadSession } from 'transcribe-cpp'
 import { resolveModel } from './models'
 import { SAMPLE_RATE } from './types'
+import { accelerator } from './backend'
 
 export type Region = { first: number; end: number; speaker?: number; continuesPrevious?: boolean }
 type Turn = Region & { speaker: number }
@@ -117,26 +118,69 @@ function identify(earlier: Turn[], later: Turn[], allocate: () => number): Turn[
 }
 
 export class Activity {
+  private vadDir?: string
   private previous?: { turns: Turn[]; boundary: number }
   private vadModel?: TranscribeModel
   private vad?: VadSession
   private diarModel?: TranscribeModel
   private diar?: DiarizeSession
+  private diarPath?: string
+  private diarGpu = false
+  private diarBackend: 'cuda' | 'vulkan' = 'vulkan'
+  get separationBackend() {
+    return this.diarGpu ? (this.diarBackend === 'cuda' ? 'CUDA' : 'Vulkan') : 'CPU'
+  }
   private inputTooLong?: typeof import('transcribe-cpp').InputTooLong
 
-  async open(dir: string, silence: boolean, separate: boolean) {
+  async open(dir: string, silence: boolean, separate: boolean, backend: 'cuda' | 'vulkan' = 'vulkan') {
+    this.close()
+    this.diarBackend = backend
+    if (!silence && !separate) return
     const { TranscribeModel, InputTooLong } = await import('transcribe-cpp')
     this.inputTooLong = InputTooLong
     const vadPath = silence && (await resolveModel(dir, 'silero'))
     if (vadPath) {
       this.vadModel = await TranscribeModel.load(vadPath, { backend: 'cpu' })
       this.vad = this.vadModel.createVadSession({ nThreads: 1 })
+      this.vadDir = dir
     }
     const path = separate && (await resolveModel(dir, 'sortformer'))
     if (path) {
-      this.diarModel = await TranscribeModel.load(path, { backend: 'cpu' })
-      this.diar = this.diarModel.createDiarizeSession({ nThreads: 4 })
+      this.diarPath = path
+      await this.openDiarizer(
+        path,
+        process.platform === 'win32' && process.env.RESONA_DIARIZATION_BACKEND !== 'cpu',
+      )
     }
+  }
+
+  private async openDiarizer(path: string, accelerated: boolean): Promise<void> {
+    this.diar?.dispose()
+    this.diarModel?.dispose()
+    this.diar = undefined
+    this.diarModel = undefined
+    this.diarGpu = false
+    const { TranscribeModel, getAvailableBackendsAsync } = await import('transcribe-cpp')
+    try {
+      const device = accelerated
+        ? accelerator(await getAvailableBackendsAsync(), this.diarBackend)
+        : undefined
+      if (accelerated && this.diarBackend === 'cuda' && !device) throw Error('CUDA unavailable')
+      this.diarModel = await TranscribeModel.load(path, device ? { device } : { backend: 'cpu' })
+      if (accelerated && this.diarBackend === 'cuda' && this.diarModel.device.deviceType === 'cpu')
+        throw Error('CUDA unavailable')
+      this.diar = this.diarModel.createDiarizeSession({ nThreads: 4 })
+      this.diarGpu = !!device && this.diarModel.device.deviceType !== 'cpu'
+    } catch (error) {
+      if (!accelerated || this.diarBackend === 'cuda') throw error
+      await this.openDiarizer(path, false)
+    }
+  }
+
+  async detectLocalSpeech(dir: string, samples: Float32Array, offset: number) {
+    // Missing weights are not cached: a download may complete between phrases.
+    if (this.vadDir !== dir || this.diar) await this.open(dir, true, false)
+    return this.detect(samples, offset)
   }
 
   async detect(samples: Float32Array, offset: number): Promise<Region[]> {
@@ -232,7 +276,13 @@ export class Activity {
           : []
       })
     } catch (error) {
-      if (!this.inputTooLong || !(error instanceof this.inputTooLong)) throw error
+      if (!this.inputTooLong || !(error instanceof this.inputTooLong)) {
+        // A driver can fail after loading successfully. Replay the same audio
+        // on CPU, and keep that lane for the rest of this recording.
+        if (!this.diarGpu || !this.diarPath) throw error
+        await this.openDiarizer(this.diarPath, false)
+        return this.runTurns(samples, offset)
+      }
       if (samples.length <= 4 * SAMPLE_RATE) return []
       const middle = Math.floor(samples.length / 2)
       const context = Math.min(SAMPLE_RATE, Math.floor(samples.length / 8))
@@ -254,9 +304,18 @@ export class Activity {
   }
 
   close() {
+    this.vadDir = undefined
     this.diar?.dispose()
     this.diarModel?.dispose()
     this.vad?.dispose()
     this.vadModel?.dispose()
+    this.diar = undefined
+    this.diarModel = undefined
+    this.diarPath = undefined
+    this.diarGpu = false
+    this.vad = undefined
+    this.vadModel = undefined
+    this.previous = undefined
+    this.inputTooLong = undefined
   }
 }

@@ -3,10 +3,17 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { Jobs } from '../desktop/processing'
 import { analysisNotes, analyze, mergeAnalyzedObjects } from '../desktop/analysis'
 import { defaults, entry, type Topic } from '../desktop/domain'
 import { objectIndex, topicKey } from '../desktop/objects'
 import { Vault } from '../desktop/vault'
+
+const keychain = {
+  isAsyncEncryptionAvailable: async () => true,
+  encryptStringAsync: async (s: string) => Buffer.from(s),
+  decryptStringAsync: async (b: Buffer) => ({ result: b.toString(), shouldReEncrypt: false }),
+}
 
 test('Analysis keeps exact source evidence and stable links through repeated indexing', async (t) => {
   const recording = entry('meeting', 'Planning', '')
@@ -97,11 +104,6 @@ test('Standalone custom objects round-trip through the encrypted sync entry form
     rmSync(dir, { recursive: true, force: true })
     rmSync(remote, { recursive: true, force: true })
   })
-  const keychain = {
-    isAsyncEncryptionAvailable: async () => true,
-    encryptStringAsync: async (s: string) => Buffer.from(s),
-    decryptStringAsync: async (b: Buffer) => ({ result: b.toString(), shouldReEncrypt: false }),
-  }
   const vault = await Vault.open(dir, keychain)
   await vault.setEncryption(true)
   const other = await Vault.open(remote, keychain)
@@ -128,12 +130,18 @@ test('Standalone custom objects round-trip through the encrypted sync entry form
     ...followup,
     status: 'ready',
     objects: [{ ...person, id: 'followup-person', title: ' anna ' }],
+    objectLinks: [{ topicId: object.id, at: 0, noteQuote: 'Launch' }],
   })
   assert(!readFileSync(join(dir, manual.id + '.box')).includes(object.title))
   for (const item of await vault.store().list()) await other.store().put(item)
   const reopened = await Vault.open(remote, keychain)
   assert.equal(reopened.get(manual.id).objectRecord, true)
   const graph = objectIndex(reopened.all())
+  const sources = graph.groups.get(topicKey(object))!.occurrences.filter((o) => o.reference)
+  assert.equal(sources.length, 1)
+  assert.equal(sources[0].entry.id, followup.id)
+  assert.equal(sources[0].topic.noteQuote, 'Launch')
+  assert.equal(graph.occurrences.length, 3)
   assert.deepEqual([...graph.groups.get(topicKey(object))!.links], [topicKey(person)])
   assert.deepEqual([...graph.groups.get(topicKey(person))!.links], [topicKey(object)])
   assert.equal(graph.groups.get(topicKey(person))!.occurrences.length, 2)
@@ -257,4 +265,64 @@ test('Untitled manual tasks keep separate groups and UUID relations in both lang
     origin: 'manual',
   }
   assert.equal(topicKey(person), topicKey({ ...person, id: 'person-second' }))
+})
+
+test('Automatic analysis links a known object once without a second model call or changes to its owner', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'resona-automatic-links-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const v = await Vault.open(dir, keychain)
+  const settings = {
+    ...v.prefs,
+    showObjects: true,
+    objectMode: 'automatic' as const,
+    keys: { ...v.prefs.keys, openai: 'fixture' },
+  }
+  v.settings({ ...settings, keys: v.prefs.keys })
+  const project: Topic = { type: 'project', title: 'Atlas', at: 0, id: 'p', aliases: ['New North'] }
+  const owner = v.put({
+    ...entry('note', 'Atlas', ''),
+    objectRecord: true,
+    objects: [project],
+    status: 'ready',
+  })
+  const quote = 'Decision on New North'
+  const meeting = v.put({
+    ...entry('meeting', 'Review', ''),
+    status: 'ready',
+    segments: [{ start: 12, end: 50, text: quote, channel: 'system' }],
+  })
+  const request = t.mock.method(globalThis, 'fetch', async (_url: unknown, init?: RequestInit) => {
+    const payload = JSON.parse(JSON.parse(String(init?.body)).messages[1].content)
+    assert.deepEqual(payload.existingObjects, [{ type: 'project', title: 'Atlas' }])
+    return Response.json({
+      choices: [
+        {
+          message: {
+            content: JSON.stringify({
+              summary: 'Reviewed',
+              objects: [{ type: 'project', title: 'New North', quote, line: 0 }],
+            }),
+          },
+        },
+      ],
+    })
+  })
+  const jobs = new Jobs(
+    v,
+    dir,
+    () => {},
+    () => {},
+    () => {},
+  )
+  for (const round of [1, 2]) {
+    await jobs.index(meeting.id, settings)
+    assert.equal(request.mock.callCount(), round)
+    const result = v.get(meeting.id)
+    assert.equal(result.objectLinks?.length, 1)
+    assert.equal(result.objectLinks[0].topicId, 'p')
+    assert.equal(result.objectLinks[0].evidence?.[0].quote, quote)
+    assert.equal(result.objects.length, 0)
+    assert.equal(result.suggestions, undefined)
+    assert.deepEqual(v.get(owner.id), owner)
+  }
 })

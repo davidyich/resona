@@ -1,0 +1,405 @@
+.guide-choices {
+  display: grid;
+  width: 100%;
+  gap: 8px;
+}
+.guide-choices button {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) 16px;
+  align-items: center;
+  gap: 12px;
+  background: var(--control-fill);
+  padding: 14px;
+  border-radius: 14px;
+  white-space: normal;
+  text-align: left;
+}
+.guide-choices button > svg:first-child {
+  color: var(--accent-ink);
+}
+.guide-choices button > svg:last-child {
+  color: var(--muted);
+}
+.guide-choices button > span {
+  display: grid;
+  gap: 3px;
+}
+.guide-choices strong {
+  font: var(--text-body-strong);
+}
+.guide-choices small {
+  font: var(--text-body-small);
+}
+.guide-choices button:is(:hover, :focus-visible):enabled {
+  background: color-mix(in srgb, var(--accent-ink) 10%, transparent);
+}
+.access-permissions.welcome > .guide-launch {
+  margin-top: 12px;
+}
+.access-permissions .settings-title {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+dialog:has(.setup-guide) {
+  width: min(516px, calc(100vw - 32px));
+  text-align: left;
+  overflow: hidden;
+}
+dialog:has(.setup-guide) > .modal {
+  --guide-control: 36px;
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 36px);
+  gap: 14px;
+}
+dialog:has(.setup-guide) > .modal > header {
+  flex: none;
+  font: var(--text-heading);
+}
+dialog:has(.setup-guide) > .modal > header h2 {
+  font: inherit;
+  margin: 0;
+}
+.setup-guide {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 0;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  text-align: left;
+}
+.guide-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin-inline: -6px;
+  padding-inline: 6px;
+}
+.guide-body > * {
+  flex: none;
+}
+.guide-step {
+  display: grid;
+  gap: 14px;
+}
+.guide-step:has(+ .guide-trouble) {
+  padding: 14px;
+  border-radius: 14px;
+  background: var(--control-fill);
+}
+.guide-step:has(+ .guide-trouble) .guide-instructions {
+  background: transparent;
+  padding-block: 0;
+  padding-inline-start: 22px;
+}
+.setup-guide h3 {
+  font: var(--text-heading-large);
+  letter-spacing: var(--text-tracking-heading);
+  margin: 0;
+}
+.setup-guide p,
+.guide-instructions {
+  margin: 0;
+  font: var(--text-body);
+  color: var(--muted);
+  text-wrap: pretty;
+}
+.setup-guide h3 + p {
+  margin-top: -8px;
+}
+.guide-instructions,
+.guide-device,
+.guide-keys,
+.guide-tip,
+.setup-guide .guide-output {
+  background: var(--control-fill);
+  padding: 12px;
+  border-radius: 14px;
+  color: var(--ink);
+}
+.guide-instructions {
+  padding-inline-start: 34px;
+  font: var(--text-body-small);
+}
+.guide-instructions li + li {
+  margin-top: 8px;
+}
+.guide-instructions li {
+  padding-inline-start: 3px;
+  user-select: text;
+}
+.guide-instructions li::marker {
+  color: var(--muted);
+  font-weight: var(--text-weight-medium);
+}
+.setup-guide .guide-device {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 10px 10px 14px;
+  font: var(--text-label);
+}
+.guide-device .rs-select {
+  min-width: 0;
+  width: min(240px, 60%);
+}
+.guide-device .rs-trigger {
+  width: 100%;
+  justify-content: space-between;
+}
+.guide-device .rs-trigger span {
+  min-width: 0;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.guide-keys {
+  display: grid;
+  gap: 12px;
+}
+.guide-keys > div {
+  display: grid;
+  grid-template-columns: 114px minmax(0, 1fr);
+  gap: 14px;
+  align-items: center;
+  font: var(--text-body-small);
+}
+.guide-keys kbd {
+  justify-self: start;
+  max-width: 100%;
+  height: auto;
+  min-height: 26px;
+  white-space: normal;
+}
+.guide-tip {
+  display: grid;
+  gap: 6px;
+  font: var(--text-body-small);
+}
+.guide-tip p {
+  font: inherit;
+}
+.guide-tip > button {
+  justify-self: start;
+  color: var(--accent-ink);
+  padding: 0 6px;
+}
+.guide-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.guide-actions .quiet {
+  margin-inline-end: auto;
+}
+.setup-guide .guide-actions button,
+.setup-guide .guide-device .rs-trigger,
+.setup-guide .guide-model-change,
+.setup-guide .guide-model-picker .rs-trigger,
+.setup-guide .guide-fn > button {
+  height: var(--guide-control);
+  min-height: var(--guide-control);
+  font: var(--text-label);
+  padding-block: 0;
+  white-space: normal;
+}
+.guide-model-picker,
+.guide-model-picker .rs-trigger {
+  width: 100%;
+}
+.guide-device:has(.guide-model-change) {
+  min-height: calc(var(--guide-control) + 20px);
+}
+.setup-guide .guide-model-change,
+.setup-guide .guide-fn > button {
+  padding-inline: 12px;
+}
+.setup-guide h2 {
+  margin: 0;
+  font: var(--text-body-strong);
+}
+.setup-guide .dictation-bindings.group {
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--control-fill);
+  margin: 0;
+  --access-control-height: var(--guide-control);
+}
+.setup-guide .dictation-binding + .dictation-binding {
+  margin-top: 8px;
+}
+.setup-guide .dictation-binding .shortcut-input {
+  flex: none;
+  justify-content: flex-end;
+}
+.setup-guide .dictation-binding .shortcut-input > .icon {
+  width: var(--guide-control);
+  height: var(--guide-control);
+  min-height: var(--guide-control);
+}
+.setup-guide .guide-fn {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.guide-fn p {
+  flex: 1 1 230px;
+}
+.setup-guide .guide-status {
+  justify-content: flex-start;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font: var(--text-label);
+}
+.guide-body [role='status']:empty {
+  display: none;
+}
+.guide-trouble .quiet,
+.setup-guide .guide-back {
+  color: var(--muted);
+  font: var(--text-body-small);
+  padding: 4px 6px;
+}
+.guide-trouble {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: light-dark(#fff, #282828);
+}
+.guide-trouble > button {
+  justify-self: start;
+}
+.guide-trouble .quiet {
+  padding-inline: 0;
+}
+.guide-trouble .quiet[aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+.guide-trouble p {
+  font: var(--text-body-small);
+}
+.setup-guide .guide-error {
+  color: var(--red);
+}
+.setup-guide .guide-output {
+  user-select: text;
+  max-height: 160px;
+  overflow: auto;
+}
+.setup-guide .model-download {
+  width: 100%;
+}
+.setup-guide button:focus-visible:enabled:not(.primary),
+.guide-launch:focus-visible:enabled {
+  background: var(--control-hover);
+  color: var(--accent-ink);
+}
+@media (height < 540px) {
+  dialog:has(.setup-guide) > .modal {
+    padding: 12px 18px 16px;
+    gap: 8px;
+  }
+  .setup-guide,
+  .guide-body,
+  .guide-step {
+    gap: 10px;
+  }
+  .setup-guide h3 + p {
+    margin-top: -3px;
+  }
+}
+.guide-navigation {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font: var(--text-body-small);
+  font-variant-numeric: tabular-nums;
+}
+.guide-navigation button {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+}
+.setup-guide .guide-device > span {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+.setup-guide .guide-device > .rs-select:only-child {
+  width: 100%;
+}
+.guide-device small {
+  color: var(--muted);
+  font: var(--text-caption);
+}
+
+.setup-guide {
+  --guide-control: 36px;
+}
+.setup-guide > header,
+.modal:has(> .setup-guide) > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.guide-navigation {
+  flex: 1;
+  min-width: 0;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.guide-count {
+  opacity: 0.8;
+}
+.guide-count::before {
+  content: '·';
+  margin-right: 8px;
+}
+.setup-guide > header .icon,
+.modal:has(> .setup-guide) > header .icon {
+  --guide-icon-size: 32px;
+  min-height: var(--guide-icon-size);
+  height: var(--guide-icon-size);
+  width: var(--guide-icon-size);
+  flex: none;
+}
+.setup-guide > header,
+.modal:has(> .setup-guide) > header:has(.guide-navigation) {
+  margin-inline: -6px;
+}
+.shell:has(.setup-guide) ~ .toast[data-key-notice] {
+  display: none;
+}
+
+.setup .scroll .content:has(> .setup-guide) {
+  max-width: min(516px, calc(100vw - 32px));
+  padding: 20px 24px 24px;
+}
+.setup-guide .guide-body {
+  scrollbar-gutter: auto;
+}
+.setup-guide .guide-actions:has(> :only-child) .primary {
+  width: 100%;
+}
+.setup-guide .guide-actions .quiet {
+  color: var(--muted);
+}
+@media (max-height: 530px) {
+  .setup .scroll .content:has(> .setup-guide) {
+    padding: 14px 20px 18px;
+  }
+}

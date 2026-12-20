@@ -1,8 +1,10 @@
 import { useState, useRef, useEffect } from 'react'
-import { ArrowUpRight, Download, FileText } from 'lucide-react'
-import type { RecordingFile, Topic } from '../desktop/domain'
+import { ArrowUpRight, Download, FileText, Pencil } from 'lucide-react'
+import type { Entry, RecordingFile, Topic } from '../desktop/domain'
+import { isMarkdownFile } from '../desktop/materials'
 import { t } from '../desktop/i18n'
-import { call } from './common'
+import { call, Modal } from './common'
+import { NoteEditor } from './note-editor'
 import './materials.css'
 
 // A long object timeline must not decrypt all images at once.
@@ -47,9 +49,22 @@ export function FileThumbnail({ entryId, file }: { entryId: string; file: Record
   )
 }
 
-export function MaterialAction({ topic, entryId }: { topic: Topic; entryId: string }) {
+export function MaterialAction({
+  topic,
+  entryId,
+  entries,
+  openEntry,
+  openObject,
+}: {
+  topic: Topic
+  entryId: string
+  entries: Entry[]
+  openEntry?: (id: string) => void
+  openObject?: (entryId: string, topicId: string) => void
+}) {
   const [error, warn] = useState('')
   const [busy, setBusy] = useState(false)
+  const [editing, setEditing] = useState(false)
   const file = topic.file
   return (
     <>
@@ -65,6 +80,12 @@ export function MaterialAction({ topic, entryId }: { topic: Topic; entryId: stri
             </small>
           )}
         </span>
+        {file && isMarkdownFile(file) && (
+          <button type="button" className="secondary" onClick={() => setEditing(true)}>
+            <Pencil size={15} aria-hidden />
+            {t('Открыть', 'Open')}
+          </button>
+        )}
         <button
           type="button"
           className="secondary"
@@ -86,6 +107,123 @@ export function MaterialAction({ topic, entryId }: { topic: Topic; entryId: stri
         </button>
       </div>
       {error && <p role="alert">{error}</p>}
+      {editing && file && (
+        <MarkdownAttachment
+          key={file.id}
+          file={file}
+          id={entryId}
+          entries={entries}
+          close={() => setEditing(false)}
+          openEntry={openEntry}
+          openObject={openObject}
+        />
+      )}
     </>
+  )
+}
+
+function MarkdownAttachment({
+  file,
+  id,
+  entries,
+  close,
+  openEntry,
+  openObject,
+}: {
+  file: RecordingFile
+  id: string
+  entries: Entry[]
+  close: () => void
+  openEntry?: (id: string) => void
+  openObject?: (entryId: string, topicId: string) => void
+}) {
+  const [original, setOriginal] = useState<{ text: string; revision: number; editable: boolean }>()
+  const [text, setText] = useState('')
+  const [preview, setPreview] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const dirty = original && original.text !== text
+  useEffect(() => {
+    let active = true
+    void call<NonNullable<typeof original>>(
+      { op: 'readMarkdownAttachment', id, fileId: file.id },
+      (error) => {
+        if (active) setError(error)
+      },
+    ).then((value) => {
+      if (!active || !value) return
+      const text = value.text.replace(/^\ufeff/, '')
+      setOriginal({ ...value, text })
+      setText(text)
+    })
+    return () => {
+      active = false
+    }
+  }, [id, file.id])
+  return (
+    <Modal
+      title={file.name}
+      close={() => {
+        if (!dirty && !busy) close()
+      }}
+    >
+      <div className="markdown-attachment">
+        {original && (
+          <NoteEditor
+            editing={original.editable && !preview}
+            value={text}
+            entryId={id}
+            entries={entries}
+            openEntry={!dirty ? openEntry : undefined}
+            openObject={!dirty ? openObject : undefined}
+            label={t('Текст Markdown-файла', 'Markdown file text')}
+            disabled={busy}
+            onChange={setText}
+          />
+        )}
+        {error && <p role="alert">{error}</p>}
+        {!original && !error && <p role="status">{t('Открываем файл…', 'Opening file…')}</p>}
+        <div className="actions">
+          {original?.editable && (
+            <button
+              type="button"
+              className="secondary"
+              disabled={busy}
+              onClick={() => setPreview(!preview)}
+            >
+              {preview ? t('Редактировать', 'Edit') : t('Просмотр', 'Preview')}
+            </button>
+          )}
+          <button type="button" className="secondary" disabled={busy} onClick={close}>
+            {dirty ? t('Отменить правки', 'Discard changes') : t('Закрыть', 'Close')}
+          </button>
+          {original?.editable && (
+            <button
+              type="button"
+              className="primary"
+              disabled={!dirty || busy}
+              onClick={async () => {
+                setBusy(true)
+                setError('')
+                const saved = await call<boolean>(
+                  {
+                    op: 'saveMarkdownAttachment',
+                    id,
+                    fileId: file.id,
+                    revision: original.revision,
+                    text,
+                  },
+                  setError,
+                )
+                if (saved) close()
+                else setBusy(false)
+              }}
+            >
+              {t('Сохранить', 'Save')}
+            </button>
+          )}
+        </div>
+      </div>
+    </Modal>
   )
 }

@@ -10,16 +10,8 @@
 #include <string>
 #pragma comment(lib, "crypt32.lib")
 
-struct Target {
-    HWND window, field;
-    bool same(const Target& other) const {return window && window == other.window && field == other.field;}
-};
-Target current() {
-    HWND hwnd = GetForegroundWindow();
-    GUITHREADINFO info{sizeof(info)};
-    GetGUIThreadInfo(GetWindowThreadProcessId(hwnd, nullptr), &info);
-    return {hwnd, info.hwndFocus};
-}
+#include "Insertion.h"
+std::unique_ptr<Insertion> insertion;
 
 std::map<int,Target> targets;
 int serial = 0;
@@ -61,6 +53,7 @@ LRESULT CALLBACK hook(int n, WPARAM w, LPARAM l) {
     if (down) pressedKeys.insert(key->vkCode);
     else pressedKeys.erase(key->vkCode);
     const int mask = modifiers(key->vkCode, down);
+    if (down && insertion) insertion->cancel();
     if (held && !down && (code == trigger || (modifiers(key->vkCode, down) & triggerMask) != triggerMask)) {
         held = false;
         std::cout << "up" << std::endl;
@@ -132,7 +125,15 @@ bool insert(const std::string& line) {
     const int id = atoi(line.c_str());
     auto target = targets.extract(id);
     if (target.empty() || sep == std::string::npos) return false;
-    const auto data = line.substr(sep+1);
+    auto data = line.substr(sep+1);
+    bool animated = false;
+    const auto modeEnd = data.find(' ');
+    if (modeEnd != std::string::npos) {
+        const auto mode = data.substr(0, modeEnd);
+        if (mode != "instant" && mode != "animated") return false;
+        animated = mode == "animated";
+        data = data.substr(modeEnd + 1);
+    }
     DWORD length = static_cast<DWORD>(data.size());
     std::vector<BYTE> bytes(length);
     if (!CryptStringToBinaryA(data.c_str(),length,CRYPT_STRING_BASE64,bytes.data(),&length,nullptr,nullptr)) return false;
@@ -141,19 +142,9 @@ bool insert(const std::string& line) {
     if (!count) return false;
     std::wstring text(count,L'\0');
     MultiByteToWideChar(CP_UTF8,0,utf8,length,text.data(),count);
-    std::vector<INPUT> events;
-    for (auto c : text) {
-        INPUT e{};
-        e.type = INPUT_KEYBOARD;
-        e.ki.wScan = c;
-        e.ki.dwFlags = KEYEVENTF_UNICODE;
-        events.push_back(e);
-        e.ki.dwFlags |= KEYEVENTF_KEYUP;
-        events.push_back(e);
-    }
     if (!target.mapped().same(current())) return false;
-    auto size = static_cast<UINT>(events.size());
-    return SendInput(size,events.data(),sizeof(INPUT)) == size;
+    insertion->submit(target.mapped(), std::move(text), animated);
+    return true;
 }
 
 void readKeys(const char* list, std::set<int>& allowed) {
@@ -167,6 +158,7 @@ void command(const std::string& line) {
     std::string verb;
     input >> verb;
     if (verb == "listen") {
+        insertion->cancel();
         int nextTrigger = -2, nextMask = 0, nextHandsFree = -2, nextHandsFreeMask = 0;
         input >> nextTrigger >> nextMask >> nextHandsFree >> nextHandsFreeMask;
         if (trigger != nextTrigger || triggerMask != nextMask || handsFree != nextHandsFree || handsFreeMask != nextHandsFreeMask) {
@@ -178,6 +170,7 @@ void command(const std::string& line) {
             handsFreeMask = nextHandsFreeMask;
         }
     } else if (verb == "capture") {
+        insertion->cancel();
         if (held) std::cout << "cancel" << std::endl;
         held = false;
         captureSession = 0;
@@ -196,7 +189,7 @@ int main(int argc, char** argv) {
         readKeys(argv[3], typingKeys);
     }
     MSG msg{};
-    PeekMessage(&msg,nullptr,0,0,PM_NOREMOVE);
+    PeekMessageW(&msg,nullptr,0,0,PM_NOREMOVE);
     for (const int code : {VK_LMENU, VK_RMENU, VK_LCONTROL, VK_RCONTROL, VK_LWIN, VK_RWIN, VK_LSHIFT, VK_RSHIFT})
         if (GetAsyncKeyState(code) & 0x8000) pressedKeys.insert(code);
     HHOOK listener = SetWindowsHookExW(WH_KEYBOARD_LL,hook,GetModuleHandleW(nullptr),0);
@@ -206,6 +199,17 @@ int main(int argc, char** argv) {
         UnhookWindowsHookEx(listener);
         return 0;
     }
+    const DWORD mainThread = GetCurrentThreadId();
+    insertion = std::make_unique<Insertion>([mainThread](bool success) {
+        if (!success) PostThreadMessage(mainThread, WM_APP+2, 0, 0);
+    });
+    HHOOK mouse = SetWindowsHookExW(WH_MOUSE_LL, [](int n, WPARAM w, LPARAM l) -> LRESULT {
+        const auto event = reinterpret_cast<const MSLLHOOKSTRUCT*>(l);
+        if (n == HC_ACTION && !(event->flags & LLMHF_INJECTED) &&
+            (w == WM_LBUTTONDOWN || w == WM_RBUTTONDOWN || w == WM_MBUTTONDOWN || w == WM_MOUSEWHEEL))
+            insertion->cancel();
+        return CallNextHookEx(nullptr, n, w, l);
+    }, GetModuleHandleW(nullptr), 0);
     std::thread([id=GetCurrentThreadId()] {
         std::string line;
         while (std::getline(std::cin,line)) {
@@ -214,12 +218,15 @@ int main(int argc, char** argv) {
         }
         PostThreadMessage(id,WM_QUIT,0,0);
     }).detach();
-    while (GetMessage(&msg,nullptr,0,0)>0) {
+    while (GetMessageW(&msg,nullptr,0,0)>0) {
         if (msg.message==WM_APP+1) {
             auto input = reinterpret_cast<std::string*>(msg.lParam);
             command(*input);
             delete input;
-        } else {TranslateMessage(&msg);DispatchMessage(&msg);}
+        } else if (msg.message == WM_APP+2) std::cout << "miss" << std::endl;
+        else {TranslateMessage(&msg);DispatchMessageW(&msg);}
     }
     UnhookWindowsHookEx(listener);
+    if (mouse) UnhookWindowsHookEx(mouse);
+    insertion.reset();
 }
