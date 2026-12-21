@@ -25,6 +25,7 @@
   <a href="INSTALL.md">Install or update</a> ·
   <a href="GUIDE.md">User guide</a> ·
   <a href="releases/v0.2.5.md#english">Release notes</a> ·
+  <a href="#roadmap">Roadmap</a> ·
   <a href="#documentation">All documentation</a>
 </p>
 
@@ -32,7 +33,10 @@
 
 **Windows 11 x64** · The packages are unsigned. Local transcription requires the [Visual C++ runtime](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170).
 
-![The Summer exhibition project and its people, tasks and related projects in the object graph](assets/graph-en.png)
+<p align="center">
+  <a href="assets/preview-library-en.png"><img src="assets/preview-library-en.png" width="49%" alt="Resona 0.2.5 with the weekly calendar, recording library, compact recorder and choice of transcription models"></a>
+  <a href="assets/preview-objects-en.png"><img src="assets/preview-objects-en.png" width="49%" alt="The Summer exhibition project in the object graph, with linked people, a checklist in the block editor and library search results"></a>
+</p>
 
 <!-- latest-release -->
 ## Latest changes · 0.2.5
@@ -83,7 +87,22 @@ These times exclude conversion, model loading and speaker separation. Meeting au
 
 ## Roadmap
 
-We plan to make it easier to work with linked objects, improve library sync and rewrite Resona in Rust. This release runs on Electron.
+The current public release, **Resona 0.2.5**, runs on Electron. We’re rewriting the app in Rust and building a native interface with GPUI. We’re already testing **Resona 0.3** on Windows x64 and Macs with Apple silicon.
+
+### In the test builds
+
+- **Bring your library with you.** Resona imports a separate copy of your 0.2.5 library, including local audio, notes, attachments and sync history. Password-protected libraries work too. You can reconnect to the same GitHub or Cloudflare archive or switch back to your previous library.
+- **Pick up where you left off.** When you return to search after opening a meeting, Resona restores your query and your place in the results. If a Markdown note changes elsewhere while you’re editing it, Resona warns you and lets you copy your draft.
+- **Edit linked objects.** Open a project from a person’s card and update its description. The editor expands as you type and keeps focus when you insert a block.
+- **Turn meeting notes into tasks.** Ask the assistant to create several tasks at once and open them from the chat. To enter a list yourself, press `Shift+Enter` in a task title to save it and start the next one.
+- **Reuse a recipe in chat.** Type `@` and part of a recipe’s name to find it without losing your question or the material you’ve selected. You can also create a recipe next to the Send button.
+- **Dictation and spelling.** If your dictionary includes both “git” and “git hub”, Resona matches the full phrase first. If AI cleanup times out, you still get the original text.
+
+### Before the public release
+
+After a crash, Resona should recover the parts of a recording it finished saving. We’re testing recovery with and without a library password. We’re also checking that sync can resume after a dropped connection without creating duplicates and that both versions survive when you edit the same note on two devices.
+
+We want the library to open faster and use less memory. On both platforms, we’re comparing 0.3 with 0.2.5 on the same recordings. We measure how soon text appears after dictation and how long it takes to transcribe an hour-long meeting, then compare the transcripts for accuracy.
 
 ## Documentation
 
