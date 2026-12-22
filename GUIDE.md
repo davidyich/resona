@@ -29,7 +29,13 @@ Choose speech models and confirm the download size with **Download**. You can sk
 
 ## Import a library from Electron
 
-Quit Resona 0.2.5 completely, including its tray or menu bar icon. Download 0.3.0 from [GitHub](https://github.com/davidyich/resona/releases/tag/rust-v0.3.0). The Electron updater stays on the [archived release](https://github.com/davidyich/resona/releases/tag/v0.2.5). On Windows, install **Resona (GPUI)** in its own folder. On Mac, replace the application in Applications. The two versions use separate profiles.
+In Resona 0.2.5, click the version in the sidebar or choose **Check for updates** in the help menu. Finish recording, processing and syncing, then select **Download**. Resona checks the package before opening it.
+
+- **Windows installer**. Choose **Run installer**. Install **Resona (GPUI)** in its own folder. It opens after installation. The Electron app stays installed separately.
+- **Portable Windows copy**. Choose **Open ZIP**, extract the entire archive to a new folder and run **resona.exe**.
+- **Mac**. Choose **Open disk image**, drag Resona to Applications, confirm replacement and reopen the app.
+
+You can also [download 0.3.0 directly](https://github.com/davidyich/resona/releases/tag/rust-v0.3.0). Both paths use the same Rust packages. Quit [Resona 0.2.5](https://github.com/davidyich/resona/releases/tag/v0.2.5) completely before importing. The two versions use separate profiles.
 
 Choose **Import from Resona 0.2.5** on the welcome screen. You can also use **Settings → Data → Resona 0.2.5 library → Import…** and select the old library or profile folder. Check the source, make room for a copy and enter the old library password if prompted. Resona reopens with the copy. The original remains in place. To switch back to a library you used in the Rust app, open **Previous library** in Data settings.
 

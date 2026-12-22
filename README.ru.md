@@ -33,6 +33,7 @@
 
 **Windows 11 x64** · У пакетов нет цифровой подписи. Для локальной расшифровки нужен [Visual C++ Redistributable](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170).
 
+**Уже пользуетесь Resona 0.2.5?** Нажмите на номер версии в боковой панели и выберите **Скачать**. [Как перейти на Rust и перенести библиотеку](INSTALL.ru.md#переход-с-electron).
 
 <!-- latest-release -->
 ## Последние изменения · 0.3.0
