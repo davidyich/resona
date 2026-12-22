@@ -1,0 +1,52 @@
+[
+  {
+    "source": "﻿  Heading\r\n  -------\r\n\r\nFirst [@Тест](#resona-entry-abc) with [reference][Ref] and ![alt](image.png).\r\n\r\n| A | B |\r\n| :- | -: |\r\n| `a\\|b` | ~~é~~ |\r\n\r\n    indented code\r\n\r\n<!-- keep this comment -->\r\n\r\n[Ref]: <https://example.test/a> \"Example\"\r\n",
+    "find": "First",
+    "prefix": "New ",
+    "expected": "﻿  Heading\r\n  -------\r\n\r\nNew First [@Тест](#resona-entry-abc) with [reference][Ref] and ![alt](image.png).\r\n\r\n| A | B |\r\n| :- | -: |\r\n| `a\\|b` | ~~é~~ |\r\n\r\n    indented code\r\n\r\n<!-- keep this comment -->\r\n\r\n[Ref]: <https://example.test/a> \"Example\"\r\n"
+  },
+  {
+    "source": "﻿# Тест\r\n\r\n| Fruit | Count |\r\n| --- | ---: |\r\n| яблоко | 2 |\r\n",
+    "find": "яблоко",
+    "prefix": "зелёное ",
+    "expected": "﻿# Тест\r\n\r\n| Fruit          | Count |\r\n| -------------- | ----: |\r\n| зелёное яблоко |     2 |\r\n"
+  },
+  {
+    "source": "## Original\n\n**Marked** and [@Fixture target](#resona-entry-TARGET).\n\nLast.",
+    "find": "Last.",
+    "format": "bold",
+    "expected": "## Original\n\n**Marked** and [@Fixture target](#resona-entry-TARGET).\n\n**Last.**"
+  },
+  {
+    "source": "Работа над графиком",
+    "find": "графиком",
+    "format": "italic",
+    "expected": "Работа над *графиком*"
+  },
+  {
+    "source": "Plan\n\nПример",
+    "find": "Пример",
+    "format": "code",
+    "expected": "Plan\n\n`Пример`"
+  },
+  {
+    "source": "Keep\n\n|X|Y|\n|-|-|\n|a|b|\n\n| A | B | C | D |\n| :-: | :- | -: | - |\n| 🌙 | 中 | 3 | |\n| 1 | Ж | 5 | |\n",
+    "find": "中",
+    "prefix": "пять ",
+    "expected": "Keep\n\n|X|Y|\n|-|-|\n|a|b|\n\n|  A  | B      |  C | D |\n| :-: | :----- | -: | - |\n|  🌙 | пять 中 |  3 |   |\n|  1  | Ж      |  5 |   |\n"
+  },
+  {
+    "source": "﻿# Тест\r\n\r\n| Вид | Название | № |\r\n| :--- | --- | ---: |\r\n| [А](https://example.test/) | прежнее | **2** |\r\n",
+    "find": "прежнее",
+    "paste": "Роза|Лилия\r\nЛето\n🌷",
+    "expected": "﻿# Тест\r\n\r\n| Вид                        | Название            |     № |\r\n| :------------------------- | ------------------- | ----: |\r\n| [А](https://example.test/) | Роза\\|Лилия Лето 🌷 | **2** |\r\n",
+    "expectedBold": "﻿# Тест\r\n\r\n| Вид                        | Название                |     № |\r\n| :------------------------- | ----------------------- | ----: |\r\n| [А](https://example.test/) | **Роза\\|Лилия Лето 🌷** | **2** |\r\n"
+  },
+  {
+    "source": "﻿# Test\r\n\r\n| Kind | Name | # |\r\n| :--- | --- | ---: |\r\n| [A](https://example.test/) | previous | **2** |\r\n",
+    "find": "previous",
+    "paste": "Rose|Lily\r\nSummer\n🌷",
+    "expected": "﻿# Test\r\n\r\n| Kind                       | Name                 |     # |\r\n| :------------------------- | -------------------- | ----: |\r\n| [A](https://example.test/) | Rose\\|Lily Summer 🌷 | **2** |\r\n",
+    "expectedBold": "﻿# Test\r\n\r\n| Kind                       | Name                     |     # |\r\n| :------------------------- | ------------------------ | ----: |\r\n| [A](https://example.test/) | **Rose\\|Lily Summer 🌷** | **2** |\r\n"
+  }
+]

@@ -1,0 +1,486 @@
+--- a/src/app.rs
++++ b/src/app.rs
+@@ -1792,4 +1792,6 @@
+             let id = cx.windows.insert(None);
+             let handle = WindowHandle::new(id);
++            let prime_popup = !options.show && matches!(options.kind, crate::WindowKind::PopUp)
++                && matches!(options.window_background, crate::WindowBackgroundAppearance::Transparent);
+             match Window::new(handle.into(), options, cx) {
+                 Ok(mut window) => {
+@@ -1814,4 +1816,8 @@
+                     let clear = window.draw(cx);
+                     clear.clear(cx);
++                    // Commit the transparent scene while the HWND/NSPanel is still hidden.
++                    if prime_popup {
++                        window.present();
++                    }
+ 
+                     cx.window_handles.insert(id, window.handle);
+--- a/src/gpui.rs
++++ b/src/gpui.rs
+@@ -32,5 +32,6 @@
+ mod assets;
+ mod bounds_tree;
+-mod color;
++mod color;
++mod resona;
+ mod element;
+ mod elements;
+--- a/src/color.rs
++++ b/src/color.rs
+@@ -908,5 +908,17 @@
+ }
+ 
+-impl Background {
++impl Background {
++    /// Physical pixels per logical pixel at the effect's destination.
++    pub fn resona_scale(&self) -> f32 { self.colors[1].percentage }
++
++    /// Filter tag used only by the two Resona renderer overrides.
++    pub fn resona_effect(&self) -> u32 {
++        if self.tag == BackgroundTag::LinearGradient && self.colors[0].color == self.colors[1].color {
++            let code = (self.gradient_angle_or_pattern_height - 1024.) as u32;
++            if matches!(code, 8 | 14 | 28 | 201..=208) { return code; }
++        }
++        0
++    }
++
+     /// Returns the solid color if this is a solid background, None otherwise.
+     pub fn as_solid(&self) -> Option<Hsla> {
+--- a/src/window.rs
++++ b/src/window.rs
+@@ -987,4 +987,5 @@
+     id: TooltipId,
+     tooltip: AnyTooltip,
++    anchor: Option<Bounds<Pixels>>,
+ }
+ 
+@@ -1543,4 +1544,5 @@
+     pub(crate) content_mask_stack: Vec<ContentMask<Pixels>>,
+     pub(crate) requested_autoscroll: Option<Bounds<Pixels>>,
++    pub(crate) resona_focus: crate::resona::FocusRegions,
+     /// The [`TextInputConfiguration`] most recently forwarded to the platform
+     /// window, so that only actual changes are forwarded (reconfiguring a live
+@@ -2597,7 +2599,13 @@
+                 handle
+                     .update(&mut cx, |_, window, _cx| {
++                        // WM_NCHITTEST can precede WM_MOUSEMOVE, including the first click
++                        // on an inactive library. Use the actual client point and occlusion.
++                        #[cfg(windows)]
++                        let current = window.rendered_frame.hit_test(window.platform_window.mouse_position());
++                        #[cfg(not(windows))]
++                        let current = &window.mouse_hit_test;
+                         for (area, hitbox) in &window.rendered_frame.window_control_hitboxes {
+-                            if window.mouse_hit_test.ids.contains(&hitbox.id) {
++                            if current.ids[..current.hover_hitbox_count].contains(&hitbox.id) {
+                                 return Some(*area);
+                             }
+                         }
+@@ -2751,4 +2753,5 @@
+             element_opacity: 1.0,
+             requested_autoscroll: None,
++            resona_focus: Default::default(),
+             last_text_input_configuration: None,
+             focused_text_input: None,
+@@ -3065,4 +3068,8 @@
+ 
+         self.end_composition_before_focusing_native_view(handle.id, cx);
++        self.resona_cancel_hint();
++        if self.last_input_was_keyboard() {
++            self.resona_focus.reveal(handle.id);
++        }
+         self.focus = Some(handle.id);
+         self.sync_native_view_focus();
+@@ -3455,3 +3462,4 @@
+     pub fn bounds_changed(&mut self, cx: &mut App) {
++        self.resona_cancel_hint();
+         let scale_factor = self.platform_window.scale_factor();
+         if self.scale_factor != scale_factor {
+@@ -4204,4 +4212,5 @@
+         self.invalidator.set_dirty(false);
+         self.requested_autoscroll = None;
++        self.resona_focus.reset();
+ 
+         // Restore the previously-used input handler.
+@@ -4386,5 +4395,5 @@
+ 
+     #[profiling::function]
+-    fn present(&mut self) {
++    pub(crate) fn present(&mut self) {
+         #[cfg(feature = "profiler")]
+         let _foreground_turn = profiler::journal::foreground_turn();
+@@ -4631,4 +4640,14 @@
+             }
+ 
++            if let Some(anchor) = tooltip_request.anchor {
++                let above = anchor.top() - tooltip_size.height - px(6.);
++                let below = anchor.bottom() + px(6.);
++                let right = window_bounds.right() - tooltip_size.width - px(6.);
++                let bottom = window_bounds.bottom() - tooltip_size.height - px(4.);
++                let x = anchor.center().x - tooltip_size.width / 2.;
++                let y = if above > px(4.) { above } else { below.min(bottom) };
++                tooltip_bounds.origin = point(x.min(right).max(px(6.)), y.max(px(4.)));
++            }
++
+             // It's possible for an element to have an active tooltip while not being painted (e.g.
+             // via the `visible_on_hover` method). Since mouse listeners are not active in this
+@@ -4751,6 +4770,8 @@
+             let deferred_draw = &mut deferred_draws[deferred_draw_ix];
+             self.element_id_stack
+                 .clone_from(&deferred_draw.element_id_stack);
++            self.text_style_stack
++                .clone_from(&deferred_draw.text_style_stack);
+             self.next_frame
+                 .dispatch_tree
+                 .set_active_node(deferred_draw.parent_node);
+@@ -4776,4 +4797,5 @@
+         }
+         self.next_frame.deferred_draws = deferred_draws;
+         self.element_id_stack.clear();
++        self.text_style_stack.clear();
+     }
+@@ -4961,7 +4980,13 @@
+         self.next_frame
+             .tooltip_requests
+-            .push(Some(TooltipRequest { id, tooltip }));
++            .push(Some(TooltipRequest { id, tooltip, anchor: None }));
+         id
+     }
++
++    pub(crate) fn resona_tooltip_anchor(&mut self, bounds: Bounds<Pixels>) {
++        if let Some(Some(tip)) = self.next_frame.tooltip_requests.last_mut() {
++            tip.anchor = Some(bounds);
++        }
++    }
+ 
+     /// Invoke the given function with the given content mask after intersecting it
+@@ -5385,6 +5410,7 @@
+                 bounds: shape_bounds.dilate(blur_radius * 3.),
+                 content_mask,
+-                corner_radii: Corners::default(),
+-                color: shadow.color.opacity(opacity),
++                corner_radii: Corners::default(),
++                color: shadow.color.opacity(opacity),
++                element_bounds: self.cover_bounds(bounds),
+                 shape_bounds,
+                 shape_corner_radii: corner_radii.scale(scale_factor),
+@@ -5432,5 +5458,14 @@
+                 corner_radii: element_corner_radii,
+                 color: shadow.color.opacity(opacity),
+-                shape_bounds: self.cover_bounds(hole),
++                element_bounds,
++                // Preserve subpixel insets. Outward snapping both edges of
++                // the hole wipes out a half-pixel hairline at 100% DPI.
++                shape_bounds: if shadow.blur_radius == Pixels::ZERO
++                    && hole.size.width > Pixels::ZERO && hole.size.height > Pixels::ZERO
++                {
++                    hole.scale(scale_factor)
++                } else {
++                    self.cover_bounds(hole)
++                },
+                 shape_corner_radii: hole_corner_radii.scale(scale_factor),
+                 inset: true.into(),
+@@ -5510,5 +5545,18 @@
+     }
+ 
+-    fn insert_quad(&mut self, quad: Quad) {
++    fn insert_quad(&mut self, quad: Quad) {
++        // Blur the entire rounded surface once before GPUI can split it.
++        if quad.background.resona_effect() != 0 {
++            let mut effect = quad;
++            if matches!(quad.background.resona_effect(), 8 | 14 | 28) {
++                // Equal tint stops leave their positions free. Keep the first
++                // below the scale stop and preserve 0 as full coverage for
++                // direct scene draws. Tint alpha already includes opacity.
++                effect.background.colors[0].percentage = self.element_opacity() - 1.;
++            }
++            effect.background.colors[1].percentage = self.scale_factor();
++            self.next_frame.scene.insert_primitive(effect);
++            return;
++        }
+         let has_background = !quad.background.is_transparent();
+         let has_border =
+@@ -6612,4 +6652,7 @@
+         let old_modality = self.last_input_modality;
+         self.last_input_modality = match &event {
++            PlatformInput::KeyDown(event) if matches!(event.keystroke.key.as_str(),
++                "control" | "ctrl" | "shift" | "alt" | "altgraph" | "meta" | "platform"
++            ) => self.last_input_modality,
+             PlatformInput::KeyDown(_) => InputModality::Keyboard,
+             PlatformInput::MouseMove(_) | PlatformInput::MouseDown(_) => InputModality::Mouse,
+@@ -6625,4 +6668,19 @@
+         self.default_prevented = false;
+ 
++        if matches!(&event, PlatformInput::KeyDown(e) if !matches!(
++            e.keystroke.key.as_str(), "control" | "ctrl" | "shift" | "alt" | "altgraph" | "meta" | "platform"
++        )) || matches!(&event, PlatformInput::Scroll(_) | PlatformInput::MouseExited(_)
++            | PlatformInput::MouseDown(_) | PlatformInput::Touch(_))
++        {
++            self.resona_cancel_hint();
++        }
++        if self.tooltip_bounds.is_some()
++            && matches!(&event, PlatformInput::KeyDown(key) if key.keystroke.key == "escape")
++        {
++            self.tooltip_bounds = None;
++            self.refresh();
++            return DispatchEventResult { propagate: false, default_prevented: true };
++        }
++
+         let event = match event {
+             // Track the mouse position with our own state, since accessing the platform
+--- a/src/elements/div.rs
++++ b/src/elements/div.rs
+@@ -50,5 +50,5 @@
+ 
+ const DRAG_THRESHOLD: f64 = 2.;
+-const DEFAULT_TOOLTIP_SHOW_DELAY: Duration = Duration::from_millis(500);
++const DEFAULT_TOOLTIP_SHOW_DELAY: Duration = Duration::from_millis(520);
+ const HOVERABLE_TOOLTIP_HIDE_DELAY: Duration = Duration::from_millis(500);
+ 
+@@ -2229,5 +2229,8 @@
+     pub hovered: Option<bool>,
+     pub(crate) tooltip_id: Option<TooltipId>,
+-    pub(crate) content_size: Size<Pixels>,
++    pub(crate) content_size: Size<Pixels>,
++    pub(crate) resona_scroll: std::cell::Cell<(Point<Pixels>, Pixels)>,
++    /// Ease state changes on Resona controls, leaving layout and hit testing intact.
++    pub resona_transition: bool,
+     pub(crate) key_context: Option<KeyContext>,
+     pub(crate) focusable: bool,
+@@ -2416,4 +2417,5 @@
+         if let Some(focus_handle) = self.tracked_focus_handle.as_ref() {
+             window.set_focus_handle(focus_handle, cx);
++            window.resona_focus.record(focus_handle.id, bounds);
+ 
+             if window.a11y.is_active() {
+@@ -2462,4 +2464,7 @@
+                         if self.tooltip_builder.is_some() {
+                             self.tooltip_id = set_tooltip_on_window(active_tooltip, window);
++                            if self.tooltip_id.is_some() {
++                                window.resona_tooltip_anchor(bounds);
++                            }
+                         } else {
+                             // If there is no longer a tooltip builder, remove the active tooltip.
+@@ -2499,7 +2504,13 @@
+                             let scroll_offset =
+                                 self.clamp_scroll_position(bounds, &style, window, cx);
++                            let parent = window.resona_focus.enter(
++                                self.element_id.as_ref(), bounds, self.scroll_offset.as_ref(),
++                                self.resona_scroll.get().0, style.overflow.x == Overflow::Scroll,
++                                style.overflow.y == Overflow::Scroll,
++                            );
+                             let result = window.with_element_opacity(style.opacity, |window| {
+                                 f(&style, scroll_offset, hitbox, window, cx)
+                             });
++                            window.resona_focus.exit(parent);
+                             (result, element_state)
+                         },
+@@ -2591,5 +2602,6 @@
+             // Clamp scroll offset in case scroll max is smaller now (e.g., if children
+             // were removed or the bounds became larger).
+-            let mut scroll_offset = scroll_offset.borrow_mut();
++            let mut scroll_offset = scroll_offset.borrow_mut();
++            self.resona_scroll.set((scroll_max, padding.bottom));
+ 
+             scroll_offset.x = scroll_offset.x.clamp(-scroll_max.x, px(0.));
+@@ -2636,5 +2650,9 @@
+                     element_state.map(|element_state| element_state.unwrap_or_default());
+-
++
+-                let style = self.compute_style_internal(hitbox, element_state.as_mut(), window, cx);
++                let mut style = self.compute_style_internal(hitbox, element_state.as_mut(), window, cx);
++                if let Some(state) = element_state.as_mut() {
++                    crate::resona::transition(&mut state.resona_paint, &mut style, window,
++                        self.resona_transition);
++                }
+-
++
+                 #[cfg(any(test, all(debug_assertions, feature = "test-support")))]
+@@ -2727,5 +2739,18 @@
+                                         }
+ 
+-                                        f(&style, window, cx);
++                                        let fades = self.scroll_offset.as_ref().map(|pos| {
++                                            crate::resona::Edges::begin(
++                                                window,
++                                                bounds,
++                                                self.element_id.as_ref(),
++                                                -*pos.borrow(),
++                                                self.resona_scroll.get(),
++                                                style.overflow,
++                                            )
++                                        });
++                                        f(&style, window, cx);
++                                        if let Some(fades) = fades {
++                                            fades.finish(window);
++                                        }
+ 
+                                         if let Some(_hitbox) = hitbox {
+@@ -3322,4 +3339,4 @@
+                 let tooltip_is_hoverable = tooltip_builder.hoverable;
+-                let build_tooltip = Rc::new(move |window: &mut Window, cx: &mut App| {
++                let build_tooltip: Rc<dyn Fn(&mut Window, &mut App) -> Option<(AnyView, bool)>> = Rc::new(move |window: &mut Window, cx: &mut App| {
+                     Some(((tooltip_builder.build)(window, cx), tooltip_is_hoverable))
+                 });
+@@ -3328,11 +3345,19 @@
+-                let check_is_hovered_during_prepaint = Rc::new({
++                let focus = self.tracked_focus_handle.as_ref().map(|h| h.id);
++                let epoch = window.resona_focus.hint_epoch;
++                let check_is_hovered_during_prepaint: Rc<dyn Fn(&Window) -> bool> = Rc::new({
+                     let pending_mouse_down = pending_mouse_down.clone();
+                     let source_bounds = element_state.tooltip_source_bounds.clone();
+                     move |window: &Window| {
+-                        !window.last_input_was_keyboard()
++                        epoch == window.resona_focus.hint_epoch
+                             && pending_mouse_down.borrow().is_none()
+                             && source_bounds.as_ref().is_some_and(|bounds| {
+-                                bounds.get().contains(&window.mouse_position())
++                                let rect = bounds.get();
++                                if window.last_input_was_keyboard() {
++                                    window.resona_hint_target(focus)
++                                        && rect.size.width > px(0.) && rect.size.height > px(0.)
++                                } else {
++                                    rect.contains(&window.mouse_position())
++                                }
+                             })
+                     }
+                 });
+@@ -3344,3 +3369,13 @@
+                 });
++                // Keyboard and pointer share the delay and the transient
++                // view. Tab changes the anchor even with a stationary mouse.
++                if is_focused && window.resona_hint_target(focus) && active_tooltip.borrow().is_none() {
++                    handle_tooltip_mouse_move(
++                        &active_tooltip, &build_tooltip, &check_is_hovered_during_prepaint,
++                        &check_is_hovered_during_prepaint, self.tooltip_id, window.current_view(),
++                        DispatchPhase::Bubble, self.tooltip_show_delay.unwrap_or(DEFAULT_TOOLTIP_SHOW_DELAY),
++                        window, cx,
++                    );
++                }
+                 register_tooltip_mouse_handlers(
+                     &active_tooltip,
+@@ -3733,3 +3768,4 @@
+ pub struct InteractiveElementState {
++    pub(crate) resona_paint: Option<Box<crate::resona::Transition>>,
+     pub(crate) focus_handle: Option<FocusHandle>,
+     pub(crate) clicked_state: Option<Rc<RefCell<ElementClickedState>>>,
+--- a/src/elements/list.rs
++++ b/src/elements/list.rs
+@@ -881,7 +881,14 @@
+         if self.alignment == ListAlignment::Bottom && new_scroll_top == scroll_max {
+             self.set_scroll_anchor(None);
++        } else if delta.y < px(0.) && scroll_max > px(0.) && new_scroll_top == scroll_max {
++            // A large wheel step can reach the estimated end before the final
++            // rows and dock padding are measured. Lay them out from the bottom.
++            self.set_scroll_anchor(Some(ListOffset {
++                item_ix: self.items.summary().count,
++                offset_in_item: px(0.),
++            }));
+         } else {
+             self.set_scroll_anchor(Some(self.list_offset_at_y(new_scroll_top)));
+         }
+ 
+         if delta.y > px(0.) {
+@@ -1554,5 +1554,5 @@
+             let new_items = SumTree::from_iter(
+                 state.items.iter().map(|item| ListItem::Unmeasured {
+-                    size_hint: None,
++                    size_hint: item.size_hint(),
+                     focus_handle: item.focus_handle(),
+                 }),
+@@ -1625,7 +1625,21 @@
+ 
+         window.with_content_mask(Some(ContentMask { bounds }), |window| {
+-            for item in &mut prepaint.layout.item_layouts {
+-                item.element.paint(window, cx);
+-            }
++            let (top, max) = {
++                let state = self.state.0.borrow();
++                let padding = state.last_padding.unwrap_or_default();
++                let max = state.items.summary().height + padding.top + padding.bottom
++                    - bounds.size.height;
++                let top = if max > px(0.) {
++                    state.scroll_top(&scroll_top)
++                } else {
++                    px(0.)
++                };
++                (top, max)
++            };
++            let edge = crate::resona::Edges::library(window, bounds, top, max);
++            for item in &mut prepaint.layout.item_layouts {
++                item.element.paint(window, cx);
++            }
++            edge.finish(window);
+         });
+     }
+--- a/src/text_system/line_layout.rs
++++ b/src/text_system/line_layout.rs
+@@ -449,5 +449,7 @@
+             let width = next_x - last_boundary_x;
+ 
+-            if width > wrap_width && boundary > last_boundary {
++            // Like CSS pre-wrap, let trailing spaces hang. The following
++            // word may wrap, but a space alone must not move the prior word.
++            if byte != b' ' && width > wrap_width && boundary > last_boundary {
+                 // When used line_clamp, we should limit the number of lines.
+                 if let Some(max_lines) = max_lines
+--- a/src/elements/svg.rs
++++ b/src/elements/svg.rs
+@@ -177,16 +177,16 @@
+                 if let Some((data, path)) = self.data.as_ref().zip(self.data_path.as_ref()) {
+-                    if let Some(color) = style.text.color {
+-                        window
+-                            .paint_animated_svg(
+-                                bounds,
+-                                path.clone(),
+-                                Some(&**data),
+-                                transformation,
+-                                animation,
+-                                color.opacity(alpha),
+-                                cx,
+-                            )
+-                            .log_err();
+-                    }
++                    // An embedded icon inherits the live label color, including hover and focus.
++                    let color = style.text.color.unwrap_or_else(|| window.text_style().color);
++                    window
++                        .paint_animated_svg(
++                            bounds,
++                            path.clone(),
++                            Some(&**data),
++                            transformation,
++                            animation,
++                            color.opacity(alpha),
++                            cx,
++                        )
++                        .log_err();
+                 } else if let Some((path, color)) =
+                     self.external_path.as_ref().zip(style.text.color)
+--- a/src/scene.rs
++++ b/src/scene.rs
+@@ -910,5 +910,6 @@
+     pub content_mask: ContentMask<ScaledPixels>,
+     pub color: Hsla,
++    pub element_bounds: Bounds<ScaledPixels>,
+     pub shape_bounds: Bounds<ScaledPixels>,
+     pub shape_corner_radii: Corners<ScaledPixels>,
+     pub inset: PaddedBool32,
+--- a/src/style.rs
++++ b/src/style.rs
+@@ -708,7 +708,4 @@
+             .to_pixels(rem_size)
+             .clamp_radii_for_quad_size(bounds.size);
+-
+-        window.paint_drop_shadows(bounds, corner_radii, &self.box_shadow);
+-
+         let background_color = self.background.as_ref().and_then(Fill::color);
+         if background_color.is_some_and(|color| !color.is_transparent()) {
+@@ -737,4 +734,7 @@
+             ));
+         }
+-
++
++        // Sample the original backdrop first. The fragment shader clips
++        // exterior shadows to the outside of the unshifted rounded face.
++        window.paint_drop_shadows(bounds, corner_radii, &self.box_shadow);
+         window.paint_inset_shadows(bounds, corner_radii, &self.box_shadow);

@@ -1,4 +1,4 @@
-# Using Resona 0.2.5
+# Using Resona 0.3.0
 
 [Русский](GUIDE.ru.md) · [Installation](INSTALL.md) · [Установка](INSTALL.ru.md)
 
@@ -15,7 +15,7 @@ To type by voice, choose **Dictation only** on first launch. This turns off meet
 
 For recording conversations, choose **Dictation and meetings**. To test other participants’ audio separately, go to **Settings → System → Step-by-step setup → Meeting audio**. Change dictation and meeting shortcuts together in **Settings → System → Keyboard shortcuts**. Sync is configured separately in **Settings → Data → Sync → GitHub**.
 
-In Windows setup, keep **System default** or choose a specific microphone before testing audio. Updates and installing over the app preserve setup. The Windows uninstaller and **Remove Resona and models** on Mac reset setup for the next install. Moving just the app to the Trash can leave setup data in place.
+On Windows, choose a microphone or keep **System default**. Reinstalling the app keeps your profile.
 
 On Windows, **Settings → System → Check audio** checks the microphone and system audio without saving a recording. If both work, leave Windows settings as they are. If the microphone is unavailable, enable microphone access for desktop apps through the offered system-settings link. This is a shared Windows setting; Resona may not have a separate entry. System audio uses WASAPI and needs no screen-recording permission. If it is silent, play music; if the source cannot open, check the Windows output device in Sound settings. Windows may prevent dictation from inserting text into an app running with higher privileges.
 
@@ -27,17 +27,13 @@ Use the copy in **Applications** and eject the installer disk. Using the same si
 
 Choose speech models and confirm the download size with **Download**. You can skip model setup, cancel a download, or return to **Settings → Voice**. Local models need no API key. Model downloads show progress and speed, and Resona checks their size and SHA-256. The **Check** button beside a model tests a built-in synthetic phrase. Checking OpenAI API sends that test phrase to OpenAI.
 
-## Use existing recordings in Resona Test
+## Import a library from Electron
 
-Resona Test has a blue icon and a separate library. To try a different model on an existing meeting, go to **Settings → Testing**, select **Original** and click **Open**. On first launch you can choose **Open library** directly. If your system cannot unlock an encrypted library, use your saved Resona password.
+Quit Resona 0.2.5 completely, including its tray or menu bar icon. Download 0.3.0 from [GitHub](https://github.com/davidyich/resona/releases/tag/rust-v0.3.0). The Electron updater stays on the [archived release](https://github.com/davidyich/resona/releases/tag/v0.2.5). On Windows, install **Resona (GPUI)** in its own folder. On Mac, replace the application in Applications. The two versions use separate profiles.
 
-When the regular app is closed, **Original** gives Resona Test full access to your library, including the saved OpenAI, DeepSeek, Polza and OpenRouter keys. Changes to recordings, settings, the Resona password and GitHub sync apply to the original library. With both apps running, Test uses the original recordings and AI keys, keeps edits separate and leaves GitHub sync to the regular app.
+Choose **Import from Resona 0.2.5** on the welcome screen. You can also use **Settings → Data → Resona 0.2.5 library → Import…** and select the old library or profile folder. Check the source, make room for a copy and enter the old library password if prompted. Resona reopens with the copy. The original remains in place. To switch back to a library you used in the Rust app, open **Previous library** in Data settings.
 
-When only Resona Test is running, its dictation and recording shortcuts work as usual. With both apps running, the regular Resona app handles the shortcuts. Quit it to return control to Resona Test. Closing the window may leave the app running in the tray.
-
-To leave preview mode, quit Resona from the tray, then click **Refresh** in Resona Test. Earlier trial edits stay separate. After you unlock an encrypted library, Test remembers access on this computer using the operating system’s secure storage when available. Choose **Test → Open** to return to the separate library.
-
-In **Settings → Testing**, you can replay first-time setup or reset access while using the Test library. Reset removes the Test update token and, on macOS, resets the Test app’s permissions. Windows manages permissions for desktop apps. In **Updates**, use **Access** next to **GitHub** to create, replace, test, or remove your token. On Windows the saved token is encrypted for your account and survives normal updates and reinstalls.
+Check your recordings and attachments. Download any speech models you need and enter your API keys again. Reconnect to the **existing** GitHub or Cloudflare archive with its credentials to resume sync. Turn schedules back on as needed. Keep the old copy offline while using the new one.
 
 ## Record a meeting or note
 
@@ -75,7 +71,7 @@ GigaAM v4 on Windows uses Vulkan by default. With an NVIDIA driver, open **Setti
 
 GigaAM v4 can process several parts of a long meeting at once on Windows. The number depends on available memory and processor resources. Hover over the status bar to see the current device. In Resona Test, open **Settings → Testing → Last GigaAM v4 transcription** for the audio duration, elapsed time and device. Hover over the time to see how long Resona spent detecting speech, separating speakers and transcribing audio. The tooltip also shows how many fragments ran at once, memory use and total encoding and decoding time. These tasks can overlap, so adding their times can give a longer duration than the actual wait. The app keeps these figures until you quit.
 
-Click the trash icon next to a downloaded model, including **Speaker separation**, to move it to the trash. In Resona Test, models marked **From Resona** can be disconnected and reconnected without downloading them again. To free disk space, remove the original file in the regular app.
+Use **Delete** next to a downloaded model to remove it. You can download it again later.
 
 **Local models** lists installed models first. To install a model from the **Dictation** or **Meetings and notes** list, select it, check the download size and click **Download**. Once the download finishes, the model is selected. Click **Save** to make it the default. If you cancel the download or it fails, your previous selection stays in place.
 
@@ -131,7 +127,7 @@ In chat, type `@` and part of a name, title or date. Click a suggestion or use t
 
 The assistant follows internal references, including the meetings in a summary and related objects. It reads up to 64 sources per request within a 96,000-character context budget, with at most 8,000 characters per source. Long material is shortened; the chat reports shortened or unavailable sources. Without explicit sources, library search finds up to 24 starting points. Answers render Markdown headings, lists and tables.
 
-With the relevant sections enabled, ask the assistant to create a task, project or term. **Review and add** opens an editable draft. Nothing is added until you confirm it.
+Ask the assistant to create one or more tasks. It saves tasks in the current space without asking for confirmation. Open the links in chat to review or edit them. You can review drafts of other objects before saving.
 
 The `@` picker groups sources by date. Dictations are still available in regular search when the section is enabled. Hover over a selected source to see its full name.
 
@@ -143,7 +139,7 @@ Open **Settings → Analysis → Assistant recipes** and click **Add recipe** or
 
 Under **Repeat**, choose **Manual only**, **Daily** or **Weekly**. Set a local time and, for weekly runs, a weekday. Older recipes keep their fixed dates until you switch them to recent days. Click **Done**, then **Save** in settings. **Run** and the recipes button in chat both create a new Markdown note using the assistant’s model, key and reasoning preferences.
 
-Hover over a **Beta** label to learn about features still in testing. The labels for recipes and advanced objects are always shown, including their settings headings.
+In chat, type `@` and part of a recipe name, or open the recipe picker next to Send to find or create a recipe.
 
 Schedules run while Resona is open. If it was closed, the next launch processes the latest missed period. Restarting or deleting the result does not repeat a completed scheduled run. Recipe definitions and schedules stay on this device; result notes sync with the library. You can run a recipe manually again at any time.
 
@@ -165,11 +161,11 @@ Weekly summaries also propose tasks that are not already in the library or pendi
 
 In **Tasks**, click **Add** or open a card to edit it. If you enter only a description or tag, the task is saved as **New task**. Click the checkbox to move from **To do** to **In progress**, then **Done**. Click again to reopen. In **Board**, drag cards between columns. Existing custom stages remain available.
 
-Set a description, date, duration, priority, assignee and tags. Separate tags with commas or Enter. Filter by status, tag or project. Tasks are available in their own section.
+Group tasks and calendar events into spaces. **All** shows them together. Add a date, time and #tags. Start the description with @ to assign a person. Shift+Enter in the title saves the task and opens another. Collapse Done to save room and drag finished tasks onto the heading.
 
 Tasks, files, and web links are basic types. Turn on **Advanced objects** in **Settings → Features** to use people, projects, terms, facts, and custom types. Saved objects and links stay in the library when the feature is off. In **Objects**, click **Types** or open **Settings → Features → Object types**. Click **New type**, enter a name and a description, choose a color and search for an icon in English or Russian. Describe what should count as a match, for example “Companies that order design services from us”. You can also create a type when adding an object. Types created here stay available even when empty. Click a type to edit it. Colors and icons sync with your library settings.
 
-To merge types, click the merge icon on the source row, select a destination and review the object and suggestion counts. Confirm to move them with all occurrences, sources and links intact. A custom source type disappears. A built-in type stays available. Tasks, files and web links have dedicated fields and cannot be merged.
+To merge types, click the merge icon on the source row, select a destination and review the object and suggestion counts. Confirm to move them with all occurrences, sources and links intact. A custom source type disappears. A built-in type stays available. Tasks, files and web links have dedicated fields and cannot be merged. When deleting a custom type, choose whether to transfer its objects and suggestions or delete them too. Recordings and notes remain. In the graph you can select several types at once.
 
 Add alternate names or abbreviations in **Aliases**, separated by commas. In **Projects and relations**, find an existing object or type a new name and choose its type in the results. New relations stay in the draft until you save. The **Source** section shows where an object came from.
 
@@ -213,7 +209,7 @@ Resona processes overlapping audio segments and looks for pauses at their bounda
 
 Open **Settings → Data → Delete data → Remove all** to move every downloaded model to the trash. Recordings, transcripts and settings remain. Finish recording, processing, downloads and sync first. You can download models again.
 
-The Windows EXE uninstaller removes the current user's models while retaining the library and settings; updates preserve models. For a portable ZIP copy, remove models inside Resona before deleting the app folder. On Mac, **Settings → Data → Delete data → Remove Resona and models** moves the installed `/Applications/Resona.app` and its models to the trash after confirmation, then closes the app. The library remains. Dragging only Resona.app to the trash in Finder while the app is closed leaves the models on disk. Empty the trash to reclaim space.
+To remove downloaded models, use **Remove all** in Data settings first. On Windows, uninstall **Resona (GPUI)** under **Settings → Apps → Installed apps**, or delete the extracted folder for a portable copy. Uninstalling leaves your models, library and settings in place. On Mac, **Settings → Data → Delete data → Remove Resona and models** moves the installed `/Applications/Resona.app` and its models to the trash after confirmation, then closes the app. The library remains. Dragging only Resona.app to the trash in Finder while the app is closed leaves the models on disk. Empty the trash to reclaim space.
 
 To reset the app, open **Settings → Data → Delete data → Erase all data** and enter the exact phrase **Erase my data**. This erases the library, settings, keys, models and update cache, then returns Resona to first-run setup. The remote GitHub archive, original imported files and unrelated files remain.
 

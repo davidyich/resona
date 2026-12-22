@@ -1,0 +1,11 @@
+[workspace]
+members = ["desktop", "crates/library", "crates/cli", "crates/assistant", "crates/dictation", "crates/platform"]
+exclude = ["crates/audio"]
+resolver = "3"
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+lto = "thin"
+strip = "symbols"

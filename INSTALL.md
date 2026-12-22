@@ -1,4 +1,4 @@
-# Install Resona 0.2.5
+# Install Resona 0.3.0
 
 [Русский](INSTALL.ru.md) · [Guide](GUIDE.md) · [Руководство](GUIDE.ru.md)
 
@@ -6,6 +6,7 @@ Resona runs on Windows 11 x64 and Apple Silicon Macs with macOS 13 or later. Rec
 
 ## Contents
 
+- [Moving from Electron](#moving-from-electron)
 - [Download and build origin](#download-and-build-origin)
 - [Windows x64](#windows-x64)
 - [Apple Silicon Mac](#apple-silicon-mac)
@@ -17,20 +18,28 @@ Resona runs on Windows 11 x64 and Apple Silicon Macs with macOS 13 or later. Rec
 - [Remove models or uninstall](#remove-models-or-uninstall)
 - [If something does not work](#if-something-does-not-work)
 
+## Moving from Electron
+
+Quit Resona 0.2.5 completely, including its tray or menu bar icon. Download 0.3.0 from [GitHub](https://github.com/davidyich/resona/releases/tag/rust-v0.3.0). The Electron updater stays on the [archived release](https://github.com/davidyich/resona/releases/tag/v0.2.5). On Windows, install **Resona (GPUI)** in its own folder. On Mac, replace the application in Applications. The two versions use separate profiles.
+
+Choose **Import from Resona 0.2.5** on the welcome screen. You can also use **Settings → Data → Resona 0.2.5 library → Import…** and select the old library or profile folder. Check the source, make room for a copy and enter the old library password if prompted. Resona reopens with the copy. The original remains in place. To switch back to a library you used in the Rust app, open **Previous library** in Data settings.
+
+Check your recordings and attachments. Download any speech models you need and enter your API keys again. Reconnect to the **existing** GitHub or Cloudflare archive with its credentials to resume sync. Turn schedules back on as needed. Keep the old copy offline while using the new one.
+
 ## Download and build origin
 
-Open the public [Resona releases](https://github.com/davidyich/resona/releases) page and expand **Assets** for version **0.2.5**. Downloading, installing, and checking for updates do not require a GitHub account, a token, Git, or GitHub CLI. Use the **Source code** archives to build the application yourself.
+Open the public [Resona releases](https://github.com/davidyich/resona/releases) page and expand **Assets** for version **0.3.0**. Downloading, installing, and checking for updates do not require a GitHub account, a token, Git, or GitHub CLI. Use the **Source code** archives to build the application yourself.
 
 Choose the package for your computer.
 
 | Computer                      | Package                           |
 | ----------------------------- | --------------------------------- |
-| Windows x64, installer        | `Resona-Setup-0.2.5-win-x64.exe` |
-| Windows x64, portable copy    | `Resona-0.2.5-win-x64.zip`       |
-| Apple Silicon Mac, disk image | `Resona-0.2.5-mac-arm64.dmg`     |
-| Apple Silicon Mac, archive    | `Resona-0.2.5-mac-arm64.zip`     |
+| Windows x64, installer        | `Resona-Setup-0.3.0-win-x64.exe` |
+| Windows x64, portable copy    | `Resona-0.3.0-win-x64.zip`       |
+| Apple Silicon Mac, disk image | `Resona-0.3.0-mac-arm64.dmg`     |
+| Apple Silicon Mac, archive    | `Resona-0.3.0-mac-arm64.zip`     |
 
-Use the release's [GitHub attestations](https://github.com/davidyich/resona/attestations) to check the build origin of a package. They identify the workflow that built the package. Publisher certificates are separate.
+Compare the SHA-256 of your download with [SHA256SUMS.txt](https://github.com/davidyich/resona/releases/download/rust-v0.3.0/SHA256SUMS.txt). Use `Get-FileHash` in PowerShell or `shasum -a 256` in Terminal on Mac.
 
 Resona is not yet signed by a trusted publisher. Windows may show an unknown-publisher notice. Mac builds use a local signature and are not notarized by Apple. Follow the platform steps below for the package you downloaded from the release page.
 
@@ -38,7 +47,7 @@ Resona is not yet signed by a trusted publisher. Windows may show an unknown-pub
 
 1. Use **Windows 11 x64**. Install [Microsoft Visual C++ Redistributable x64](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170) if it is not already installed. Local speech recognition needs this runtime.
 2. Open the **EXE installer** and follow its instructions. If SmartScreen offers **More info → Run anyway**, confirm only for the package you downloaded from the Resona release page.
-3. For a **portable copy**, use **Extract all** in File Explorer, then open **Resona → Resona.exe**. Keep the resources folder and DLL files beside the application. Do not run it directly from the ZIP archive.
+3. For a **portable copy**, extract the entire ZIP into a new folder. Open **resona.exe** there. Keep the bin and speech folders beside it.
 4. For dictation, select **Dictation only** and test your microphone. For meetings, select **Dictation and meetings**. Play some audio and speak to test both sources.
 5. If the microphone is unavailable, use **Microphone access** in Resona or open **Windows Settings → Privacy & security → Microphone**. Enable microphone access and **Let desktop apps access your microphone**. Windows shares this permission across desktop apps; Resona may not have a separate switch or list entry. System audio uses **WASAPI** and needs no screen-recording permission. If the test detects silence, play music or a video; if the system source is unavailable, check the selected Windows output device in **Sound settings**. To test an individual app, select it on the recording bar and make a short recording.
 
@@ -52,9 +61,9 @@ Use a Mac with an **M-series processor** and **macOS 13 or later**. Open the **D
 
 ### Gatekeeper
 
-If Resona opens, continue to permissions below. Version 0.2.5 uses a persistent self-signed certificate. Apple has not notarized the app, so macOS may say it cannot verify Resona when you first open it.
+If Resona opens, continue to permissions below. Version 0.3.0 uses a persistent self-signed certificate. Apple has not notarized the app, so macOS may say it cannot verify Resona when you first open it.
 
-1. Make sure the package came from the [0.2.5 release](https://github.com/davidyich/resona/releases/tag/v0.2.5). In the warning that Apple cannot verify the app, click **Done**.
+1. Make sure the package came from the [0.3.0 release](https://github.com/davidyich/resona/releases/tag/rust-v0.3.0). In the warning that Apple cannot verify the app, click **Done**.
 2. Open **Apple menu → System Settings → Privacy & Security**. Scroll down to **Security** and find the message about **Resona** being blocked.
 3. Click **Open Anyway**. Use Touch ID or your Mac password if prompted. When the warning appears again, click **Open**.
 4. If the button is missing, try opening **Resona** from **Applications** again and return to this settings pane right away.
@@ -79,7 +88,7 @@ Resona starts in Russian on a Russian-language system and in English elsewhere. 
 
 Choose a language in the upper-right corner. **Dictation only** takes you from the microphone check to a practice phrase. **Dictation and meetings** opens the full permissions and model setup. **Skip setup** opens the library without downloading models. You can return later in **Settings → System → Step-by-step setup**. GitHub sync is configured separately.
 
-In Windows setup, keep **System default** or choose a specific microphone before testing audio. Updates and installing over the app preserve setup. The Windows uninstaller and **Remove Resona and models** on Mac reset setup for the next install. Moving just the app to the Trash can leave setup data in place.
+On Windows, choose a microphone or keep **System default**. Reinstalling the app keeps your profile.
 
 In **Dictation and meetings**, follow the guide to test the microphone and system audio separately. You can skip the meeting audio check. Click **Record only** to keep audio without automatically transcribing meetings. To customize your hold and hands-free shortcuts, go to **Settings → System**.
 
@@ -133,9 +142,9 @@ GitHub sync carries section visibility and order, appearance, model choices, pro
 
 ## Updates
 
-You can update directly from 0.1.21 to 0.2.5 without installing intermediate releases.
+Click the version in the sidebar to check for stable Rust releases. Resona uses the public `rust-v` channel.
 
-Click **?** in the bottom right and select **Check for updates**, or use **Check for updates** from the Resona tray or menu-bar icon. Resona checks the public [release channel](https://github.com/davidyich/resona/releases), including prereleases, only when you request it. No token or GitHub CLI is needed.
+Updates require no account or GitHub token.
 
 The update window shows changes in the interface language. Select **Download**. Resona verifies the size and SHA-256 twice, on download and before opening. Save your changes and wait for recording, processing and sync to finish.
 
@@ -150,7 +159,7 @@ You can also download the new package directly from Releases. Your library and l
 
 In **Settings → Data → Delete data**, **Remove all** moves downloaded models to the trash. Recordings, transcripts and settings stay. Finish recording, processing, downloads and sync first. Models can be downloaded again.
 
-For a Windows EXE installation, uninstall Resona through **Windows Settings → Apps → Installed apps**. The uninstaller removes the current user's downloaded models and keeps the library and settings. Updating or replacing the application preserves models. For a portable ZIP copy, use **Remove all** before deleting the extracted app folder.
+To remove downloaded models, use **Remove all** in Data settings first. On Windows, uninstall **Resona (GPUI)** under **Settings → Apps → Installed apps**, or delete the extracted folder for a portable copy. Uninstalling leaves your models, library and settings in place.
 
 On Mac, **Settings → Data → Delete data → Remove Resona and models** is available for the installed `/Applications/Resona.app`. After confirmation, it moves the app and downloaded models to the trash and closes Resona. The library stays. Moving Resona.app to the trash in Finder while Resona is closed removes only the application; models remain in the user profile. To remove them too, use Resona's action before deleting the app. Empty the trash to reclaim disk space.
 

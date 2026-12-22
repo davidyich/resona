@@ -1,0 +1,812 @@
+{
+  "cases": [
+    {
+      "zone": "Europe/Moscow",
+      "event": {
+        "id": "event",
+        "title": "Planning",
+        "start": 1772742600000,
+        "end": 1772746200000
+      },
+      "from": "2026-03-06",
+      "to": "2026-03-07",
+      "valid": true,
+      "first": 1772742600000,
+      "occurrences": [
+        [
+          1772742600000,
+          1772746200000,
+          "Planning",
+          null
+        ]
+      ]
+    },
+    {
+      "zone": "Europe/Moscow",
+      "event": {
+        "id": "event",
+        "title": "Planning",
+        "start": 1772742600000,
+        "end": 1772746200000,
+        "recurrence": {
+          "frequency": "daily",
+          "interval": 1,
+          "end": {
+            "type": "never"
+          }
+        }
+      },
+      "from": "2026-03-06",
+      "to": "2026-03-07",
+      "valid": true,
+      "first": 1772742600000,
+      "occurrences": [
+        [
+          1772742600000,
+          1772746200000,
+          "Planning",
+          "2026-03-05"
+        ],
+        [
+          1772829000000,
+          1772832600000,
+          "Planning",
+          "2026-03-06"
+        ]
+      ]
+    },
+    {
+      "zone": "Europe/Moscow",
+      "event": {
+        "id": "event",
+        "title": "Planning",
+        "start": -8520309017000,
+        "end": -8520305417000,
+        "recurrence": {
+          "frequency": "daily",
+          "interval": 1,
+          "end": {
+            "type": "never"
+          }
+        }
+      },
+      "from": "2300-01-01",
+      "to": "2300-01-03",
+      "valid": true,
+      "first": -8520309017000,
+      "occurrences": [
+        [
+          10413817200000,
+          10413820800000,
+          "Planning",
+          "2300-01-01"
+        ],
+        [
+          10413903600000,
+          10413907200000,
+          "Planning",
+          "2300-01-02"
+        ]
+      ]
+    },
+    {
+      "zone": "Europe/Moscow",
+      "event": {
+        "id": "event",
+        "title": "Planning",
+        "start": 1772607600000,
+        "end": 1772611200000,
+        "recurrence": {
+          "frequency": "weekly",
+          "interval": 2,
+          "end": {
+            "type": "count",
+            "count": 4
+          },
+          "weekdays": [
+            5,
+            1
+          ]
+        }
+      },
+      "from": "2026-03-20",
+      "to": "2036-03-22",
+      "valid": true,
+      "first": 1772780400000,
+      "occurrences": [
+        [
+          1773990000000,
+          1773993600000,
+          "Planning",
+          "2026-03-20"
+        ],
+        [
+          1774854000000,
+          1774857600000,
+          "Planning",
+          "2026-03-30"
+        ]
+      ]
+    },
+    {
+      "zone": "Europe/Moscow",
+      "event": {
+        "id": "event",
+        "title": "Planning",
+        "start": 1769842800000,
+        "end": 1769846400000,
+        "recurrence": {
+          "frequency": "monthly",
+          "interval": 1,
+          "end": {
+            "type": "date",
+            "date": "2026-03-31"
+          }
+        }
+      },
+      "from": "2026-01-01",
+      "to": "2026-05-01",
+      "valid": true,
+      "first": 1769842800000,
+      "occurrences": [
+        [
+          1769842800000,
+          1769846400000,
+          "Planning",
+          "2026-01-31"
+        ],
+        [
+          1772262000000,
+          1772265600000,
+          "Planning",
+          "2026-02-28"
+        ],
+        [
+          1774940400000,
+          1774944000000,
+          "Planning",
+          "2026-03-31"
+        ]
+      ]
+    },
+    {
+      "zone": "Europe/Moscow",
+      "event": {
+        "id": "event",
+        "title": "Planning",
+        "start": 1709190000000,
+        "end": 1709193600000,
+        "recurrence": {
+          "frequency": "yearly",
+          "interval": 1,
+          "end": {
+            "type": "never"
+          }
+        }
+      },
+      "from": "2027-01-01",
+      "to": "2028-04-01",
+      "valid": true,
+      "first": 1709190000000,
+      "occurrences": [
+        [
+          1803798000000,
+          1803801600000,
+          "Planning",
+          "2027-02-28"
+        ],
+        [
+          1835420400000,
+          1835424000000,
+          "Planning",
+          "2028-02-29"
+        ]
+      ]
+    },
+    {
+      "zone": "Europe/Moscow",
+      "event": {
+        "id": "event",
+        "title": "Planning",
+        "start": 1772348400000,
+        "end": 1772352000000,
+        "recurrence": {
+          "frequency": "daily",
+          "interval": 1,
+          "end": {
+            "type": "count",
+            "count": 3
+          }
+        },
+        "exceptions": {
+          "2026-03-01": null,
+          "2026-03-02": {
+            "title": "Moved",
+            "start": 1775034000000,
+            "end": 1775037600000
+          }
+        }
+      },
+      "from": "2026-03-01",
+      "to": "2026-04-02",
+      "valid": true,
+      "first": 1772348400000,
+      "occurrences": [
+        [
+          1772521200000,
+          1772524800000,
+          "Planning",
+          "2026-03-03"
+        ],
+        [
+          1775034000000,
+          1775037600000,
+          "Moved",
+          "2026-03-02"
+        ]
+      ]
+    },
+    {
+      "zone": "Europe/Moscow",
+      "event": {
+        "id": "event",
+        "title": "Planning",
+        "start": 1768892400000,
+        "end": 1768896000000,
+        "recurrence": {
+          "frequency": "monthly",
+          "interval": 2,
+          "end": {
+            "type": "count",
+            "count": 5
+          },
+          "monthDays": [
+            31,
+            5,
+            20
+          ]
+        }
+      },
+      "from": "2026-01-01",
+      "to": "2027-01-01",
+      "valid": true,
+      "first": 1768892400000,
+      "occurrences": [
+        [
+          1768892400000,
+          1768896000000,
+          "Planning",
+          "2026-01-20"
+        ],
+        [
+          1769842800000,
+          1769846400000,
+          "Planning",
+          "2026-01-31"
+        ],
+        [
+          1772694000000,
+          1772697600000,
+          "Planning",
+          "2026-03-05"
+        ],
+        [
+          1773990000000,
+          1773993600000,
+          "Planning",
+          "2026-03-20"
+        ],
+        [
+          1774940400000,
+          1774944000000,
+          "Planning",
+          "2026-03-31"
+        ]
+      ]
+    },
+    {
+      "zone": "Europe/Moscow",
+      "event": {
+        "id": "event",
+        "title": "Planning",
+        "start": 1768892400000,
+        "end": 1768896000000,
+        "recurrence": {
+          "frequency": "monthly",
+          "interval": 1,
+          "end": {
+            "type": "count",
+            "count": 3
+          },
+          "monthDays": [
+            31
+          ]
+        }
+      },
+      "from": "2026-01-01",
+      "to": "2027-01-01",
+      "valid": true,
+      "first": 1769842800000,
+      "occurrences": [
+        [
+          1769842800000,
+          1769846400000,
+          "Planning",
+          "2026-01-31"
+        ],
+        [
+          1774940400000,
+          1774944000000,
+          "Planning",
+          "2026-03-31"
+        ],
+        [
+          1780210800000,
+          1780214400000,
+          "Planning",
+          "2026-05-31"
+        ]
+      ]
+    },
+    {
+      "zone": "Europe/Moscow",
+      "event": {
+        "id": "event",
+        "title": "Planning",
+        "start": 1768892400000,
+        "end": 1768896000000,
+        "recurrence": {
+          "frequency": "monthly",
+          "interval": 1,
+          "end": {
+            "type": "count",
+            "count": 4
+          },
+          "weekdays": [
+            1,
+            3
+          ],
+          "ordinal": -1
+        }
+      },
+      "from": "2026-01-01",
+      "to": "2027-01-01",
+      "valid": true,
+      "first": 1769410800000,
+      "occurrences": [
+        [
+          1769410800000,
+          1769414400000,
+          "Planning",
+          "2026-01-26"
+        ],
+        [
+          1769583600000,
+          1769587200000,
+          "Planning",
+          "2026-01-28"
+        ],
+        [
+          1771830000000,
+          1771833600000,
+          "Planning",
+          "2026-02-23"
+        ],
+        [
+          1772002800000,
+          1772006400000,
+          "Planning",
+          "2026-02-25"
+        ]
+      ]
+    },
+    {
+      "zone": "Europe/Moscow",
+      "event": {
+        "id": "event",
+        "title": "Planning",
+        "start": 1768892400000,
+        "end": 1768896000000,
+        "recurrence": {
+          "frequency": "monthly",
+          "interval": 1,
+          "end": {
+            "type": "count",
+            "count": 5
+          },
+          "weekdays": [
+            4,
+            5
+          ],
+          "ordinal": 0
+        }
+      },
+      "from": "2026-01-01",
+      "to": "2027-01-01",
+      "valid": true,
+      "first": 1769065200000,
+      "occurrences": [
+        [
+          1769065200000,
+          1769068800000,
+          "Planning",
+          "2026-01-22"
+        ],
+        [
+          1769151600000,
+          1769155200000,
+          "Planning",
+          "2026-01-23"
+        ],
+        [
+          1769670000000,
+          1769673600000,
+          "Planning",
+          "2026-01-29"
+        ],
+        [
+          1769756400000,
+          1769760000000,
+          "Planning",
+          "2026-01-30"
+        ],
+        [
+          1770274800000,
+          1770278400000,
+          "Planning",
+          "2026-02-05"
+        ]
+      ]
+    },
+    {
+      "zone": "Europe/Moscow",
+      "event": {
+        "id": "event",
+        "title": "Planning",
+        "start": 1768892400000,
+        "end": 1768896000000,
+        "recurrence": {
+          "frequency": "monthly",
+          "interval": 1,
+          "end": {
+            "type": "date",
+            "date": "2026-01-29"
+          },
+          "weekdays": [
+            1
+          ],
+          "ordinal": 1
+        }
+      },
+      "from": "2026-01-01",
+      "to": "2027-01-01",
+      "valid": true,
+      "first": null,
+      "occurrences": []
+    },
+    {
+      "zone": "Europe/Moscow",
+      "event": {
+        "id": "event",
+        "title": "Planning",
+        "start": 1768892400000,
+        "end": 1768896000000,
+        "recurrence": {
+          "frequency": "monthly",
+          "interval": 1,
+          "end": {
+            "type": "never"
+          },
+          "weekdays": [
+            1
+          ],
+          "monthDays": [
+            2
+          ],
+          "ordinal": 3
+        }
+      },
+      "from": "2026-01-01",
+      "to": "2027-01-01",
+      "valid": false
+    },
+    {
+      "zone": "Europe/Moscow",
+      "event": {
+        "id": "event",
+        "title": "Planning",
+        "start": 1768892400000,
+        "end": 1768896000000,
+        "recurrence": {
+          "frequency": "monthly",
+          "interval": 1,
+          "end": {
+            "type": "never"
+          },
+          "monthDays": []
+        }
+      },
+      "from": "2026-01-01",
+      "to": "2027-01-01",
+      "valid": false
+    },
+    {
+      "zone": "Europe/Moscow",
+      "event": {
+        "id": "event",
+        "title": "Planning",
+        "start": 1768892400000,
+        "end": 1768896000000,
+        "recurrence": {
+          "frequency": "weekly",
+          "interval": 1,
+          "end": {
+            "type": "never"
+          },
+          "weekdays": [
+            2,
+            2
+          ]
+        }
+      },
+      "from": "2026-01-01",
+      "to": "2027-01-01",
+      "valid": false
+    },
+    {
+      "zone": "Europe/Moscow",
+      "event": {
+        "id": "event",
+        "title": "Planning",
+        "start": 1768892400000,
+        "end": 1768896000000,
+        "recurrence": {
+          "frequency": "daily",
+          "interval": 0,
+          "end": {
+            "type": "never"
+          }
+        }
+      },
+      "from": "2026-01-01",
+      "to": "2027-01-01",
+      "valid": false
+    },
+    {
+      "zone": "Europe/Moscow",
+      "event": {
+        "id": "event",
+        "title": "Planning",
+        "start": 1768892400000,
+        "end": 1768896000000,
+        "recurrence": {
+          "frequency": "daily",
+          "interval": 1,
+          "end": {
+            "type": "date",
+            "date": "2026-02-30"
+          }
+        }
+      },
+      "from": "2026-01-01",
+      "to": "2027-01-01",
+      "valid": false
+    },
+    {
+      "zone": "America/New_York",
+      "event": {
+        "id": "event",
+        "title": "Planning",
+        "start": 1772938800000,
+        "end": 1772956800000,
+        "recurrence": {
+          "frequency": "daily",
+          "interval": 1,
+          "end": {
+            "type": "never"
+          }
+        }
+      },
+      "from": "2026-03-07",
+      "to": "2026-03-10",
+      "valid": true,
+      "first": 1772938800000,
+      "occurrences": [
+        [
+          1772938800000,
+          1772956800000,
+          "Planning",
+          "2026-03-07"
+        ],
+        [
+          1773021600000,
+          1773043200000,
+          "Planning",
+          "2026-03-08"
+        ],
+        [
+          1773108000000,
+          1773129600000,
+          "Planning",
+          "2026-03-09"
+        ]
+      ]
+    },
+    {
+      "zone": "America/New_York",
+      "event": {
+        "id": "event",
+        "title": "Planning",
+        "start": 1793453400000,
+        "end": 1793457000000,
+        "recurrence": {
+          "frequency": "daily",
+          "interval": 1,
+          "end": {
+            "type": "never"
+          }
+        }
+      },
+      "from": "2026-10-31",
+      "to": "2026-11-02",
+      "valid": true,
+      "first": 1793453400000,
+      "occurrences": [
+        [
+          1793453400000,
+          1793457000000,
+          "Planning",
+          "2026-10-31"
+        ],
+        [
+          1793543400000,
+          1793547000000,
+          "Planning",
+          "2026-11-01"
+        ]
+      ]
+    },
+    {
+      "zone": "America/New_York",
+      "event": {
+        "id": "event",
+        "title": "Planning",
+        "start": 1772868600000,
+        "end": 1772870400000,
+        "recurrence": {
+          "frequency": "daily",
+          "interval": 1,
+          "end": {
+            "type": "never"
+          }
+        }
+      },
+      "from": "2026-03-08",
+      "to": "2026-03-09",
+      "valid": true,
+      "first": 1772868600000,
+      "occurrences": [
+        [
+          1772955000000,
+          1772956800000,
+          "Planning",
+          "2026-03-08"
+        ]
+      ]
+    },
+    {
+      "zone": "Pacific/Apia",
+      "event": {
+        "id": "event",
+        "title": "Planning",
+        "start": 1325188800000,
+        "end": 1325192400000,
+        "recurrence": {
+          "frequency": "daily",
+          "interval": 1,
+          "end": {
+            "type": "never"
+          }
+        }
+      },
+      "from": "2011-12-29",
+      "to": "2012-01-02",
+      "valid": true,
+      "first": 1325188800000,
+      "occurrences": [
+        [
+          1325188800000,
+          1325192400000,
+          "Planning",
+          "2011-12-29"
+        ],
+        [
+          1325275200000,
+          1325278800000,
+          "Planning",
+          "2011-12-31"
+        ],
+        [
+          1325361600000,
+          1325365200000,
+          "Planning",
+          "2012-01-01"
+        ]
+      ]
+    }
+  ],
+  "slots": [
+    [
+      -30,
+      20
+    ],
+    [
+      10,
+      25
+    ],
+    [
+      20,
+      130
+    ],
+    [
+      140,
+      160
+    ],
+    [
+      160,
+      165
+    ],
+    [
+      144,
+      145
+    ],
+    [
+      340,
+      1450
+    ]
+  ],
+  "lanes": [
+    [
+      0,
+      20,
+      0,
+      2
+    ],
+    [
+      10,
+      25,
+      1,
+      2
+    ],
+    [
+      20,
+      130,
+      0,
+      2
+    ],
+    [
+      140,
+      160,
+      0,
+      2
+    ],
+    [
+      144,
+      145,
+      1,
+      2
+    ],
+    [
+      160,
+      165,
+      0,
+      1
+    ],
+    [
+      340,
+      1440,
+      0,
+      1
+    ]
+  ]
+}

@@ -1,0 +1,158 @@
+--- a/src/directx_renderer.rs
++++ b/src/directx_renderer.rs
+@@ -106,5 +106,8 @@
+ }
+ 
+-struct DirectXResources {
++include!("dock.rs");
++
++struct DirectXResources {
++    dock: Option<Filters>,
+     // Direct3D rendering objects
+     swap_chain: IDXGISwapChain1,
+@@ -120,5 +123,7 @@
+ struct DirectXRenderPipelines {
+     shadow_pipeline: PipelineState<Shadow>,
+-    quad_pipeline: PipelineState<Quad>,
++    quad_pipeline: PipelineState<Quad>,
++    strip_pipeline: PipelineState<Quad>,
++    dock_pipeline: PipelineState<Quad>,
+     opaque_quad_pipeline: OpaqueQuadPipeline,
+     path_tile_pipeline: PipelineState<PathTile>,
+@@ -439,3 +444,10 @@
+-        if !scene.quads.is_empty() {
++        // An edge snapshot must not include opaque content from later layers.
++        let mut markers = scene
++            .quads
++            .iter()
++            .enumerate()
++            .filter_map(|(i, q)| effects::kind(q).map(|code| (i, code)))
++            .peekable();
++        if !scene.quads.is_empty() {
+             let _annotation = annotation.as_ref().map(|annotation| {
+                 Annotation::new(
+@@ -445,3 +457,4 @@
+             });
+-            self.draw_opaque_quads(scene.quads.len())?;
++            let limit = markers.peek().map_or(scene.quads.len(), |&(i, _)| i);
++            self.draw_opaque_quads(0..limit)?;
+         }
+@@ -467,5 +480,5 @@
+                 PrimitiveBatch::Quads(range) => {
+                     quad_cursor += range.len() as u32;
+-                    self.draw_quads(range.start, range.len())
++                    self.draw_library_quads(scene, range, &mut markers)
+                 }
+                 PrimitiveBatch::Paths(range) => {
+@@ -607,3 +620,3 @@
+-    fn draw_opaque_quads(&self, quad_count: usize) -> Result<()> {
++    fn draw_opaque_quads(&self, range: Range<usize>) -> Result<()> {
+         let devices = self.devices.as_ref().context("devices missing")?;
+         self.pipelines.opaque_quad_pipeline.draw(
+@@ -615,3 +628,3 @@
+                 .context("batch params buffer missing")?,
+-            quad_count as u32,
++            range.start as u32..range.end as u32,
+         )
+@@ -979,5 +992,6 @@
+         Ok(Self {
+             swap_chain,
+-            render_target: Some(render_target),
++            render_target: Some(render_target),
++            dock: None,
+             render_target_view,
+             depth_stencil_texture,
+@@ -1063,9 +1069,13 @@
+             create_blend_state(device)?,
+         )?;
+-        let opaque_quad_pipeline = OpaqueQuadPipeline::new(device)?;
++        let opaque_quad_pipeline = OpaqueQuadPipeline::new(device)?;
++        let strip_pipeline = PipelineState::new(device, "strip", ShaderModule::Strip, 1, create_opaque_blend_state(device)?)?;
++        let dock_pipeline = PipelineState::new(device, "dock", ShaderModule::Dock, 1, create_opaque_blend_state(device)?)?;
+ 
+         Ok(Self {
+             shadow_pipeline,
+-            quad_pipeline,
++            quad_pipeline,
++            strip_pipeline,
++            dock_pipeline,
+             opaque_quad_pipeline,
+             path_tile_pipeline,
+@@ -1083,5 +1093,6 @@
+     pub fn new(dxgi_device: &IDXGIDevice, hwnd: HWND) -> Result<Self> {
+         let comp_device = get_comp_device(dxgi_device)?;
+-        let comp_target = unsafe { comp_device.CreateTargetForHwnd(hwnd, false) }?;
++        // Reserve the lower target for the clipped desktop backdrop.
++        let comp_target = unsafe { comp_device.CreateTargetForHwnd(hwnd, true) }?;
+         let comp_visual = unsafe { comp_device.CreateVisual() }?;
+ 
+@@ -1346,3 +1365,3 @@
+-    /// Draws every quad, last first. The vertex shader drops all but opaque
++    /// Draws one layer, last first. The vertex shader drops all but opaque
+     /// rectangles.
+     fn draw(
+@@ -1352,11 +1371,12 @@
+         batch_params_buffer: &ID3D11Buffer,
+-        quad_count: u32,
++        range: Range<u32>,
+     ) -> Result<()> {
+-        if quad_count == 0 {
++        if range.is_empty() {
+             return Ok(());
+         }
+-        quad_pipeline.ensure_range(0, quad_count)?;
++        let quad_count = range.end - range.start;
++        quad_pipeline.ensure_range(range.start, quad_count)?;
+         // Drawing front to back lets the depth test skip pixels that a later
+         // quad already covers.
+-        update_batch_start(device_context, batch_params_buffer, quad_count - 1)?;
++        update_batch_start(device_context, batch_params_buffer, range.end - 1)?;
+         set_pipeline_state(
+@@ -1774,5 +1794,7 @@
+     pub(crate) enum ShaderModule {
+         Quad,
+-        OpaqueQuad,
++        OpaqueQuad,
++        Strip,
++        Dock,
+         Shadow,
+         Underline,
+@@ -1798,5 +1811,9 @@
+         let bytes: &'static [u8] = match (module, stage) {
+             (ShaderModule::Quad, ShaderStage::Vertex) => compiled_shader!("quad_vs"),
+-            (ShaderModule::Quad, ShaderStage::Fragment) => compiled_shader!("quad_ps"),
++            (ShaderModule::Quad, ShaderStage::Fragment) => compiled_shader!("quad_ps"),
++            (ShaderModule::Strip, ShaderStage::Vertex) => compiled_shader!("strip_vs"),
++            (ShaderModule::Strip, ShaderStage::Fragment) => compiled_shader!("strip_ps"),
++            (ShaderModule::Dock, ShaderStage::Vertex) => compiled_shader!("dock_vs"),
++            (ShaderModule::Dock, ShaderStage::Fragment) => compiled_shader!("dock_ps"),
+             (ShaderModule::OpaqueQuad, ShaderStage::Vertex) => compiled_shader!("opaque_quad_vs"),
+             (ShaderModule::OpaqueQuad, ShaderStage::Fragment) => compiled_shader!("opaque_quad_ps"),
+--- a/build.rs
++++ b/build.rs
+@@ -6,5 +6,7 @@
+ };
+ 
+-const SHADER_MODULES: [&str; 8] = [
++const SHADER_MODULES: [&str; 10] = [
++    "strip",
++    "dock",
+     "quad",
+     "opaque_quad",
+--- a/src/shaders.hlsl
++++ b/src/shaders.hlsl
+@@ -882,5 +882,6 @@
+     Bounds content_mask;
+     Hsla color;
++    Bounds element_bounds;
+     Bounds shape_bounds;
+     Corners shape_corner_radii;
+     uint inset;
+@@ -997,4 +998,7 @@
+         alpha = 1.0 - alpha;
+         float element_distance = quad_sdf(input.position.xy, shadow.bounds, shadow.corner_radii);
+         alpha *= saturate(0.5 - element_distance);
++    } else {
++        float edge = quad_sdf(input.position.xy, shadow.element_bounds, shadow.shape_corner_radii);
++        alpha *= saturate(0.5 + edge);
+     }

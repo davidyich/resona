@@ -1,0 +1,4 @@
+# The source inventory hashes exact bytes, including text and GPUI patches.
+* text=auto eol=lf
+*.png binary
+*.ttf binary

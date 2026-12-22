@@ -1,0 +1,58 @@
+[
+  {
+    "id": "silero",
+    "filename": "silero-vad-v6.2-F32.gguf",
+    "bytes": 1241056,
+    "sha256": "0d871a800c420fdd5d1b17a3aea4296d1c39608f0ff4a9295eb76457eb1c88e6",
+    "url": "https://huggingface.co/handy-computer/silero-vad-v6.2-gguf/resolve/97bbd75179f535e4708bccdf61e9278b8b60dfc7/silero-vad-v6.2-F32.gguf"
+  },
+  {
+    "id": "sortformer",
+    "filename": "diar_streaming_sortformer_4spk-v2.1-Q8_0.gguf",
+    "bytes": 139310336,
+    "sha256": "a5dacdc650790266c7a362e54e6bf51952015487edaa606c4e11632bc32442a9",
+    "url": "https://huggingface.co/handy-computer/diar_streaming_sortformer_4spk-v2.1-gguf/resolve/60ebab3ef7cae9869be0abcde13360347e96ba03/diar_streaming_sortformer_4spk-v2.1-Q8_0.gguf"
+  },
+  {
+    "id": "whisper",
+    "filename": "whisper-large-v3-Q8_0.gguf",
+    "bytes": 1668741440,
+    "sha256": "2fa1a5f179f8a511a53e2108db270aa4af3ce08cd976af4180e2854666bb4ba3",
+    "url": "https://huggingface.co/handy-computer/whisper-large-v3-gguf/resolve/e3e29bee6389c7da4a141406f07bb80ddac5337c/whisper-large-v3-Q8_0.gguf"
+  },
+  {
+    "id": "whisperTurbo",
+    "filename": "whisper-large-v3-turbo-Q5_K_M.gguf",
+    "bytes": 619628096,
+    "sha256": "06fc9923c09fb3ae878ea12c34d1be3ed18fad039ab14b4b045c7b6c40af56b2",
+    "url": "https://huggingface.co/handy-computer/whisper-large-v3-turbo-gguf/resolve/18ada752005f5fddef499256f9a458d0b37a203a/whisper-large-v3-turbo-Q5_K_M.gguf"
+  },
+  {
+    "id": "whisperSmall",
+    "filename": "whisper-small-Q8_0.gguf",
+    "bytes": 269751136,
+    "sha256": "9b9c8811bbcc82a7766f0fb0925614bdacb0923b2cc630daeac17108b655b860",
+    "url": "https://huggingface.co/handy-computer/whisper-small-gguf/resolve/4afdc7942ecf1997f359deae48a63506b062eac4/whisper-small-Q8_0.gguf"
+  },
+  {
+    "id": "parakeet",
+    "filename": "parakeet-ultra-Q8_0.gguf",
+    "bytes": 740363168,
+    "sha256": "007a59761e9258779f189df396b50d12b83bb5b79e66df4b955c230d2f2a0a59",
+    "url": "https://huggingface.co/handy-computer/parakeet-ultra-gguf/resolve/39eeb55181f0d354fd934f06e92fd8d5037fed8e/parakeet-ultra-Q8_0.gguf"
+  },
+  {
+    "id": "gigaam",
+    "filename": "gigaam-v3-e2e-rnnt-Q8_0.gguf",
+    "bytes": 273724832,
+    "sha256": "78d63b47723b7f8d78c6113a6ef983b5a86e2a86f6c273e1f5cb6967b1c4467a",
+    "url": "https://huggingface.co/handy-computer/gigaam-v3-e2e-rnnt-gguf/resolve/f719d70812344f4d0fb8c11c0887b190501a7465/gigaam-v3-e2e-rnnt-Q8_0.gguf"
+  },
+  {
+    "id": "gigaam4",
+    "filename": "gigaam-v4-e2e-rnnt-Q8_0.gguf",
+    "bytes": 255076352,
+    "sha256": "debd6179b9948beba5c60c0944285e577f732610dd50dee1233884e4b46e3e29",
+    "url": "https://huggingface.co/handy-computer/gigaam-v4-e2e-rnnt-gguf/resolve/442d9ac7b0e71f6db48ad8021600a51bf48509c8/gigaam-v4-e2e-rnnt-Q8_0.gguf"
+  }
+]

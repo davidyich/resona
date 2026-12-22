@@ -6,4 +6,5 @@ native/bin/
 .DS_Store
 *.log
 .env*
-native/audio/target/
+rust/target/
+rust/crates/audio/target/

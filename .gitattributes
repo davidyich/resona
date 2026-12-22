@@ -1,0 +1,8 @@
+* text=auto eol=lf
+*.png binary
+*.ttf binary
+# Upstream license text and unified diffs must retain their exact bytes.
+RUST-NOTICES.txt -whitespace
+rust/desktop/fonts/OFL.txt -whitespace
+rust/tools/MPL-2.0.txt -whitespace
+rust/tools/*.patch -whitespace

@@ -1,0 +1,56 @@
+[
+  {
+    "lang": "ru",
+    "source": "﻿## Итог\r\n\r\n| Вид | Название | № | Срок |\r\n| :--- | :---: | ---: | --- |\r\n| [А](#resona-entry-abc) | прошлое | 90 | июнь |\r\n| Б | ранее | 80 | июль |\r\n\r\nОставить **как есть**.\r\n",
+    "find": "прошлое",
+    "html": "<table><tbody><tr><td><strong>Роза</strong><br>🌷</td><td>12 | 15</td></tr><tr><td><a href=\"https://example.test/a?x=1&amp;y=2\" title=\"Открыть\">Книга</a></td><td><em>20</em></td></tr></tbody></table>",
+    "repeat": "<table><tr><td>Я</td><td>Б</td><td>В</td></tr></table>",
+    "expected": "﻿## Итог\r\n\r\n| Вид                    |                      Название                      |        № | Срок |\r\n| :--------------------- | :------------------------------------------------: | -------: | ---- |\r\n| [А](#resona-entry-abc) |                     **Роза** 🌷                    | 12 \\| 15 | июнь |\r\n| Б                      | [Книга](https://example.test/a?x=1\\&y=2 \"Открыть\") |     *20* | июль |\r\n\r\nОставить **как есть**.\r\n",
+    "cells": true,
+    "expectedRepeat": "﻿## Итог\r\n\r\n| Вид                    | Название |  № | Срок |\r\n| :--------------------- | :------: | -: | ---- |\r\n| [А](#resona-entry-abc) |     Я    |  Б | июнь |\r\n| Б                      |     Я    |  Б | июль |\r\n\r\nОставить **как есть**.\r\n",
+    "expectedPlain": "﻿## Итог\r\n\r\n| Вид                    | Название |    № | Срок |\r\n| :--------------------- | :------: | ---: | ---- |\r\n| [А](#resona-entry-abc) |   x\\|y   | x\\|y | июнь |\r\n| Б                      |   x\\|y   | x\\|y | июль |\r\n\r\nОставить **как есть**.\r\n",
+    "expectedDelete": "﻿## Итог\r\n\r\n| Вид                    | Название |  № | Срок |\r\n| :--------------------- | :------: | -: | ---- |\r\n| [А](#resona-entry-abc) |          |    | июнь |\r\n| Б                      |          |    | июль |\r\n\r\nОставить **как есть**.\r\n"
+  },
+  {
+    "lang": "en",
+    "source": "Before\n\n|X|Y|\n|-|-|\n|a|b|\n\n| City | Name |\n| --- | ---: |\n| Rome | previous |\n\nNext.\n",
+    "find": "previous",
+    "offset": 2,
+    "html": "<table><tr><th>One &amp; two</th><th><code>a|b</code></th><th>Three</th></tr><tr><td><span data-note-href=\"#resona-entry-TEST\">Entry</span></td><td><s>old</s></td></tr></table>",
+    "expected": "Before\n\n|X|Y|\n|-|-|\n|a|b|\n\n| City |                        Name |         |       |\n| ---- | --------------------------: | ------- | ----- |\n| Rome |                   One & two | `a\\|b`  | Three |\n|      | [Entry](#resona-entry-TEST) | ~~old~~ |       |\n\nNext.\n",
+    "cells": true
+  },
+  {
+    "lang": "ru",
+    "source": "| Имя | Дата | Сумма |\n| --- | ---: | ---: |\n| Чай | Май | 3 |\n",
+    "find": "Имя",
+    "html": "<table><thead><tr><th style=\"text-align:right\">Цена</th><th style=\"text-align:center\">Период</th></tr></thead><tbody><tr><td><b>90</b></td><td>Август</td></tr></tbody></table>",
+    "expected": "|   Цена | Период | Сумма |\n| -----: | :----: | ----: |\n| **90** | Август |     3 |\n",
+    "cells": true
+  },
+  {
+    "lang": "en",
+    "source": "| A | B |\n| --- | --- |\n| left | right |\n",
+    "find": "right",
+    "html": "<table><tr><td>only</td></tr></table>",
+    "offset": 2,
+    "expected": "| A    | B    |\n| ---- | ---- |\n| left | only |\n",
+    "cells": true
+  },
+  {
+    "lang": "en",
+    "source": "| A | B | C | D |\n| --- | --- | --- | --- |\n| replace | 1 | 2 | old |\n| y | z | w | keep |\n",
+    "find": "replace",
+    "html": "<table><tr><td rowspan=\"2\">first</td><td colspan=\"2\">wide</td></tr><tr><td>second</td><td>end</td></tr></table>",
+    "expected": "| A      | B    | C    | D |\n| ------ | ---- | ---- | - |\n| first  | wide | old  |\n| second | end  | keep |\n",
+    "cells": true
+  },
+  {
+    "lang": "ru",
+    "source": "| A | Б | В |\n| --- | --- | --- |\n| зима | 1 | 2 |\n",
+    "find": "зима",
+    "html": "<tr><td>лето</td><td><a href=\"https://example.test/a\">ссылка</a></td></tr>",
+    "expected": "| A    | Б                                | В |\n| ---- | -------------------------------- | - |\n| лето | [ссылка](https://example.test/a) | 2 |\n",
+    "cells": true
+  }
+]

@@ -1,0 +1,87 @@
+[
+  {
+    "url": "https://github.com/handy-computer/transcribe.cpp/releases/download/v0.6.0/transcribe-native-0.6.0-windows-x86_64-cuda.tar.gz",
+    "size": 260549781,
+    "sha256": "6478edc9fba3c0be3b7c8b53a657624175b61a10acbc3680ec4507f70f855246",
+    "entries": [
+      {
+        "entry": "transcribe-native-windows-x86_64-cuda/contract.json",
+        "dest": "contract.json"
+      },
+      {
+        "entry": "transcribe-native-windows-x86_64-cuda/ggml-base.dll",
+        "dest": "ggml-base.dll"
+      },
+      {
+        "entry": "transcribe-native-windows-x86_64-cuda/ggml-cpu.dll",
+        "dest": "ggml-cpu.dll"
+      },
+      {
+        "entry": "transcribe-native-windows-x86_64-cuda/ggml-cuda.dll",
+        "dest": "ggml-cuda.dll"
+      },
+      {
+        "entry": "transcribe-native-windows-x86_64-cuda/ggml-vulkan.dll",
+        "dest": "ggml-vulkan.dll"
+      },
+      {
+        "entry": "transcribe-native-windows-x86_64-cuda/ggml.dll",
+        "dest": "ggml.dll"
+      },
+      {
+        "entry": "transcribe-native-windows-x86_64-cuda/licenses/LICENSE",
+        "dest": "licenses/LICENSE"
+      },
+      {
+        "entry": "transcribe-native-windows-x86_64-cuda/licenses/LICENSE-ggml",
+        "dest": "licenses/LICENSE-ggml"
+      },
+      {
+        "entry": "transcribe-native-windows-x86_64-cuda/licenses/LICENSE-miniz",
+        "dest": "licenses/LICENSE-miniz"
+      },
+      {
+        "entry": "transcribe-native-windows-x86_64-cuda/licenses/LICENSE-silero_vad",
+        "dest": "licenses/LICENSE-silero_vad"
+      },
+      {
+        "entry": "transcribe-native-windows-x86_64-cuda/transcribe.dll",
+        "dest": "transcribe.dll"
+      }
+    ]
+  },
+  {
+    "url": "https://developer.download.nvidia.com/compute/cuda/redist/cuda_cudart/windows-x86_64/cuda_cudart-windows-x86_64-12.8.90-archive.zip",
+    "size": 3037735,
+    "sha256": "4a39058fd8519444a81cfc7ae055d136f48d1a31ffa41ae255b35b2edd61e13b",
+    "entries": [
+      {
+        "entry": "cuda_cudart-windows-x86_64-12.8.90-archive/LICENSE",
+        "dest": "licenses/cuda_cudart"
+      },
+      {
+        "entry": "cuda_cudart-windows-x86_64-12.8.90-archive/bin/cudart64_12.dll",
+        "dest": "cudart64_12.dll"
+      }
+    ]
+  },
+  {
+    "url": "https://developer.download.nvidia.com/compute/cuda/redist/libcublas/windows-x86_64/libcublas-windows-x86_64-12.8.4.1-archive.zip",
+    "size": 563660944,
+    "sha256": "57a470112cec7e112c95253dde8b3c7184d795dbd92b0bde77a4cb7f8c94c8aa",
+    "entries": [
+      {
+        "entry": "libcublas-windows-x86_64-12.8.4.1-archive/LICENSE",
+        "dest": "licenses/libcublas"
+      },
+      {
+        "entry": "libcublas-windows-x86_64-12.8.4.1-archive/bin/cublas64_12.dll",
+        "dest": "cublas64_12.dll"
+      },
+      {
+        "entry": "libcublas-windows-x86_64-12.8.4.1-archive/bin/cublasLt64_12.dll",
+        "dest": "cublasLt64_12.dll"
+      }
+    ]
+  }
+]

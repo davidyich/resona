@@ -1,0 +1,163 @@
+--- a/src/platform.rs
++++ b/src/platform.rs
+@@ -39,7 +39,33 @@
+ use gpui::*;
+ use windows::Win32::Graphics::Gdi::{RDW_INVALIDATE, RedrawWindow};
+ 
+-struct TrackedWindow {
++// Resona: render at display rate on demand, with a short tail for deferred
++// paints and direct manipulation. The timeout keeps device checks alive.
++#[derive(Default)]
++pub(crate) struct FrameClock {
++    remaining: std::sync::atomic::AtomicU8,
++    provider: std::sync::OnceLock<std::thread::Thread>,
++}
++
++impl FrameClock {
++    pub(crate) fn request(&self) {
++        if self.remaining.swap(12, Ordering::AcqRel) == 0
++            && let Some(provider) = self.provider.get()
++        {
++            provider.unpark();
++        }
++    }
++
++    fn step(&self) -> bool {
++        self.provider.get_or_init(std::thread::current);
++        self.remaining.try_update(Ordering::AcqRel, Ordering::Acquire, |count| {
++            count.checked_sub(1)
++        }).is_ok()
++    }
++}
++
++struct TrackedWindow {
++    clock: Arc<FrameClock>,
+     handle: SafeHwnd,
+     frame_signal: Arc<PlatformFrameSignal>,
+     /// Whether the window was presentable at the last vsync. Only the vsync
+@@ -474,7 +500,18 @@
+             .spawn(move || {
+                 let vsync_provider = VSyncProvider::new();
+                 loop {
+-                    let signal_source = vsync_provider.wait_for_vsync();
++                    let Some(windows) = all_windows.upgrade() else { break };
++                    let mut active = false;
++                    for window in windows.read().iter() {
++                        active |= window.clock.step();
++                    }
++                    drop(windows);
++                    let signal_source = if active {
++                        vsync_provider.wait_for_vsync()
++                    } else {
++                        std::thread::park_timeout(std::time::Duration::from_millis(150));
++                        FrameRequestSource::LocalSchedule
++                    };
+                     let signal_at = PlatformFrameSignal::capture(gpui_scheduler::Instant::now);
+                     if stop.load(Ordering::Acquire) {
+                         break;
+@@ -781,7 +818,8 @@
+         let handle = window.get_raw_handle();
+         self.raw_window_handles.write().push(TrackedWindow {
+             handle: handle.into(),
+-            frame_signal: window.state.frame_signal.clone(),
++            frame_signal: window.state.frame_signal.clone(),
++            clock: window.state.clock.clone(),
+             presentable: AtomicBool::new(false),
+         });
+ 
+--- a/src/window.rs
++++ b/src/window.rs
+@@ -57,7 +57,8 @@
+     pub restore_from_minimized: Cell<Option<Box<dyn FnMut(RequestFrameOptions)>>>,
+ 
+     pub callbacks: Callbacks,
+-    pub frame_signal: Arc<PlatformFrameSignal>,
++    pub frame_signal: Arc<PlatformFrameSignal>,
++    pub(crate) clock: Arc<FrameClock>,
+     pub input_handler: Cell<Option<PlatformInputHandler>>,
+     pub ime_enabled: Cell<bool>,
+     pub pending_surrogate: Cell<Option<u16>>,
+@@ -173,7 +174,8 @@
+             restore_from_minimized: Cell::new(restore_from_minimized),
+             min_size,
+             callbacks,
+-            frame_signal: Arc::new(PlatformFrameSignal::new()),
++            frame_signal: Arc::new(PlatformFrameSignal::new()),
++            clock: Arc::default(),
+             input_handler: Cell::new(input_handler),
+             ime_enabled: Cell::new(true),
+             pending_surrogate: Cell::new(pending_surrogate),
+@@ -594,6 +596,17 @@
+             }
+             unsafe { SetWindowPlacement(hwnd, &placement)? };
++        } else if params.kind == WindowKind::PopUp {
++            // A hidden popup needs its actual client size before the first
++            // layout. CW_USEDEFAULT would leave a desktop-sized viewport
++            // and a pending placement that jumps back on later activation.
++            let bounds = params.bounds.to_device_pixels(display.scale_factor());
++            unsafe {
++                SetWindowPos(hwnd, None, bounds.origin.x.0, bounds.origin.y.0,
++                    bounds.size.width.0, bounds.size.height.0,
++                    SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER)?;
++            }
++            this.state.border_offset.update(hwnd)?;
+         } else {
+             this.state.initial_placement.set(Some(WindowOpenStatus {
+                 placement,
+                 state: WindowOpenState::Windowed,
+@@ -989,7 +1002,17 @@
+         self.state.is_fullscreen()
+     }
+ 
+-    fn on_request_frame(&self, callback: Box<dyn FnMut(RequestFrameOptions)>) {
++    // Resona: wake the parked compositor on GPUI invalidation and animation.
++    fn frame_waker(&self) -> Option<Rc<dyn Fn()>> {
++        let clock = self.state.clock.clone();
++        Some(Rc::new(move || clock.request()))
++    }
++
++    fn schedule_frame(&self) {
++        self.state.clock.request();
++    }
++
++    fn on_request_frame(&self, callback: Box<dyn FnMut(RequestFrameOptions)>) {
+         self.state.callbacks.request_frame.set(Some(callback));
+     }
+ 
+--- a/src/events.rs
++++ b/src/events.rs
+@@ -1366,7 +1366,9 @@
+     }
+ 
+     fn handle_dm_pointer_hit_test(&self, wparam: WPARAM) -> Option<isize> {
+-        self.state.direct_manipulation.on_pointer_hit_test(wparam);
++        // Resona: poll DirectManipulation immediately on initial contact.
++        self.state.clock.request();
++        self.state.direct_manipulation.on_pointer_hit_test(wparam);
+         None
+     }
+ 
+@@ -1380,10 +1382,11 @@
+             // Validate the region so a nested message pump doesn't keep
+             // re-dispatching WM_PAINT for the still-invalid region in a busy
+             // loop until the in-progress draw unwinds. The vsync thread
+-            // re-invalidates every window on each vsync (see
++            // re-invalidates active windows on each vsync (see
+             // `begin_vsync_thread`), so the deferred frame still gets drawn,
+             // at most one vsync late.
+-            unsafe { ValidateRect(Some(handle), None).ok().log_err() };
++            self.state.clock.request();
++            unsafe { ValidateRect(Some(handle), None).ok().log_err() };
+             return Some(0);
+         };
+         let mut request_frame = self.state.callbacks.request_frame.take()?;
+@@ -1391,7 +1394,8 @@
+         self.state.direct_manipulation.update();
+ 
+         let events = self.state.direct_manipulation.drain_events();
+-        if !events.is_empty() {
++        if !events.is_empty() {
++            self.state.clock.request();
+             if let Some(mut func) = self.state.callbacks.input.take() {
+                 for event in events {
+                     func(event);

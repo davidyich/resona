@@ -1,0 +1,583 @@
+{
+  "links": [
+    [
+      "https://github.com/davidyich/resona",
+      true
+    ],
+    [
+      "https://github.com/davidyich/resona/tree/main",
+      true
+    ],
+    [
+      "https://github.com/davidyich/resona-work/issues",
+      false
+    ],
+    [
+      "http://github.com/davidyich/resona/",
+      false
+    ],
+    [
+      "https://github.com:555/davidyich/resona",
+      false
+    ],
+    [
+      "https://fake@github.com/davidyich/resona",
+      false
+    ],
+    [
+      "https://github.com/davidyich/resona/../bad",
+      false
+    ],
+    [
+      "https://github.com.evil.invalid/davidyich/resona/",
+      false
+    ],
+    [
+      "file:///path",
+      false
+    ]
+  ],
+  "notes": [
+    [
+      "# Resona v9\r\n## English\r\nA \"test\" release 🛠️\r\n## Русский\r\nСинтетический выпуск.",
+      "A \"test\" release 🛠️",
+      "Синтетический выпуск."
+    ],
+    [
+      "## English\nEnglish only",
+      "English only",
+      ""
+    ],
+    [
+      "## Russian\nПеревод",
+      "",
+      "Перевод"
+    ],
+    [
+      "## English\nText\n~~~\n## Русский\n~~~\n## Русский\nПеревод",
+      "Text\n~~~\n## Русский\n~~~",
+      "Перевод"
+    ],
+    [
+      "# Resona v1\n\nLegacy",
+      "Legacy",
+      "Legacy"
+    ]
+  ],
+  "release": {
+    "feed": [
+      {
+        "tag_name": "v1.2.2",
+        "body": "# Resona v9\r\n## English\r\nA \"test\" release 🛠️\r\n## Русский\r\nСинтетический выпуск.",
+        "draft": false,
+        "prerelease": false,
+        "assets": [
+          {
+            "name": "Resona-1.2.3-mac-arm64.dmg",
+            "id": 21,
+            "state": "uploaded",
+            "size": 17,
+            "digest": "sha256:815f4541127fe3a1f41735f21790e6986f9883f08c35ccaeafcece2229d8f92e"
+          },
+          {
+            "name": "Resona-Setup-1.2.3-win-x64.exe",
+            "id": 22,
+            "state": "uploaded",
+            "size": 17,
+            "digest": "sha256:815f4541127fe3a1f41735f21790e6986f9883f08c35ccaeafcece2229d8f92e"
+          },
+          {
+            "name": "Resona-1.2.3-win-x64.zip",
+            "id": 23,
+            "state": "uploaded",
+            "size": 17,
+            "digest": "sha256:815f4541127fe3a1f41735f21790e6986f9883f08c35ccaeafcece2229d8f92e"
+          }
+        ]
+      },
+      {
+        "tag_name": "v2.0.1-beta.1",
+        "body": "# Resona v9\r\n## English\r\nA \"test\" release 🛠️\r\n## Русский\r\nСинтетический выпуск.",
+        "draft": false,
+        "prerelease": false,
+        "assets": [
+          {
+            "name": "Resona-1.2.3-mac-arm64.dmg",
+            "id": 21,
+            "state": "uploaded",
+            "size": 17,
+            "digest": "sha256:815f4541127fe3a1f41735f21790e6986f9883f08c35ccaeafcece2229d8f92e"
+          },
+          {
+            "name": "Resona-Setup-1.2.3-win-x64.exe",
+            "id": 22,
+            "state": "uploaded",
+            "size": 17,
+            "digest": "sha256:815f4541127fe3a1f41735f21790e6986f9883f08c35ccaeafcece2229d8f92e"
+          },
+          {
+            "name": "Resona-1.2.3-win-x64.zip",
+            "id": 23,
+            "state": "uploaded",
+            "size": 17,
+            "digest": "sha256:815f4541127fe3a1f41735f21790e6986f9883f08c35ccaeafcece2229d8f92e"
+          }
+        ]
+      },
+      {
+        "tag_name": "v8.4.0",
+        "body": "# Resona v9\r\n## English\r\nA \"test\" release 🛠️\r\n## Русский\r\nСинтетический выпуск.",
+        "draft": true,
+        "prerelease": false,
+        "assets": [
+          {
+            "name": "Resona-1.2.3-mac-arm64.dmg",
+            "id": 21,
+            "state": "uploaded",
+            "size": 17,
+            "digest": "sha256:815f4541127fe3a1f41735f21790e6986f9883f08c35ccaeafcece2229d8f92e"
+          },
+          {
+            "name": "Resona-Setup-1.2.3-win-x64.exe",
+            "id": 22,
+            "state": "uploaded",
+            "size": 17,
+            "digest": "sha256:815f4541127fe3a1f41735f21790e6986f9883f08c35ccaeafcece2229d8f92e"
+          },
+          {
+            "name": "Resona-1.2.3-win-x64.zip",
+            "id": 23,
+            "state": "uploaded",
+            "size": 17,
+            "digest": "sha256:815f4541127fe3a1f41735f21790e6986f9883f08c35ccaeafcece2229d8f92e"
+          }
+        ]
+      },
+      {
+        "tag_name": "v9.2.2-beta.4/../x",
+        "body": "# Resona v9\r\n## English\r\nA \"test\" release 🛠️\r\n## Русский\r\nСинтетический выпуск.",
+        "draft": false,
+        "prerelease": false,
+        "assets": [
+          {
+            "name": "Resona-1.2.3-mac-arm64.dmg",
+            "id": 21,
+            "state": "uploaded",
+            "size": 17,
+            "digest": "sha256:815f4541127fe3a1f41735f21790e6986f9883f08c35ccaeafcece2229d8f92e"
+          },
+          {
+            "name": "Resona-Setup-1.2.3-win-x64.exe",
+            "id": 22,
+            "state": "uploaded",
+            "size": 17,
+            "digest": "sha256:815f4541127fe3a1f41735f21790e6986f9883f08c35ccaeafcece2229d8f92e"
+          },
+          {
+            "name": "Resona-1.2.3-win-x64.zip",
+            "id": 23,
+            "state": "uploaded",
+            "size": 17,
+            "digest": "sha256:815f4541127fe3a1f41735f21790e6986f9883f08c35ccaeafcece2229d8f92e"
+          }
+        ]
+      },
+      {
+        "tag_name": "v1.2.3",
+        "body": "# Resona v9\r\n## English\r\nA \"test\" release 🛠️\r\n## Русский\r\nСинтетический выпуск.",
+        "draft": false,
+        "prerelease": false,
+        "assets": [
+          {
+            "name": "Resona-1.2.3-mac-arm64.dmg",
+            "id": 21,
+            "state": "uploaded",
+            "size": 17,
+            "digest": "sha256:815f4541127fe3a1f41735f21790e6986f9883f08c35ccaeafcece2229d8f92e"
+          },
+          {
+            "name": "Resona-Setup-1.2.3-win-x64.exe",
+            "id": 22,
+            "state": "uploaded",
+            "size": 17,
+            "digest": "sha256:815f4541127fe3a1f41735f21790e6986f9883f08c35ccaeafcece2229d8f92e"
+          },
+          {
+            "name": "Resona-1.2.3-win-x64.zip",
+            "id": 23,
+            "state": "uploaded",
+            "size": 17,
+            "digest": "sha256:815f4541127fe3a1f41735f21790e6986f9883f08c35ccaeafcece2229d8f92e"
+          }
+        ]
+      }
+    ],
+    "expected": {
+      "zip": {
+        "version": "1.2.3",
+        "preview": false,
+        "notes": "# Resona v9\r\n## English\r\nA \"test\" release 🛠️\r\n## Русский\r\nСинтетический выпуск.",
+        "asset": {
+          "id": 23,
+          "size": 17,
+          "digest": "sha256:815f4541127fe3a1f41735f21790e6986f9883f08c35ccaeafcece2229d8f92e",
+          "name": "Resona-1.2.3-win-x64.zip"
+        }
+      },
+      "exe": {
+        "version": "1.2.3",
+        "preview": false,
+        "notes": "# Resona v9\r\n## English\r\nA \"test\" release 🛠️\r\n## Русский\r\nСинтетический выпуск.",
+        "asset": {
+          "id": 22,
+          "size": 17,
+          "digest": "sha256:815f4541127fe3a1f41735f21790e6986f9883f08c35ccaeafcece2229d8f92e",
+          "name": "Resona-Setup-1.2.3-win-x64.exe"
+        }
+      },
+      "dmg": {
+        "version": "1.2.3",
+        "preview": false,
+        "notes": "# Resona v9\r\n## English\r\nA \"test\" release 🛠️\r\n## Русский\r\nСинтетический выпуск.",
+        "asset": {
+          "id": 21,
+          "size": 17,
+          "digest": "sha256:815f4541127fe3a1f41735f21790e6986f9883f08c35ccaeafcece2229d8f92e",
+          "name": "Resona-1.2.3-mac-arm64.dmg"
+        }
+      }
+    },
+    "manifest": {
+      "owner": "resona-update-cache-v1",
+      "version": "1.2.3",
+      "preview": false,
+      "notes": "# Resona v9\r\n## English\r\nA \"test\" release 🛠️\r\n## Русский\r\nСинтетический выпуск.",
+      "asset": {
+        "id": 23,
+        "name": "Resona-1.2.3-win-x64.zip",
+        "size": 17,
+        "digest": "sha256:815f4541127fe3a1f41735f21790e6986f9883f08c35ccaeafcece2229d8f92e"
+      },
+      "platform": "zip",
+      "checkedAt": 1700000000000,
+      "complete": true,
+      "authentication": "dac28c1c56c772442d216a06ce208a515d0733fe2702f9238a077927816b109f"
+    },
+    "versions": [
+      [
+        "1.0.0",
+        true
+      ],
+      [
+        "1.2.3-beta.1",
+        false
+      ],
+      [
+        "0.004.1",
+        false
+      ],
+      [
+        "1.2.3-beta.00",
+        false
+      ],
+      [
+        "1.2.3-beta.0",
+        false
+      ],
+      [
+        "2.3.4-beta.100000000",
+        false
+      ],
+      [
+        "1.0.12-beta.99",
+        false
+      ],
+      [
+        "123456789.0.0",
+        false
+      ],
+      [
+        "12345678.0.0",
+        true
+      ],
+      [
+        "1.02.1-beta.8",
+        false
+      ],
+      [
+        "1.2.3-beta.10+debug",
+        false
+      ],
+      [
+        "1.2.3+build",
+        false
+      ],
+      [
+        "1.2.3/../z",
+        false
+      ],
+      [
+        "1.2.3-beta.10",
+        false
+      ]
+    ]
+  },
+  "test": {
+    "feed": [
+      {
+        "tag_name": "v1.2.3-beta.2",
+        "body": "# Resona v9\r\n## English\r\nA \"test\" release 🛠️\r\n## Русский\r\nСинтетический выпуск.",
+        "draft": false,
+        "prerelease": true,
+        "assets": [
+          {
+            "name": "Resona-Test-1.2.3-beta.10-mac-arm64.dmg",
+            "id": 21,
+            "state": "uploaded",
+            "size": 17,
+            "digest": "sha256:815f4541127fe3a1f41735f21790e6986f9883f08c35ccaeafcece2229d8f92e"
+          },
+          {
+            "name": "Resona-Test-Setup-1.2.3-beta.10-win-x64.exe",
+            "id": 22,
+            "state": "uploaded",
+            "size": 17,
+            "digest": "sha256:815f4541127fe3a1f41735f21790e6986f9883f08c35ccaeafcece2229d8f92e"
+          },
+          {
+            "name": "Resona-Test-1.2.3-beta.10-win-x64.zip",
+            "id": 23,
+            "state": "uploaded",
+            "size": 17,
+            "digest": "sha256:815f4541127fe3a1f41735f21790e6986f9883f08c35ccaeafcece2229d8f92e"
+          }
+        ]
+      },
+      {
+        "tag_name": "v2.0.1-beta.1",
+        "body": "# Resona v9\r\n## English\r\nA \"test\" release 🛠️\r\n## Русский\r\nСинтетический выпуск.",
+        "draft": false,
+        "prerelease": false,
+        "assets": [
+          {
+            "name": "Resona-Test-1.2.3-beta.10-mac-arm64.dmg",
+            "id": 21,
+            "state": "uploaded",
+            "size": 17,
+            "digest": "sha256:815f4541127fe3a1f41735f21790e6986f9883f08c35ccaeafcece2229d8f92e"
+          },
+          {
+            "name": "Resona-Test-Setup-1.2.3-beta.10-win-x64.exe",
+            "id": 22,
+            "state": "uploaded",
+            "size": 17,
+            "digest": "sha256:815f4541127fe3a1f41735f21790e6986f9883f08c35ccaeafcece2229d8f92e"
+          },
+          {
+            "name": "Resona-Test-1.2.3-beta.10-win-x64.zip",
+            "id": 23,
+            "state": "uploaded",
+            "size": 17,
+            "digest": "sha256:815f4541127fe3a1f41735f21790e6986f9883f08c35ccaeafcece2229d8f92e"
+          }
+        ]
+      },
+      {
+        "tag_name": "v8.4.0",
+        "body": "# Resona v9\r\n## English\r\nA \"test\" release 🛠️\r\n## Русский\r\nСинтетический выпуск.",
+        "draft": true,
+        "prerelease": true,
+        "assets": [
+          {
+            "name": "Resona-Test-1.2.3-beta.10-mac-arm64.dmg",
+            "id": 21,
+            "state": "uploaded",
+            "size": 17,
+            "digest": "sha256:815f4541127fe3a1f41735f21790e6986f9883f08c35ccaeafcece2229d8f92e"
+          },
+          {
+            "name": "Resona-Test-Setup-1.2.3-beta.10-win-x64.exe",
+            "id": 22,
+            "state": "uploaded",
+            "size": 17,
+            "digest": "sha256:815f4541127fe3a1f41735f21790e6986f9883f08c35ccaeafcece2229d8f92e"
+          },
+          {
+            "name": "Resona-Test-1.2.3-beta.10-win-x64.zip",
+            "id": 23,
+            "state": "uploaded",
+            "size": 17,
+            "digest": "sha256:815f4541127fe3a1f41735f21790e6986f9883f08c35ccaeafcece2229d8f92e"
+          }
+        ]
+      },
+      {
+        "tag_name": "v9.2.2-beta.4/../x",
+        "body": "# Resona v9\r\n## English\r\nA \"test\" release 🛠️\r\n## Русский\r\nСинтетический выпуск.",
+        "draft": false,
+        "prerelease": true,
+        "assets": [
+          {
+            "name": "Resona-Test-1.2.3-beta.10-mac-arm64.dmg",
+            "id": 21,
+            "state": "uploaded",
+            "size": 17,
+            "digest": "sha256:815f4541127fe3a1f41735f21790e6986f9883f08c35ccaeafcece2229d8f92e"
+          },
+          {
+            "name": "Resona-Test-Setup-1.2.3-beta.10-win-x64.exe",
+            "id": 22,
+            "state": "uploaded",
+            "size": 17,
+            "digest": "sha256:815f4541127fe3a1f41735f21790e6986f9883f08c35ccaeafcece2229d8f92e"
+          },
+          {
+            "name": "Resona-Test-1.2.3-beta.10-win-x64.zip",
+            "id": 23,
+            "state": "uploaded",
+            "size": 17,
+            "digest": "sha256:815f4541127fe3a1f41735f21790e6986f9883f08c35ccaeafcece2229d8f92e"
+          }
+        ]
+      },
+      {
+        "tag_name": "v1.2.3-beta.10",
+        "body": "# Resona v9\r\n## English\r\nA \"test\" release 🛠️\r\n## Русский\r\nСинтетический выпуск.",
+        "draft": false,
+        "prerelease": true,
+        "assets": [
+          {
+            "name": "Resona-Test-1.2.3-beta.10-mac-arm64.dmg",
+            "id": 21,
+            "state": "uploaded",
+            "size": 17,
+            "digest": "sha256:815f4541127fe3a1f41735f21790e6986f9883f08c35ccaeafcece2229d8f92e"
+          },
+          {
+            "name": "Resona-Test-Setup-1.2.3-beta.10-win-x64.exe",
+            "id": 22,
+            "state": "uploaded",
+            "size": 17,
+            "digest": "sha256:815f4541127fe3a1f41735f21790e6986f9883f08c35ccaeafcece2229d8f92e"
+          },
+          {
+            "name": "Resona-Test-1.2.3-beta.10-win-x64.zip",
+            "id": 23,
+            "state": "uploaded",
+            "size": 17,
+            "digest": "sha256:815f4541127fe3a1f41735f21790e6986f9883f08c35ccaeafcece2229d8f92e"
+          }
+        ]
+      }
+    ],
+    "expected": {
+      "zip": {
+        "version": "1.2.3-beta.10",
+        "preview": true,
+        "notes": "# Resona v9\r\n## English\r\nA \"test\" release 🛠️\r\n## Русский\r\nСинтетический выпуск.",
+        "asset": {
+          "id": 23,
+          "size": 17,
+          "digest": "sha256:815f4541127fe3a1f41735f21790e6986f9883f08c35ccaeafcece2229d8f92e",
+          "name": "Resona-Test-1.2.3-beta.10-win-x64.zip"
+        }
+      },
+      "exe": {
+        "version": "1.2.3-beta.10",
+        "preview": true,
+        "notes": "# Resona v9\r\n## English\r\nA \"test\" release 🛠️\r\n## Русский\r\nСинтетический выпуск.",
+        "asset": {
+          "id": 22,
+          "size": 17,
+          "digest": "sha256:815f4541127fe3a1f41735f21790e6986f9883f08c35ccaeafcece2229d8f92e",
+          "name": "Resona-Test-Setup-1.2.3-beta.10-win-x64.exe"
+        }
+      },
+      "dmg": {
+        "version": "1.2.3-beta.10",
+        "preview": true,
+        "notes": "# Resona v9\r\n## English\r\nA \"test\" release 🛠️\r\n## Русский\r\nСинтетический выпуск.",
+        "asset": {
+          "id": 21,
+          "size": 17,
+          "digest": "sha256:815f4541127fe3a1f41735f21790e6986f9883f08c35ccaeafcece2229d8f92e",
+          "name": "Resona-Test-1.2.3-beta.10-mac-arm64.dmg"
+        }
+      }
+    },
+    "manifest": {
+      "owner": "resona-update-cache-v1",
+      "version": "1.2.3-beta.10",
+      "preview": true,
+      "notes": "# Resona v9\r\n## English\r\nA \"test\" release 🛠️\r\n## Русский\r\nСинтетический выпуск.",
+      "asset": {
+        "id": 23,
+        "name": "Resona-Test-1.2.3-beta.10-win-x64.zip",
+        "size": 17,
+        "digest": "sha256:815f4541127fe3a1f41735f21790e6986f9883f08c35ccaeafcece2229d8f92e"
+      },
+      "platform": "zip",
+      "checkedAt": 1700000000000,
+      "complete": true,
+      "authentication": "3d98acb7843ffe54893efbeae355d109a85bea7c3609ea63779b914a16301d0b"
+    },
+    "versions": [
+      [
+        "1.0.0",
+        false
+      ],
+      [
+        "1.2.3-beta.1",
+        true
+      ],
+      [
+        "0.004.1",
+        false
+      ],
+      [
+        "1.2.3-beta.00",
+        false
+      ],
+      [
+        "1.2.3-beta.0",
+        false
+      ],
+      [
+        "2.3.4-beta.100000000",
+        false
+      ],
+      [
+        "1.0.12-beta.99",
+        true
+      ],
+      [
+        "123456789.0.0",
+        false
+      ],
+      [
+        "12345678.0.0",
+        false
+      ],
+      [
+        "1.02.1-beta.8",
+        false
+      ],
+      [
+        "1.2.3-beta.10+debug",
+        false
+      ],
+      [
+        "1.2.3+build",
+        false
+      ],
+      [
+        "1.2.3/../z",
+        false
+      ],
+      [
+        "1.2.3-beta.10",
+        true
+      ]
+    ]
+  }
+}

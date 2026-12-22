@@ -1,35 +1,30 @@
 name: Desktop
+run-name: Desktop ${{ inputs.version }} · ${{ inputs.platform }}
 on:
   workflow_dispatch:
     inputs:
       platform:
-        description: Target platform
+        description: Native Windows package
         type: choice
-        options: [windows-2025, macos-15]
+        options: [windows-2025]
         default: windows-2025
-      speech:
-        description: Check local ASR in the packaged app (downloads about 2.8 GB)
-        type: boolean
-        default: false
-      test_version:
-        description: Optional Resona Test version (X.Y.Z-beta.N)
+      version:
+        description: Stable version from package.json
         type: string
-        default: ''
-      publish_test_runs:
-        description: Publish Test from two successful Desktop run IDs (Windows,macOS)
-        type: string
-        default: ''
+        required: true
 permissions:
   contents: read
+  actions: read
+concurrency:
+  group: desktop-${{ github.sha }}-${{ inputs.platform }}
+  cancel-in-progress: false
 
 jobs:
   package:
-    if: inputs.publish_test_runs == ''
-    runs-on: ${{ inputs.platform }}
+    runs-on: windows-2025
+    timeout-minutes: 55
     env:
-      RESONA_TEST_VERSION: ${{ inputs.test_version }}
-    # Downloading the optional model weights can take longer than building the app.
-    timeout-minutes: ${{ inputs.speech && 45 || 20 }}
+      RESONA_STABLE_VERSION: ${{ inputs.version }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -37,158 +32,47 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 24
-          cache: npm
-      - name: Resolve package channel
-        id: channel
-        shell: bash
+          package-manager-cache: false
+      - name: Check revision, channel and existing packages
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          node -e 'const fs=require("node:fs"),c=require("./scripts/build-channel.cjs")(); const directory=c.test?c.output:process.platform==="win32"?"release":c.output; fs.appendFileSync(process.env.GITHUB_OUTPUT,`directory=${directory}\nproduct=${c.productName}\nprefix=${c.test?"Resona-Test":"Resona"}\nversion=${c.version}\n`); if(c.test&&!fs.existsSync(`releases/v${c.version}.md`))throw Error("Missing beta release notes")'
-      - if: runner.os == 'Windows'
-        uses: ilammy/msvc-dev-cmd@v1
+          if ((Get-Content package.json -Raw | ConvertFrom-Json).version -cne $env:RESONA_STABLE_VERSION) { throw 'Unexpected version' }
+          node rust/tools/check-run.mjs windows-2025
+      - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
       - run: rustup default stable
-      - run: npm ci
-      - run: npm run check
-      - run: npm run build
-      - run: npm test
-      - if: runner.os == 'Windows' && inputs.test_version != ''
-        name: Check Windows dialog and popover pixels
-        run: node --import tsx tests/popup-surfaces.mjs
-      - if: runner.os == 'Windows' && inputs.test_version != ''
-        name: Check meeting mentions in both recording windows
-        run: node --import tsx tests/meeting-mentions.mjs
-      - if: runner.os == 'Windows'
-        name: Check native dictation insertion
-        run: node tests/native-insertion.mjs
-      - if: runner.os == 'macOS'
-        name: Configure local macOS signing
-        env:
-          RESONA_SIGNING_P12: ${{ secrets.RESONA_SIGNING_P12 }}
-          RESONA_SIGNING_P12_PASSWORD: ${{ secrets.RESONA_SIGNING_P12_PASSWORD }}
-        run: |
-          if [ -z "$RESONA_SIGNING_P12" ] || [ -z "$RESONA_SIGNING_P12_PASSWORD" ]; then
-            echo "::error::Both macOS signing secrets are required to package Resona."
-            exit 1
-          fi
-          keychain="$RUNNER_TEMP/resona-signing.keychain-db"
-          keychain_password="$(openssl rand -base64 32)"
-          cert="$RUNNER_TEMP/resona-signing.p12"
-          umask 077
-          trap 'rm -f "$cert"' EXIT
-          printf '%s' "$RESONA_SIGNING_P12" | base64 -D > "$cert"
-          security create-keychain -p "$keychain_password" "$keychain"
-          security set-keychain-settings -lut 21600 "$keychain"
-          security unlock-keychain -p "$keychain_password" "$keychain"
-          security import "$cert" -k "$keychain" -P "$RESONA_SIGNING_P12_PASSWORD" -T /usr/bin/codesign
-          security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain"
-          # codesign also looks up the private key in the runner's user search list.
-          security list-keychains -d user -s "$keychain"
-          rm -f "$cert"
-          {
-            echo "RESONA_SIGN_MAC_LOCAL=1"
-            echo "CSC_NAME=Resona Local Signing"
-            echo "CSC_KEYCHAIN=$keychain"
-          } >> "$GITHUB_ENV"
-      - if: runner.os == 'Windows'
-        name: Configure Windows signing
-        shell: pwsh
-        env:
-          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
-          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
-        run: |
-          if ([string]::IsNullOrEmpty($env:WIN_CSC_LINK)) {
-            Write-Host "Windows signing is not configured; building unsigned packages"
-            exit 0
-          }
-          Add-Content -Path $env:GITHUB_ENV -Value "RESONA_SIGN_WIN=1"
-          Write-Host "Windows code signing is configured"
-      - if: runner.os == 'macOS'
-        run: npx --no-install electron-builder --config scripts/sign-config.cjs --dir --publish never
-      - if: runner.os == 'Windows'
-        run: npx --no-install electron-builder --config scripts/sign-config.cjs --dir --publish never
-        env:
-          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
-          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
-      - if: inputs.test_version == ''
-        run: node tests/packaged.mjs
-        env:
-          RESONA_TEST_SPEECH: ${{ inputs.speech }}
-      - if: inputs.test_version != ''
-        run: node tests/test-package.mjs
-      - if: runner.os == 'Windows'
-        run: npx --no-install electron-builder --config scripts/sign-config.cjs --prepackaged "${{ steps.channel.outputs.directory }}/win-unpacked" --win nsis --x64 --publish never
-        env:
-          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
-          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
-      - if: runner.os == 'Windows'
-        name: Package portable app with the same tested native helpers
+      - run: npm ci --no-audit --ignore-scripts
+      - run: npm run native
+      - name: Check the stable channel and build Windows x64
         shell: pwsh
         run: |
-          Rename-Item -LiteralPath '${{ steps.channel.outputs.directory }}/win-unpacked' -NewName '${{ steps.channel.outputs.product }}'
-          [System.IO.Compression.ZipFile]::CreateFromDirectory((Resolve-Path '${{ steps.channel.outputs.directory }}/${{ steps.channel.outputs.product }}').Path, (Join-Path $PWD 'release/${{ steps.channel.outputs.prefix }}-${{ steps.channel.outputs.version }}-win-x64.zip'), [System.IO.Compression.CompressionLevel]::Optimal, $true)
-      - if: runner.os == 'macOS'
+          $linker = Join-Path $env:VCToolsInstallDir 'bin/Hostx64/x64/link.exe'
+          if (!(Test-Path -LiteralPath $linker)) { throw 'MSVC linker not found' }
+          $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER = $linker
+          Add-Content $env:GITHUB_ENV "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=$linker"
+          choco install nsis --yes --no-progress
+          if ($LASTEXITCODE) { throw 'NSIS installation failed' }
+          ./rust/tools/stage.ps1 -Channel Stable
+      - name: Verify install, reinstallation, removal, D3D11, CLI and speech runtime
+        shell: pwsh
         run: |
-          ditto -c -k --keepParent '${{ steps.channel.outputs.directory }}/mac-arm64/${{ steps.channel.outputs.product }}.app' 'release/${{ steps.channel.outputs.prefix }}-${{ steps.channel.outputs.version }}-mac-arm64.zip'
-          node scripts/mac-dmg.mjs '${{ steps.channel.outputs.directory }}/mac-arm64/${{ steps.channel.outputs.product }}.app' 'release/${{ steps.channel.outputs.prefix }}-${{ steps.channel.outputs.version }}-mac-arm64.dmg'
-      - if: runner.os == 'macOS' && inputs.test_version == ''
-        name: Verify the signed app in the ZIP and mounted DMG
-        run: node scripts/verify-mac-packages.mjs '${{ steps.channel.outputs.version }}'
-      - name: Use release filenames before signing provenance
-        shell: bash
-        run: |
-          if [ "$RUNNER_OS" = "Windows" ]; then
-            mv '${{ steps.channel.outputs.directory }}/${{ steps.channel.outputs.product }} Setup ${{ steps.channel.outputs.version }}.exe' 'release/${{ steps.channel.outputs.prefix }}-Setup-${{ steps.channel.outputs.version }}-win-x64.exe'
-          fi
+          $version = $env:RESONA_STABLE_VERSION
+          $lines = @(./rust/tools/package.ps1 -Channel Stable -Verify)
+          $lines | Write-Host
+          $kit = $lines[0]
+          $env:RESONA_PACKAGED_SPEECH = Join-Path $kit 'portable/speech'
+          cargo test --manifest-path rust/crates/audio/Cargo.toml --locked --test native -- --ignored --exact packaged_runtime_loads_and_validates_the_native_abi
+          if ($LASTEXITCODE) { throw 'Cannot load the packaged transcription runtime' }
+          New-Item -ItemType Directory -Force release | Out-Null
+          Copy-Item -LiteralPath "$kit/Resona $version GPUI x64.zip" "release/Resona-$version-win-x64.zip"
+          Copy-Item -LiteralPath "$kit/Resona $version GPUI Setup x64.exe" "release/Resona-Setup-$version-win-x64.exe"
+          python scripts/verify-gpui.py $version win-x64
       - uses: actions/upload-artifact@v6
         with:
-          name: Resona-${{ runner.os }}
-          # ZIP, NSIS and UDZO payloads are already compressed.
-          compression-level: 0
+          name: Resona-Windows
           retention-days: 1
+          compression-level: 0
           if-no-files-found: error
-          path: |
-            release/*.zip
-            release/*.dmg
-            release/*.exe
-
-  publish-test:
-    if: github.event.repository.private && inputs.test_version != '' && inputs.publish_test_runs != ''
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: write
-      actions: read
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 24
-      - name: Verify and publish the existing Test packages
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RESONA_TEST_VERSION: ${{ inputs.test_version }}
-          RESONA_TEST_RUNS: ${{ inputs.publish_test_runs }}
-        run: node scripts/publish-test.mjs
-
-  attest:
-    if: github.event.repository.private == false
-    needs: package
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      actions: read
-      id-token: write
-      attestations: write
-    steps:
-      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
-        with:
-          path: release
-          merge-multiple: true
-      - name: Attest the exact desktop packages
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
-        with:
-          subject-path: 'release/*'
-          create-storage-record: false
+          path: release/*

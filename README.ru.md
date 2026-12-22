@@ -11,21 +11,21 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/davidyich/resona/releases/download/v0.2.5/Resona-0.2.5-mac-arm64.dmg"><img src="assets/download-macos.png" width="230" alt="Скачать для macOS на Apple Silicon"></a>
+  <a href="https://github.com/davidyich/resona/releases/download/rust-v0.3.0/Resona-0.3.0-mac-arm64.dmg"><img src="assets/download-macos.png" width="230" alt="Скачать для macOS на Apple Silicon"></a>
   &nbsp;
-  <a href="https://github.com/davidyich/resona/releases/download/v0.2.5/Resona-Setup-0.2.5-win-x64.exe"><img src="assets/download-windows.png" width="230" alt="Скачать для Windows x64"></a>
+  <a href="https://github.com/davidyich/resona/releases/download/rust-v0.3.0/Resona-Setup-0.3.0-win-x64.exe"><img src="assets/download-windows.png" width="230" alt="Скачать для Windows x64"></a>
 </p>
 <p align="center">
-  <a href="https://github.com/davidyich/resona/releases/tag/v0.2.5"><b>Resona 0.2.5</b></a> ·
-  <a href="https://github.com/davidyich/resona/releases/download/v0.2.5/Resona-0.2.5-mac-arm64.zip">macOS ZIP</a> ·
-  <a href="https://github.com/davidyich/resona/releases/download/v0.2.5/Resona-0.2.5-win-x64.zip">Переносная версия Windows</a> ·
-  <a href="https://github.com/davidyich/resona/releases/download/v0.2.5/SHA256SUMS.txt">SHA-256</a>
+  <a href="https://github.com/davidyich/resona/releases/tag/rust-v0.3.0"><b>Resona 0.3.0</b></a> ·
+  <a href="https://github.com/davidyich/resona/releases/download/rust-v0.3.0/Resona-0.3.0-mac-arm64.zip">macOS ZIP</a> ·
+  <a href="https://github.com/davidyich/resona/releases/download/rust-v0.3.0/Resona-0.3.0-win-x64.zip">Переносная версия Windows</a> ·
+  <a href="https://github.com/davidyich/resona/releases/download/rust-v0.3.0/SHA256SUMS.txt">SHA-256</a>
 </p>
 <p align="center">
   <a href="INSTALL.ru.md">Установка и обновление</a> ·
   <a href="GUIDE.ru.md">Руководство</a> ·
-  <a href="releases/v0.2.5.md#русский">Что нового</a> ·
-  <a href="#планы">Планы</a> ·
+  <a href="releases/v0.3.0.md#русский">Что нового</a> ·
+  <a href="#архив-electron">Архив Electron</a> ·
   <a href="#документация">Вся документация</a>
 </p>
 
@@ -33,19 +33,16 @@
 
 **Windows 11 x64** · У пакетов нет цифровой подписи. Для локальной расшифровки нужен [Visual C++ Redistributable](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170).
 
-<p align="center">
-  <a href="assets/preview-library-ru.png"><img src="assets/preview-library-ru.png" width="49%" alt="Resona 0.2.5. Календарь на неделю, библиотека записей, компактное окно записи и выбор модели для расшифровки"></a>
-  <a href="assets/preview-objects-ru.png"><img src="assets/preview-objects-ru.png" width="49%" alt="Проект «Летняя выставка» и его участники на графе объектов, список задач в блочном редакторе и результаты поиска по библиотеке"></a>
-</p>
 
 <!-- latest-release -->
-## Последние изменения · 0.2.5
+## Последние изменения · 0.3.0
 
-- **Протяните линию между карточками**, чтобы связать их. Если отпустить линию на свободном месте, можно сразу создать связанный объект. Чтобы убрать связь, выделите линию и нажмите Delete.
-- **Введите @** в заметке к встрече, чтобы сослаться на человека, проект или другую заметку. Если упомянуть один объект в описании другого, связь появится в обеих карточках. Удалить её можно с любой стороны, а имя останется в тексте.
-- В **заметках и файлах Markdown** сразу видно форматирование. Можно перемещать блоки, вставлять таблицы и делать пометки во время записи.
+- **Переписали Resona на Rust и GPUI** для Windows и Mac с чипами Apple. [Последняя версия на Electron](https://github.com/davidyich/resona/releases/tag/v0.2.5) осталась в архиве.
+- **Библиотеку из 0.2.5 можно перенести в новую версию**, даже если она защищена паролем. В копию попадут локальные аудиозаписи, вложения и история синхронизации. Оригинал останется на месте. Синхронизацию нужно подключить заново, а ключи API ввести ещё раз.
+- **Пространства** помогают группировать задачи и события календаря по проектам или разделять работу и личные дела. На вкладке «Все» они видны вместе.
+- **Попросите ассистента создать сразу несколько задач.** Он сохранит их в текущем пространстве без подтверждения каждой задачи. Открыть их можно прямо из чата.
 
-[Все изменения и загрузки](https://github.com/davidyich/resona/releases/latest)
+[Все изменения и загрузки](https://github.com/davidyich/resona/releases/tag/rust-v0.3.0)
 <!-- end-latest-release -->
 
 ## Как работать со встречами
@@ -75,6 +72,8 @@
 
 ## Скорость и точность расшифровки
 
+Результаты получены на Apple M5 в версии на Electron. Это замеры моделей. Время обработки всей записи в 0.3.0 может отличаться.
+
 Время распознавания и доля ошибок в словах (WER) на Apple M5 с Metal. Для каждого языка взяли 100 отрывков, прочитанных вслух. Чем ниже WER, тем точнее результат.
 
 | Модель | Английский · 16 мин 34 с | Русский · 20 мин 8 с |
@@ -85,24 +84,14 @@
 
 Время указано без конвертации, загрузки модели и разделения голосов. На записях встреч и другом оборудовании результаты будут отличаться. [Все шесть моделей и методика сравнения](docs/speech-benchmarks.ru.md).
 
-## Планы
+## Архив Electron
 
-Публичная версия **Resona 0.2.5** работает на Electron. Мы переписываем приложение на Rust и создаём нативный интерфейс на GPUI. Уже тестируем **Resona 0.3** на Windows x64 и Mac с Apple Silicon.
+Последняя версия на Electron, [Resona 0.2.5](https://github.com/davidyich/resona/releases/tag/v0.2.5), осталась доступна вместе с [исходниками](https://github.com/davidyich/resona/tree/v0.2.5), установщиками и контрольными суммами. На скриншотах ниже показана эта версия. [Как перенести библиотеку в версию на Rust](INSTALL.ru.md#переход-с-electron).
 
-### Что уже есть в тестовых сборках
-
-- **Перенос библиотеки.** Resona импортирует отдельную копию библиотеки 0.2.5, даже если она защищена паролем. В копии сохранятся локальные аудиозаписи, заметки, вложения и история синхронизации. Можно снова подключить тот же архив на GitHub или Cloudflare либо вернуться к прежней библиотеке.
-- **Поиск и черновики.** Когда вы возвращаетесь из карточки встречи к поиску, Resona восстанавливает запрос и позицию в списке результатов. Если во время работы над заметкой Markdown её изменят в другом редакторе, Resona предупредит об этом и предложит скопировать черновик.
-- **Связанные объекты.** Из карточки человека можно открыть проект и дополнить его описание. Поле растёт по мере ввода, а после вставки блока можно сразу продолжить печатать.
-- **Задачи по итогам встречи.** Попросите ассистента создать несколько задач сразу. Каждую можно открыть прямо из чата. Если составляете список вручную, нажмите `Shift+Enter` в названии задачи, чтобы сохранить её и перейти к следующей.
-- **Рецепты в чате.** Чтобы найти рецепт, введите `@` и часть его названия. Вопрос и выбранные материалы останутся на месте. Создать рецепт можно рядом с кнопкой отправки.
-- **Диктовка и словарь.** Если в словаре есть и «гит», и «гит хаб», Resona сначала ищет совпадение со всей фразой. Если ИИ не успеет отредактировать диктовку, вы получите исходный текст.
-
-### Что проверяем перед выпуском
-
-После сбоя Resona должна восстановить фрагменты записи, которые успела сохранить. Проверяем восстановление в библиотеках с паролем и без него. Ещё проверяем, что после обрыва связи синхронизация продолжится без дублей, а при одновременной правке одной заметки на двух устройствах сохранятся обе версии.
-
-Хотим, чтобы библиотека открывалась быстрее и занимала меньше памяти. На обеих платформах сравниваем версии 0.3 и 0.2.5 на одних и тех же записях. Замеряем, как быстро появляется текст после диктовки и сколько времени уходит на расшифровку часовой встречи. Затем сверяем тексты, чтобы убедиться, что точность не снизилась.
+<p align="center">
+  <a href="assets/preview-library-ru.png"><img src="assets/preview-library-ru.png" width="49%" alt="Resona 0.2.5. Календарь на неделю, библиотека записей, компактное окно записи и выбор модели для расшифровки"></a>
+  <a href="assets/preview-objects-ru.png"><img src="assets/preview-objects-ru.png" width="49%" alt="Проект «Летняя выставка» и его участники на графе объектов, список задач в блочном редакторе и результаты поиска по библиотеке"></a>
+</p>
 
 ## Документация
 
@@ -114,12 +103,8 @@
 | Cloudflare Worker и R2 | [English](sync/cloudflare-worker/README.md) | [Русский](sync/cloudflare-worker/README.ru.md) |
 | Сравнение моделей речи | [English](docs/speech-benchmarks.md) | [Русский](docs/speech-benchmarks.ru.md) |
 | Сборка из исходников | [English](BUILD.md) | [Русский](BUILD.ru.md) |
-| Подпись сборок | [English](docs/signing.md) | [Русский](docs/signing.ru.md) |
-| Локальная подпись для macOS | [English](docs/local-signing.md) | [Русский](docs/local-signing.ru.md) |
-| Подпись для Windows | [English](docs/windows-signing.md) | [Русский](docs/windows-signing.ru.md) |
-| Обработка звука | [English](native/audio/README.md) | [Русский](native/audio/README.ru.md) |
 | Захват звука | [English](native/capture/README.md) | [Русский](native/capture/README.ru.md) |
 | Сторонние компоненты | [English](THIRD_PARTY_NOTICES.md) | [Русский](THIRD_PARTY_NOTICES.ru.md) |
-| Изменения · 0.2.5 | [English](releases/v0.2.5.md#english) | [Русский](releases/v0.2.5.md#русский) |
+| Изменения · 0.3.0 | [English](releases/v0.3.0.md#english) | [Русский](releases/v0.3.0.md#русский) |
 
 Resona распространяется по [лицензии MIT](LICENSE). · [Все выпуски](https://github.com/davidyich/resona/releases)

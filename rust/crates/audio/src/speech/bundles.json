@@ -1,0 +1,192 @@
+{
+  "win32-x64-cpu-vulkan": {
+    "licenses/LICENSE": {
+      "size": 1083,
+      "sha256": "86a53633b56f6b029d3cb42158bcc7aac0cdff898aceb13e83b93e368bbc4ac6"
+    },
+    "ggml-base.dll": {
+      "size": 712192,
+      "sha256": "1b654f23ed4e0a931966564eae842cbc592baa99ff186abf3c1f79faa472ba9c"
+    },
+    "ggml-cpu-alderlake.dll": {
+      "size": 1114624,
+      "sha256": "7f403f19221aec401ac729d56b92a2e81ed349dc5cd85e155dd07b1fe5f7f269"
+    },
+    "ggml-cpu-cannonlake.dll": {
+      "size": 1232896,
+      "sha256": "9213efa90456d00d7b638a19809ced43f1a0b3e2de76170a7483336e925e18d5"
+    },
+    "ggml-cpu-cascadelake.dll": {
+      "size": 1235456,
+      "sha256": "fe92aafc4d3070afcb7e3880fafa746e8e2bbd309daddf27ae35e379b3feefc1"
+    },
+    "ggml-cpu-haswell.dll": {
+      "size": 1116160,
+      "sha256": "45b56ae5547a86bb27ac4298fae6cb1a9444be6975fe99198192636b0ecd201e"
+    },
+    "ggml-cpu-icelake.dll": {
+      "size": 1235456,
+      "sha256": "1c085e030e136b525521b595f98219a2704f9e93526b67de673016e2d40ae3ba"
+    },
+    "ggml-cpu-sandybridge.dll": {
+      "size": 1094144,
+      "sha256": "5e9f9f9245db70a63aaf5fdfa7459ea66d46f7bb23083b871484e2fcdbe15858"
+    },
+    "ggml-cpu-skylakex.dll": {
+      "size": 1232896,
+      "sha256": "f3742dd33d3546df7d54bf19202190dbf38d8269646bc0e840d7b655f5781cf8"
+    },
+    "ggml-cpu-sse42.dll": {
+      "size": 861184,
+      "sha256": "db4ff45b3fd9fa8b8f371760cdb98aed53a3141c77e7b53b1938239979061a81"
+    },
+    "ggml-cpu-x64.dll": {
+      "size": 862208,
+      "sha256": "c636957d6b10291e8af897e33328534d5ae39fef4abbf5629da22143aa8de3eb"
+    },
+    "ggml-vulkan.dll": {
+      "size": 43355648,
+      "sha256": "fa8b8b13655cca70476c1792ad749aee3e2a60d2b376dea1c9979b2beeeefca2"
+    },
+    "ggml.dll": {
+      "size": 61440,
+      "sha256": "c2e0953c4ec01f71a0dfb991382d8c2d240a63ade24ec390d36dfb3319fe495a"
+    },
+    "transcribe.dll": {
+      "size": 2636288,
+      "sha256": "5b6e946a852b995b1e2454c105bc418a5af30628e203d83e57ab4e6a55b852e7"
+    },
+    "licenses/LICENSE.ggml": {
+      "size": 1078,
+      "sha256": "94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d"
+    },
+    "contract.json": {
+      "size": 131,
+      "sha256": "9165a96aad80f0d73cd93664def5acb77a3e36361a86a405ee191f3617379502"
+    },
+    "package.json": {
+      "size": 768,
+      "sha256": "14dfb01d014f52ffbc964c8b5928f6f4f6ff2030a3e701f6e7f792cfa4f29550"
+    },
+    "licenses/LICENSE.miniz": {
+      "size": 1162,
+      "sha256": "6f20fa7672b00e2e975c291df737cf227addf3ad32e36fef3fe0f416e4664d3d"
+    },
+    "licenses/LICENSE.silero_vad": {
+      "size": 1075,
+      "sha256": "2e63e9a38b6e8fc0c7bc37ce174caca1862870856c6daf5697cfb785e925520b"
+    }
+  },
+  "darwin-arm64-metal": {
+    "licenses/LICENSE": {
+      "size": 1083,
+      "sha256": "86a53633b56f6b029d3cb42158bcc7aac0cdff898aceb13e83b93e368bbc4ac6"
+    },
+    "libggml-base.dylib": {
+      "size": 691520,
+      "sha256": "4ddd148cde174dd8f40c326ec81e1e372acdf719f05a933d7e61b4bc5f0a727c"
+    },
+    "libggml-cpu.dylib": {
+      "size": 934816,
+      "sha256": "de4e9eeb20f2fba16342332fd962edab619e2569e08ab242a194f133f3ef4ddd"
+    },
+    "libggml-metal.dylib": {
+      "size": 6040848,
+      "sha256": "cd8fb672ad573d4f51e7cf026c6ec6529ae08a22e6c4393fbcd7c74b26f8445e"
+    },
+    "libggml.dylib": {
+      "size": 72976,
+      "sha256": "9c8788ee3bf70bce6fcdaac3f7857a21ceb51a75cf7f96bef005d9efc31327e2"
+    },
+    "libtranscribe.dylib": {
+      "size": 2131104,
+      "sha256": "210a84a56b5541a6c7180cd644c97ff0366ed563ec0b1f6f47fe1287e497bea3"
+    },
+    "licenses/LICENSE.ggml": {
+      "size": 1078,
+      "sha256": "94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d"
+    },
+    "contract.json": {
+      "size": 125,
+      "sha256": "2268c5229c9838c8eb8c815f10a8432544f54f7c319c174178008725f8290a6a"
+    },
+    "package.json": {
+      "size": 551,
+      "sha256": "5ff98594111d3398800516eb4a096f7ee0b4aaf633ddbaae19fe68aa330867c4"
+    },
+    "licenses/LICENSE.miniz": {
+      "size": 1162,
+      "sha256": "6f20fa7672b00e2e975c291df737cf227addf3ad32e36fef3fe0f416e4664d3d"
+    },
+    "licenses/LICENSE.silero_vad": {
+      "size": 1075,
+      "sha256": "2e63e9a38b6e8fc0c7bc37ce174caca1862870856c6daf5697cfb785e925520b"
+    }
+  },
+  "cuda": {
+    "contract.json": {
+      "size": 125,
+      "sha256": "fea95537602baea4f855dee07864e39b47aed8942ea28f5968cdf208dda81a0d"
+    },
+    "ggml-base.dll": {
+      "size": 712192,
+      "sha256": "d8f06a0a82bd0f899d42876c54aca52e1d794bb22bea2850e9d571c275313889"
+    },
+    "ggml-cpu.dll": {
+      "size": 862208,
+      "sha256": "a0fabf134cb7d755534ae552f8cebd113c0f7a2947d8e5721e43db0b74eea09f"
+    },
+    "ggml-cuda.dll": {
+      "size": 261259264,
+      "sha256": "e2ec487def48f15f1993c8a562efdf588455f7f66a118538859949b5e0ef866b"
+    },
+    "ggml-vulkan.dll": {
+      "size": 43355648,
+      "sha256": "a3539192f8c4635b41f5196892a70cf0fed35a738164333f1e7a8f5945807545"
+    },
+    "ggml.dll": {
+      "size": 61440,
+      "sha256": "83dd7e54f74daba793064e72e16773006fc6cdd06cdf65b722e92b5eac4b5583"
+    },
+    "licenses/LICENSE": {
+      "size": 1104,
+      "sha256": "acef7d1711847656cdeb0007784dbe19bd7fd069767b0b38bd62714c6a8f3159"
+    },
+    "licenses/LICENSE-ggml": {
+      "size": 1099,
+      "sha256": "bcd8ec749126d45cb06737d0690295d73df4b6e7e194205bcf91190368f27285"
+    },
+    "licenses/LICENSE-miniz": {
+      "size": 1184,
+      "sha256": "0115478d567121238cf6cc1c0c361926cf07a49d9e4c9e66da97fac6a01646b3"
+    },
+    "licenses/LICENSE-silero_vad": {
+      "size": 1095,
+      "sha256": "9cb98d261a9f2dfd347ee43b314343c68fe063ecc7f31514e24b248b1be727c6"
+    },
+    "transcribe.dll": {
+      "size": 2636288,
+      "sha256": "d9234957f00818c099453f0eb900de385fd12a236349ec602755703cbc82c50a"
+    },
+    "licenses/cuda_cudart": {
+      "size": 63021,
+      "sha256": "e2c71babfd18a8e69542dd7e9ca018f9caa438094001a58e6bc4d8c999bf0d07"
+    },
+    "cudart64_12.dll": {
+      "size": 573952,
+      "sha256": "c2c9a9c22a9bcba90e261825968836787b331038047a26770cffb7a583c28344"
+    },
+    "licenses/libcublas": {
+      "size": 63021,
+      "sha256": "e2c71babfd18a8e69542dd7e9ca018f9caa438094001a58e6bc4d8c999bf0d07"
+    },
+    "cublas64_12.dll": {
+      "size": 113716224,
+      "sha256": "9513540e4ec4c51ee9e7304138c2cc255c29a8c181f9e80c38efa25738becd99"
+    },
+    "cublasLt64_12.dll": {
+      "size": 674667520,
+      "sha256": "b199d1ff892a81b7fd3d57ba1781549609b41500b36008fef326038393ad46c7"
+    }
+  }
+}
