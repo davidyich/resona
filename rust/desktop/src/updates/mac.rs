@@ -1,5 +1,6 @@
-//! Stable upgrades require a notarized Developer ID application at both ends.
-//! Test uses a separate bundle ID and a fixed Resona certificate for both versions.
+//! Both versions must use the same signing identity and channel. Stable
+//! supports Resona's pinned releases and notarized Developer ID releases.
+//! Test has its own bundle identifier and only accepts the pinned signer.
 use semver::Version;
 
 #[cfg(any(test, not(feature = "test-channel")))]
@@ -33,7 +34,7 @@ fn signed_identity(
             .strip_prefix("designated => ")
     });
     let requirement = requirements.next()?;
-    let parsed = Version::parse(version).ok()?;
+    let parsed = stable_version(version)?;
     if bundle_id != ID
         || unique("Identifier=")? != ID
         || team.len() != 10
@@ -48,9 +49,6 @@ fn signed_identity(
         || !signature
             .lines()
             .any(|line| line == "Authority=Apple Root CA")
-        || !parsed.pre.is_empty()
-        || !parsed.build.is_empty()
-        || parsed.major.max(parsed.minor).max(parsed.patch) > 99_999_999
         || assessment
             .lines()
             .filter(|line| line.starts_with("source="))
@@ -97,20 +95,24 @@ fn replace_and_reopen<E>(
 ))]
 #[cfg_attr(test, allow(dead_code))]
 mod native;
-#[cfg(all(target_os = "macos", feature = "test-channel", not(test)))]
-pub(crate) use native::confirm_launch;
 #[cfg(all(
     target_os = "macos",
     any(feature = "installed", feature = "test-channel"),
     not(test)
 ))]
-pub(crate) use native::worker;
+pub(crate) use native::{confirm_launch, worker};
 #[cfg(all(
     target_os = "macos",
     any(feature = "installed", feature = "test-channel"),
     not(test)
 ))]
 pub(super) use native::{eligible, prepare};
+
+fn stable_version(value: &str) -> Option<Version> {
+    let v = Version::parse(value).ok()?;
+    (v.pre.is_empty() && v.build.is_empty() && v.major.max(v.minor).max(v.patch) <= 99_999_999)
+        .then_some(v)
+}
 
 fn test_version(value: &str) -> Option<Version> {
     let v = Version::parse(value).ok()?;
@@ -136,8 +138,7 @@ fn request(text: &str, test_channel: bool) -> Option<(&str, Version)> {
     if test_channel {
         return test_version(version).map(|version| (token, version));
     }
-    let version = Version::parse(version).ok()?;
-    (version.pre.is_empty() && version.build.is_empty()).then_some((token, version))
+    stable_version(version).map(|version| (token, version))
 }
 
 #[cfg(test)]
@@ -166,6 +167,7 @@ mod tests {
             "0.1.22+1",
             "0.1.22\nCOMMIT",
             "0.1.22 /tmp",
+            "0.100000000.1",
         ] {
             assert!(request(&format!("{token} {invalid}\n"), false).is_none());
         }
@@ -187,7 +189,7 @@ mod tests {
     }
 
     #[test]
-    fn both_ends_must_be_notarized_and_identified() {
+    fn developer_id_requires_notarization_and_publisher_identity() {
         assert!(signed_identity(DISPLAY, ID, "0.1.21", ASSESS).is_some());
         for text in [
             DISPLAY.replace("A987654321", "not set"),

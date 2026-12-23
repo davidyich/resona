@@ -1,4 +1,4 @@
-# Using Resona 0.3.0
+# Using Resona 0.3.1
 
 [Русский](GUIDE.ru.md) · [Installation](INSTALL.md) · [Установка](INSTALL.ru.md)
 
@@ -35,7 +35,7 @@ In Resona 0.2.5, click the version in the sidebar or choose **Check for updates*
 - **Portable Windows copy**. Choose **Open ZIP**, extract the entire archive to a new folder and run **resona.exe**.
 - **Mac**. Choose **Open disk image**, drag Resona to Applications, confirm replacement and reopen the app.
 
-You can also [download 0.3.0 directly](https://github.com/davidyich/resona/releases/tag/rust-v0.3.0). Both paths use the same Rust packages. Quit [Resona 0.2.5](https://github.com/davidyich/resona/releases/tag/v0.2.5) completely before importing. The two versions use separate profiles.
+You can also [download 0.3.1 directly](https://github.com/davidyich/resona/releases/tag/rust-v0.3.1). Both paths use the same Rust packages. Quit [Resona 0.2.5](https://github.com/davidyich/resona/releases/tag/v0.2.5) completely before importing. The two versions use separate profiles.
 
 Choose **Import from Resona 0.2.5** on the welcome screen. You can also use **Settings → Data → Resona 0.2.5 library → Import…** and select the old library or profile folder. Check the source, make room for a copy and enter the old library password if prompted. Resona reopens with the copy. The original remains in place. To switch back to a library you used in the Rust app, open **Previous library** in Data settings.
 
@@ -269,10 +269,10 @@ Click the version in the sidebar, or click **?** in the bottom right and select 
 
 The update window shows changes in the interface language. Select **Download**. Resona verifies the size and SHA-256 twice, on download and before opening. Save your changes and wait for recording, processing and sync to finish.
 
-On Mac, check the version in the Finder path bar before dragging Resona to Applications. The first time you open Resona after an update, **What’s new** shows the release notes included with the app. You can read them offline.
+The first time you open Resona after an update, **What’s new** shows the release notes included with the app. You can read them offline.
 
 Resona caches update installers in the user profile. If you close an installer, the next update check validates the cached package and opens it without downloading again. After the updated version starts, Resona removes its own cache; older downloads saved by the user are left untouched.
 
-On a Mac, **Update and restart** requires two notarized versions from the same Developer ID publisher and write access to the app and its folder. Resona verifies the new signature and version before handing off to the native updater. For builds without a notarized Developer ID signature, including ad hoc and self-signed builds, select **Open disk image**, drag Resona to Applications, confirm replacement, eject the image and reopen Resona from Applications.
+On **Mac**, the update from 0.2.5 or 0.3.0 requires one manual replacement. Click **Open disk image**, drag Resona to Applications, confirm replacement and reopen the app. From 0.3.1, **Update and restart** can install later releases signed by the same publisher. Keep Resona in Applications or your user’s Applications folder. Both the app and the folder must be writable. macOS may ask for confirmation. If the restart option is unavailable, use **Open disk image**.
 
-On Windows, choose **Run installer** and follow its steps. For a portable copy, choose **Open archive**, extract the complete folder into a new location and start Resona from there. Recordings and models are stored separately from the app. You can also download the appropriate package directly from the release page and follow [Installation](INSTALL.md).
+On **Windows**, click **Update and restart** (**Run installer** in 0.3.0). Windows may ask for confirmation. The installed app closes, updates in the same folder and reopens. For a portable copy, choose **Open ZIP**, extract the archive to a new folder, quit the old copy and run **resona.exe** from the new folder.

@@ -83,7 +83,11 @@ fn open(
     cx: &mut App,
 ) -> Task<anyhow::Result<WindowHandle<Resona>>> {
     cx.open_window(options(bounds), move |win, cx| {
-        #[cfg(all(target_os = "macos", feature = "test-channel", not(test)))]
+        #[cfg(all(
+            target_os = "macos",
+            any(feature = "installed", feature = "test-channel"),
+            not(test)
+        ))]
         crate::updates::mac::confirm_launch(win);
         cx.new(|cx| Resona::new(profile, win, cx))
     })
@@ -131,7 +135,11 @@ fn launch(
         loading = None;
     }
     cx.open_window(options(bounds), move |win, cx| {
-        #[cfg(all(target_os = "macos", feature = "test-channel", not(test)))]
+        #[cfg(all(
+            target_os = "macos",
+            any(feature = "installed", feature = "test-channel"),
+            not(test)
+        ))]
         crate::updates::mac::confirm_launch(win);
         cx.new(|cx| {
             let mut view = Unlock::new(request, first, win, cx);

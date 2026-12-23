@@ -270,12 +270,9 @@ impl Resona {
                 panel = panel.child(
                     div()
                         .text_color(p.muted)
-                        .child(if state.restart && TEST {
+                        .child(if state.restart {
                             l.t("Resona заменит приложение и откроется снова. macOS может запросить подтверждение.",
                                 "Resona will replace the app and reopen it. macOS may ask for confirmation.")
-                        } else if state.restart {
-                            l.t("Сохраните изменения в открытых окнах перед нажатием. Resona установит проверенное обновление и откроется снова. Записи, настройки и модели сохраняются.",
-                                "Save changes in open windows before continuing. Resona will install the verified update and reopen. Recordings, settings and models are kept.")
                         } else { instruction(entry.platform, l) }),
                 );
             } else if matches!(offer, Some(Offer::Available(..))) {
@@ -365,7 +362,7 @@ impl Resona {
                         );
                     }
                     let label = match entry.platform {
-                        Platform::Exe => l.t("Запустить установщик", "Run installer"),
+                        Platform::Exe => l.t("Обновить и перезапустить", "Update and restart"),
                         Platform::Dmg if state.restart => {
                             l.t("Обновить и перезапустить", "Update and restart")
                         }

@@ -1,4 +1,4 @@
-# Install Resona 0.3.0
+# Install Resona 0.3.1
 
 [Русский](INSTALL.ru.md) · [Guide](GUIDE.md) · [Руководство](GUIDE.ru.md)
 
@@ -26,7 +26,7 @@ In Resona 0.2.5, click the version in the sidebar or choose **Check for updates*
 - **Portable Windows copy**. Choose **Open ZIP**, extract the entire archive to a new folder and run **resona.exe**.
 - **Mac**. Choose **Open disk image**, drag Resona to Applications, confirm replacement and reopen the app.
 
-You can also [download 0.3.0 directly](https://github.com/davidyich/resona/releases/tag/rust-v0.3.0). Both paths use the same Rust packages. Quit [Resona 0.2.5](https://github.com/davidyich/resona/releases/tag/v0.2.5) completely before importing. The two versions use separate profiles.
+You can also [download 0.3.1 directly](https://github.com/davidyich/resona/releases/tag/rust-v0.3.1). Both paths use the same Rust packages. Quit [Resona 0.2.5](https://github.com/davidyich/resona/releases/tag/v0.2.5) completely before importing. The two versions use separate profiles.
 
 Choose **Import from Resona 0.2.5** on the welcome screen. You can also use **Settings → Data → Resona 0.2.5 library → Import…** and select the old library or profile folder. Check the source, make room for a copy and enter the old library password if prompted. Resona reopens with the copy. The original remains in place. To switch back to a library you used in the Rust app, open **Previous library** in Data settings.
 
@@ -34,18 +34,18 @@ Check your recordings and attachments. Download any speech models you need and e
 
 ## Download and build origin
 
-Open the public [Resona releases](https://github.com/davidyich/resona/releases) page and expand **Assets** for version **0.3.0**. Downloading, installing, and checking for updates do not require a GitHub account, a token, Git, or GitHub CLI. Use the **Source code** archives to build the application yourself.
+Open the public [Resona releases](https://github.com/davidyich/resona/releases) page and expand **Assets** for version **0.3.1**. Downloading, installing, and checking for updates do not require a GitHub account, a token, Git, or GitHub CLI. Use the **Source code** archives to build the application yourself.
 
 Choose the package for your computer.
 
 | Computer                      | Package                           |
 | ----------------------------- | --------------------------------- |
-| Windows x64, installer        | `Resona-Setup-0.3.0-win-x64.exe` |
-| Windows x64, portable copy    | `Resona-0.3.0-win-x64.zip`       |
-| Apple Silicon Mac, disk image | `Resona-0.3.0-mac-arm64.dmg`     |
-| Apple Silicon Mac, archive    | `Resona-0.3.0-mac-arm64.zip`     |
+| Windows x64, installer        | `Resona-Setup-0.3.1-win-x64.exe` |
+| Windows x64, portable copy    | `Resona-0.3.1-win-x64.zip`       |
+| Apple Silicon Mac, disk image | `Resona-0.3.1-mac-arm64.dmg`     |
+| Apple Silicon Mac, archive    | `Resona-0.3.1-mac-arm64.zip`     |
 
-Compare the SHA-256 of your download with [SHA256SUMS.txt](https://github.com/davidyich/resona/releases/download/rust-v0.3.0/SHA256SUMS.txt). Use `Get-FileHash` in PowerShell or `shasum -a 256` in Terminal on Mac.
+Compare the SHA-256 of your download with [SHA256SUMS.txt](https://github.com/davidyich/resona/releases/download/rust-v0.3.1/SHA256SUMS.txt). Use `Get-FileHash` in PowerShell or `shasum -a 256` in Terminal on Mac.
 
 Resona is not yet signed by a trusted publisher. Windows may show an unknown-publisher notice. Mac builds use a local signature and are not notarized by Apple. Follow the platform steps below for the package you downloaded from the release page.
 
@@ -67,9 +67,9 @@ Use a Mac with an **M-series processor** and **macOS 13 or later**. Open the **D
 
 ### Gatekeeper
 
-If Resona opens, continue to permissions below. Version 0.3.0 uses a persistent self-signed certificate. Apple has not notarized the app, so macOS may say it cannot verify Resona when you first open it.
+If Resona opens, continue to permissions below. Version 0.3.1 uses a persistent self-signed certificate. Apple has not notarized the app, so macOS may say it cannot verify Resona when you first open it.
 
-1. Make sure the package came from the [0.3.0 release](https://github.com/davidyich/resona/releases/tag/rust-v0.3.0). In the warning that Apple cannot verify the app, click **Done**.
+1. Make sure the package came from the [0.3.1 release](https://github.com/davidyich/resona/releases/tag/rust-v0.3.1). In the warning that Apple cannot verify the app, click **Done**.
 2. Open **Apple menu → System Settings → Privacy & Security**. Scroll down to **Security** and find the message about **Resona** being blocked.
 3. Click **Open Anyway**. Use Touch ID or your Mac password if prompted. When the warning appears again, click **Open**.
 4. If the button is missing, try opening **Resona** from **Applications** again and return to this settings pane right away.
@@ -156,8 +156,8 @@ The update window shows changes in the interface language. Select **Download**. 
 
 Resona caches update installers in the user profile. If you close an installer, the next update check validates the cached package and opens it without downloading again. After the updated version starts, Resona removes its own cache; older downloads saved by the user are left untouched.
 
-- On a Mac, **Update and restart** requires two notarized versions from the same Developer ID publisher and write access to the app and its folder. Resona verifies the new signature and version before handing off to the native updater. For builds without a notarized Developer ID signature, including ad hoc and self-signed builds, select **Open disk image**, drag Resona to Applications, confirm replacement, eject the image and reopen Resona from Applications.
-- On **Windows**, select **Run installer** and follow the instructions. For a portable copy, select **Open archive**, extract the complete folder into a new location, and open Resona.exe.
+- On **Mac**, the update from 0.2.5 or 0.3.0 requires one manual replacement. Click **Open disk image**, drag Resona to Applications, confirm replacement and reopen the app. From 0.3.1, **Update and restart** can install later releases signed by the same publisher. Keep Resona in Applications or your user’s Applications folder. Both the app and the folder must be writable. macOS may ask for confirmation. If the restart option is unavailable, use **Open disk image**.
+- On **Windows**, click **Update and restart** (**Run installer** in 0.3.0). Windows may ask for confirmation. The installed app closes, updates in the same folder and reopens. For a portable copy, choose **Open ZIP**, extract the archive to a new folder, quit the old copy and run **resona.exe** from the new folder.
 
 You can also download the new package directly from Releases. Your library and local models are stored separately from the application and remain available after replacement.
 

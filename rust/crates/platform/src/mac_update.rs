@@ -262,19 +262,23 @@ mod tests {
     use std::os::unix::fs::DirBuilderExt;
 
     #[test]
-    fn swapping_and_rolling_back_test_never_touches_stable() -> io::Result<()> {
+    fn swapping_and_rolling_back_never_touches_the_other_channel() -> io::Result<()> {
+        check_exchange(Product::Stable, Product::Test)?;
+        check_exchange(Product::Test, Product::Stable)
+    }
+
+    fn check_exchange(product: Product, other: Product) -> io::Result<()> {
         let root = env::temp_dir()
             .canonicalize()?
             .join(format!("resona-swap-{}", std::process::id()));
         fs::DirBuilder::new().mode(0o700).create(&root)?;
         let token = "1234567890abcdef1234567890abcdef";
         let stage = root.join(format!(".resona-upgrade-{token}"));
-        let product = Product::Test;
         let app = root.join(product.bundle());
         let next = stage.join(product.bundle());
         fs::DirBuilder::new().mode(0o700).create(&stage)?;
-        let stable = root.join(Product::Stable.bundle());
-        for (dir, data) in [(&app, "old"), (&next, "new"), (&stable, "stable")] {
+        let untouched = root.join(other.bundle());
+        for (dir, data) in [(&app, "old"), (&next, "new"), (&untouched, "other")] {
             fs::create_dir(dir)?;
             fs::write(dir.join("version"), data)?;
         }
@@ -293,7 +297,7 @@ mod tests {
         pair.swap()?;
         pair.discard_backup()?;
         assert!(!stage.exists());
-        assert_eq!(fs::read_to_string(stable.join("version"))?, "stable");
+        assert_eq!(fs::read_to_string(untouched.join("version"))?, "other");
         assert_eq!(fs::read_to_string(app.join("version"))?, "new");
         fs::remove_dir_all(root)
     }

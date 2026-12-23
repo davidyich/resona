@@ -31,10 +31,12 @@ const PRODUCT: Product = Product::Stable;
 const RECEIPT: &str = "RESONA_TEST_UPDATE_RECEIPT";
 #[cfg(feature = "test-channel")]
 const MANUAL: &str = "RESONA_TEST_MANUAL_UPDATE";
-// Same public certificate as scripts/local-signing.cjs. Rotation requires
-// a manual transition. A generic ad-hoc signature must never qualify.
-#[cfg(feature = "test-channel")]
-const TEST_CERTIFICATE: &str = "B4912281964FA8E4BC85EF2F00C408D9BC6DFF65";
+#[cfg(not(feature = "test-channel"))]
+const RECEIPT: &str = "RESONA_STABLE_UPDATE_RECEIPT";
+#[cfg(not(feature = "test-channel"))]
+const MANUAL: &str = "RESONA_STABLE_MANUAL_UPDATE";
+// Public fingerprint from the release packager. Rotation needs a manual install.
+const RELEASE_CERTIFICATE: &str = "B4912281964FA8E4BC85EF2F00C408D9BC6DFF65";
 const LIMIT: Duration = Duration::from_secs(120);
 
 fn run(cmd: &mut Command) -> Result<String> {
@@ -85,26 +87,33 @@ fn identity(app: &Path) -> Result<Identity> {
     };
     ensure!(key("CFBundleExecutable")?.trim() == PRODUCT.program());
     let id = key("CFBundleIdentifier")?;
-    #[cfg(feature = "test-channel")]
-    {
-        ensure!(id.trim() == crate::profile::APP_ID);
-        let requirement = format!(
-            r#"identifier "{}" and certificate leaf = H"{}""#,
-            crate::profile::APP_ID,
-            TEST_CERTIFICATE
-        );
-        run(Command::new("/usr/bin/codesign")
-            .args(["--verify", "--strict", "-R"])
-            .arg(format!("={requirement}"))
-            .arg(app))?;
-        let version = super::test_version(key("ResonaVersion")?.trim())
-            .ok_or_else(|| anyhow::anyhow!("Invalid native beta"))?;
-        Ok(Identity {
-            team: TEST_CERTIFICATE.into(),
+    ensure!(id.trim() == crate::profile::APP_ID);
+    let requirement = format!(
+        r#"identifier "{}" and certificate leaf = H"{}""#,
+        crate::profile::APP_ID,
+        RELEASE_CERTIFICATE
+    );
+    let pinned = run(Command::new("/usr/bin/codesign")
+        .args(["--verify", "--strict", "-R"])
+        .arg(format!("={requirement}"))
+        .arg(app));
+    if pinned.is_ok() {
+        let signed_version = key("ResonaVersion")?;
+        #[cfg(feature = "test-channel")]
+        let version = super::test_version(signed_version.trim());
+        #[cfg(not(feature = "test-channel"))]
+        let version = {
+            ensure!(signed_version.trim() == key("CFBundleShortVersionString")?.trim());
+            super::stable_version(signed_version.trim())
+        };
+        return Ok(Identity {
+            team: RELEASE_CERTIFICATE.into(),
             requirement,
-            version,
-        })
+            version: version.ok_or_else(|| anyhow::anyhow!("Invalid signed version"))?,
+        });
     }
+    #[cfg(feature = "test-channel")]
+    bail!("Unexpected Resona Test signer");
     #[cfg(not(feature = "test-channel"))]
     {
         let signature = run(Command::new("/usr/bin/codesign")
@@ -137,7 +146,6 @@ fn installed() -> Result<(Installation, Identity)> {
 }
 
 pub(crate) fn eligible() -> bool {
-    #[cfg(feature = "test-channel")]
     if env::var_os(MANUAL).is_some() {
         return false;
     }
@@ -298,24 +306,15 @@ fn handoff() -> Result<()> {
         reopen_original(app.path())?;
         bail!("Staged application changed during shutdown");
     }
-    #[cfg(feature = "test-channel")]
     let receipt = pair.staged().with_file_name("started");
-    #[cfg(feature = "test-channel")]
     let mut confirmed = false;
-    #[cfg(not(feature = "test-channel"))]
-    let confirmed = true;
     let reopen = |updated: bool| -> Result<()> {
         let expected = if updated { &next } else { &old };
         ensure!(&identity(app.path())? == expected);
         if !updated {
             return reopen_original(app.path());
         }
-        #[cfg(feature = "test-channel")]
-        {
-            confirmed = launch_update(app.path(), token, &receipt, &version)?;
-        }
-        #[cfg(not(feature = "test-channel"))]
-        run(Command::new("/usr/bin/open").arg("-n").arg(app.path()))?;
+        confirmed = launch_update(app.path(), token, &receipt, &version)?;
         Ok(())
     };
     replace_and_reopen(|| pair.swap().map_err(Into::into), reopen)?;
@@ -328,7 +327,6 @@ fn handoff() -> Result<()> {
 fn reopen_original(app: &Path) -> Result<()> {
     let mut launch = Command::new("/usr/bin/open");
     launch.arg("-n");
-    #[cfg(feature = "test-channel")]
     launch.args(["--env", &format!("{MANUAL}=1")]);
     run(launch.arg(app))?;
     Ok(())
@@ -338,7 +336,6 @@ fn reopen_original(app: &Path) -> Result<()> {
 // -W keeps the open process alive until the app quits. If consent is still
 // pending at the deadline, leave both bundles in place rather than swapping
 // a potentially running application out from underneath the user.
-#[cfg(feature = "test-channel")]
 fn launch_update(app: &Path, token: &str, receipt: &Path, version: &Version) -> Result<bool> {
     let mut launch = Command::new("/usr/bin/open")
         .env_clear()
@@ -374,7 +371,6 @@ fn launch_update(app: &Path, token: &str, receipt: &Path, version: &Version) -> 
 
 // Only a randomly named, private sibling containing the previous bundle can
 // receive this acknowledgement. No path is taken from the environment.
-#[cfg(feature = "test-channel")]
 pub(crate) fn confirm_launch(win: &mut gpui::Window) {
     let Ok(token) = env::var(RECEIPT) else { return };
     // GPUI has rendered the initial window by the first frame callback.
@@ -396,9 +392,9 @@ pub(crate) fn confirm_launch(win: &mut gpui::Window) {
     });
 }
 
-#[cfg(all(test, feature = "test-channel"))]
+#[cfg(test)]
 #[test]
-#[ignore = "Supply a previous signed Test bundle, the current Test DMG and its expected SHA-256"]
+#[ignore = "Supply a previous signed bundle, the current same-channel DMG and its expected SHA-256"]
 fn signed_test_image_preserves_quarantine_and_rejects_modified_content() -> Result<()> {
     use crate::updates::release::{Asset, Platform, Release};
     let old_path = std::path::PathBuf::from(env::var_os("RESONA_TEST_OLD_APP").expect("old app"))
@@ -408,13 +404,17 @@ fn signed_test_image_preserves_quarantine_and_rejects_modified_content() -> Resu
     let old = identity(&old_path)?;
     let version = Version::parse(VERSION)?;
     ensure!(old.version < version);
+    if let Some(other) = env::var_os("RESONA_TEST_OTHER_CHANNEL_APP") {
+        let other = Path::new(&other).canonicalize()?;
+        ensure!(identity(&other).is_err());
+    }
     let digest = env::var("RESONA_TEST_NEW_SHA256")?;
     ensure!(digest.len() == 64 && digest.bytes().all(|c| c.is_ascii_hexdigit()));
     let platform = Platform::Dmg;
     let entry = Entry {
         release: Release {
             version: version.clone(),
-            preview: true,
+            preview: cfg!(feature = "test-channel"),
             notes: String::new(),
             asset: Some(Asset {
                 id: 1,
