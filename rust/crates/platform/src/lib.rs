@@ -26,7 +26,9 @@ pub mod permissions;
 pub mod preferences;
 pub mod startup;
 pub use owner::owner_exited;
-pub use placement::{Panel, place, present, present_inactive, visible};
+pub use placement::{Panel, place, present, present_inactive, resize_panel, visible};
+#[cfg(all(target_os = "macos", feature = "pixel-probe"))]
+pub use placement::{floating_frame_probe, position_floating_probe};
 #[cfg(windows)]
 mod dispatcher;
 #[cfg(all(windows, feature = "pixel-probe"))]
@@ -145,6 +147,9 @@ impl Surface {
         #[cfg(target_os = "macos")]
         if let raw_window_handle::RawWindowHandle::AppKit(view) = handle.as_raw() {
             type Paint = unsafe extern "C" fn(usize, i32, f64, f64, f64, f64, f64, f64);
+            // This must run even in solid mode or without the blur helper.
+            // Otherwise AppKit paints a second rounded window around the UI.
+            placement::prepare_floating(window)?;
             let Some(lib) = materials() else {
                 return Ok(false);
             };

@@ -67,7 +67,6 @@ impl Resona {
         let submit = state.label(l);
         let reject = l.t("Отклонить", "Reject");
         let cancel = l.t("Отмена", "Cancel");
-        let red = Hsla::from(rgb(if p.bg.l < 0.5 { 0xff8585 } else { 0xb11b30 }));
         let button = |key: &'static str, label: &'static str| {
             p.control(key, label)
                 .h(px(36.))
@@ -91,6 +90,7 @@ impl Resona {
             .occlude()
             .rounded(px(18.))
             .shadow(p.dock_shadow())
+            .map(|d| crate::motion::popup(d, "review-actions", 0.5, 1., 0.04))
             .gap(px(6.))
             .child(
                 div()
@@ -128,10 +128,7 @@ impl Resona {
                 (if state.rejecting {
                     p.action_fill(button("review-reject", reject), !locked, true)
                 } else {
-                    button("review-reject", reject)
-                        .text_color(red)
-                        .bg(red.opacity(0.11))
-                        .when(!locked, |d| d.hover(|s| s.bg(red.opacity(0.19))))
+                    p.danger_secondary(button("review-reject", reject), !locked)
                 })
                 .when(!locked, |d| {
                     d.on_click(cx.listener(|app, _, _, cx| app.review_submit(true, cx)))

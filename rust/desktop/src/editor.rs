@@ -69,7 +69,7 @@ pub enum EditorEvent {
     Escape,
 }
 
-type DocumentScroll = Rc<dyn Fn(&App) -> Option<(gpui::ScrollHandle, Pixels, Pixels)>>;
+type DocumentScroll = Rc<dyn Fn(&Window, &App) -> Option<(gpui::ScrollHandle, Pixels, Pixels)>>;
 
 pub struct Editor {
     reference_search: bool,
@@ -95,9 +95,13 @@ pub struct Editor {
     search: bool,
     doc: Buffer,
     layout: Option<Layout>,
+    layout_window: Option<gpui::WindowId>,
+    window_layouts: BTreeMap<gpui::WindowId, Layout>,
+    document_viewports: BTreeMap<gpui::WindowId, gpui::Size<Pixels>>,
     scroll: Point<Pixels>,
     table_scroll: BTreeMap<usize, Pixels>,
     reveal: bool,
+    reveal_window: Option<gpui::WindowId>,
     selecting: bool,
     resizing: Option<layout::Resize>,
     hover_column: Option<(usize, usize)>,
@@ -144,9 +148,13 @@ impl Editor {
             search: false,
             doc: Buffer::new(value, !multiline),
             layout: None,
+            layout_window: None,
+            window_layouts: BTreeMap::new(),
+            document_viewports: BTreeMap::new(),
             scroll: Point::default(),
             table_scroll: BTreeMap::new(),
             reveal: !multiline,
+            reveal_window: None,
             selecting: false,
             resizing: None,
             hover_column: None,
@@ -159,11 +167,29 @@ impl Editor {
         self.doc.serialized()
     }
 
+    fn restore_window_layout(&mut self, win: &Window) {
+        // A missing layout invalidates every cached window after an edit or
+        // reference change. A different window alone never invalidates text.
+        if self.layout.is_none() {
+            self.window_layouts.clear();
+        }
+        let id = win.window_handle().window_id();
+        if self.layout_window == Some(id) {
+            return;
+        }
+        if let Some(previous) = self.layout_window
+            && let Some(layout) = self.layout.take()
+        {
+            self.window_layouts.insert(previous, layout);
+        }
+        self.layout = self.window_layouts.remove(&id);
+        self.layout_window = Some(id);
+    }
+
     pub fn inline(mut self, shift_enter: bool, max_units: Option<usize>) -> Self {
         self.inline = Some(field::Inline {
             shift_enter,
             max_units,
-            max_rows: None,
         });
         self.multiline = true;
         self
@@ -172,6 +198,16 @@ impl Editor {
     pub(crate) fn document_flow(
         mut self,
         scroll: impl Fn(&App) -> Option<(gpui::ScrollHandle, Pixels, Pixels)> + 'static,
+    ) -> Self {
+        self.document_scroll = Some(Rc::new(move |_, cx| scroll(cx)));
+        self
+    }
+
+    /// A shared draft can be mounted in several native windows. Resolve its
+    /// viewport in the window being painted, including hidden test hosts.
+    pub(crate) fn document_flow_in_window(
+        mut self,
+        scroll: impl Fn(&Window, &App) -> Option<(gpui::ScrollHandle, Pixels, Pixels)> + 'static,
     ) -> Self {
         self.document_scroll = Some(Rc::new(scroll));
         self
@@ -195,13 +231,6 @@ impl Editor {
         } else {
             (px(32.), px(15.), px(13.))
         }
-    }
-
-    pub(crate) fn inline_max_rows(mut self, rows: usize) -> Self {
-        if let Some(field) = &mut self.inline {
-            field.max_rows = Some(rows);
-        }
-        self
     }
 
     pub fn clock(mut self) -> Self {
@@ -249,13 +278,35 @@ impl Editor {
                 } else {
                     layout.paint(view, win, cx);
                 }
-                if view.reveal && (view.focus.is_focused(win) || view.reference_popup.is_some()) {
+                // A recording draft is shared between native windows. The
+                // preceding layout can belong to a different viewport; only
+                // a size change in this window should reveal its caret.
+                let viewport = view
+                    .document_scroll
+                    .as_ref()
+                    .and_then(|scroll| scroll(win, cx))
+                    .map(|(scroll, _, _)| scroll.bounds().size);
+                let resized = viewport.is_some_and(|size| {
+                    view.document_viewports
+                        .insert(win.window_handle().window_id(), size)
+                        .is_some_and(|last| last != size)
+                });
+                let reveal = view.reveal
+                    && view
+                        .reveal_window
+                        .is_none_or(|id| id == win.window_handle().window_id());
+                if (reveal || resized)
+                    && (view.focus.is_focused(win) || view.reference_popup.is_some())
+                {
                     view.reveal_in_document(&layout, win, cx);
                 }
                 view.scroll = layout.scroll();
                 view.table_scroll.clear();
                 view.table_scroll.extend(layout.table_scroll());
-                view.reveal = false;
+                if reveal {
+                    view.reveal = false;
+                    view.reveal_window = None;
+                }
                 view.layout = Some(layout);
             });
             if let Some(mut overlay) = overlay {
@@ -265,8 +316,10 @@ impl Editor {
     }
 
     fn reveal_in_document(&self, layout: &Layout, win: &mut Window, cx: &mut App) {
-        let Some((scroll, top_inset, bottom_inset)) =
-            self.document_scroll.as_ref().and_then(|scroll| scroll(cx))
+        let Some((scroll, top_inset, bottom_inset)) = self
+            .document_scroll
+            .as_ref()
+            .and_then(|scroll| scroll(win, cx))
         else {
             return;
         };
@@ -429,6 +482,7 @@ impl Editor {
         self.column = None;
         self.layout = None;
         self.reveal = !self.multiline;
+        self.reveal_window = None;
         self.selecting = false;
         self.resizing = None;
         self.hover_column = None;
@@ -443,6 +497,7 @@ impl Editor {
         self.reference_dismissed = false;
         self.layout = None;
         self.reveal = true;
+        self.reveal_window = Some(window.window_handle().window_id());
         self.column = None;
         window.notify_text_input_changed(&self.focus);
         cx.emit(EditorEvent::Change);
@@ -467,6 +522,7 @@ impl Editor {
         self.doc.selected = selection;
         self.doc.typing_mark = None;
         self.reveal = true;
+        self.reveal_window = Some(window.window_handle().window_id());
         window.notify_text_selection_changed(&self.focus);
         cx.notify();
     }
@@ -542,6 +598,7 @@ impl Editor {
     }
 
     fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        self.restore_window_layout(window);
         if event.keystroke.key == "escape" && (self.menu.cancel_drag() || self.resizing.is_some()) {
             self.resizing = None;
             cx.stop_propagation();
@@ -753,7 +810,8 @@ impl Editor {
     }
 
     fn press(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if self.task_hit(event.position, cx) {
+        self.restore_window_layout(window);
+        if self.task_hit(event.position, window, cx) {
             self.selecting = false;
             return;
         }
@@ -825,6 +883,7 @@ impl Editor {
     }
 
     fn release(&mut self, event: &gpui::MouseUpEvent, win: &mut Window, cx: &mut Context<Self>) {
+        self.restore_window_layout(win);
         self.selecting = false;
         if self.drop_block(win, cx) {
             return;
@@ -840,6 +899,7 @@ impl Editor {
     }
 
     fn drag(&mut self, event: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) {
+        self.restore_window_layout(window);
         if event.pressed_button == Some(MouseButton::Left) {
             if self.drag_block(event.position, cx) {
                 return;
@@ -878,6 +938,7 @@ impl Editor {
     }
 
     fn scroll(&mut self, event: &ScrollEvent, window: &mut Window, cx: &mut Context<Self>) {
+        self.restore_window_layout(window);
         if let Some(layout) = &self.layout {
             let mut delta = event.delta.pixel_delta(window.line_height());
             if layout.has_grids() && event.modifiers.shift && delta.x == px(0.) {
@@ -1065,9 +1126,10 @@ impl EntityInputHandler for Editor {
         &mut self,
         range: Range<usize>,
         _: Bounds<Pixels>,
-        _: &mut Window,
+        window: &mut Window,
         _: &mut Context<Self>,
     ) -> Vec<Bounds<Pixels>> {
+        self.restore_window_layout(window);
         self.layout.as_ref().map_or_else(Vec::new, |layout| {
             layout.fragments(from_utf16(self.doc.text.as_str(), range))
         })
@@ -1088,9 +1150,10 @@ impl EntityInputHandler for Editor {
     fn character_index_for_point(
         &mut self,
         position: Point<Pixels>,
-        _: &mut Window,
+        window: &mut Window,
         _: &mut Context<Self>,
     ) -> Option<usize> {
+        self.restore_window_layout(window);
         let index = self.layout.as_ref()?.hit(position).min(self.doc.text.len());
         Some(self.doc.text[..index].encode_utf16().count())
     }
@@ -1098,6 +1161,7 @@ impl EntityInputHandler for Editor {
 
 impl Render for Editor {
     fn render(&mut self, win: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.restore_window_layout(win);
         let editor = cx.entity();
         let measured = self.inline.is_some() || self.search || self.document_scroll.is_some();
         let surface = if measured {

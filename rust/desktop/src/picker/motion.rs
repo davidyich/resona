@@ -10,6 +10,7 @@ pub(super) type ExitView = Box<dyn Fn() -> Stateful<Div>>;
 
 /// Keep the entire rounded material under the options, including while
 /// reversing. Fading the backdrop itself exposes sharp text behind the menu.
+#[cfg(not(feature = "dock-filter"))]
 pub(super) fn surface(mut list: Stateful<Div>, amount: f32) -> (Div, Stateful<Div>) {
     // Grow the material within the existing padding. The labels stay at
     // their measured size, so opening never reflows a long option.
@@ -40,6 +41,7 @@ struct Windows(RefCell<HashMap<WindowId, HashMap<GlobalElementId, Presence>>>);
 
 impl Global for Windows {}
 
+#[cfg(not(feature = "dock-filter"))]
 fn windows(cx: &mut App) -> &Windows {
     if !cx.has_global::<Windows>() {
         cx.on_window_closed(|cx, id| {
@@ -89,7 +91,7 @@ impl Presence {
     }
 }
 
-pub(super) fn slot(id: ElementId, mut panel: Panel) -> Deferred {
+pub(super) fn slot(id: ElementId, panel: Panel) -> Deferred {
     let panel = canvas(
         move |bounds, win, cx| {
             let key = win.with_global_id(id, |key, _| key.clone());
@@ -99,58 +101,74 @@ pub(super) fn slot(id: ElementId, mut panel: Panel) -> Deferred {
                     (scroll.clone(), scroll)
                 })
             });
-            let exit_view = panel.exit_view.take();
-            let scroll = panel
-                .scroll
-                .take()
-                .or_else(|| default.as_ref().map(|scroll| scroll.handle.clone()));
-            let now = Instant::now();
-            let amount = {
-                let mut windows = windows(cx).0.borrow_mut();
-                let state = windows
-                    .entry(win.window_handle().window_id())
-                    .or_default()
-                    .entry(key.clone())
-                    .or_default();
-                state.seen = true;
-                let amount = state.sample(
-                    true,
-                    now,
-                    resona_platform::preferences::current().reduce_motion,
-                );
-                if state.animating() {
-                    win.request_animation_frame();
-                }
-                amount
-            };
-            let (mut menu, placement) = panel.layout(
-                bounds,
-                amount,
-                win,
-                cx,
-                default.as_ref().map(|scroll| (&scroll.handle, &scroll.bar)),
-            );
-            menu.prepaint_at(placement.origin, win, cx);
+            #[cfg(feature = "dock-filter")]
             {
-                let mut windows = windows(cx).0.borrow_mut();
-                let state = windows
-                    .get_mut(&win.window_handle().window_id())
-                    .and_then(|panels| panels.get_mut(&key))
-                    .expect("live popup presence was registered");
-                state.exit = exit_view.map(|view| {
-                    let scroll = scroll.map(|live| {
-                        let frozen = ScrollHandle::new();
-                        frozen.set_offset(live.offset());
-                        frozen
-                    });
-                    Rc::new(Exit {
-                        view,
-                        placement,
-                        scroll,
-                    })
-                });
+                let (mut menu, placement) = panel.layout(
+                    bounds,
+                    1.,
+                    win,
+                    cx,
+                    default.as_ref().map(|scroll| (&scroll.handle, &scroll.bar)),
+                );
+                menu.prepaint_at(placement.origin, win, cx);
+                menu
             }
-            menu
+            #[cfg(not(feature = "dock-filter"))]
+            {
+                let mut panel = panel;
+                let exit_view = panel.exit_view.take();
+                let scroll = panel
+                    .scroll
+                    .take()
+                    .or_else(|| default.as_ref().map(|scroll| scroll.handle.clone()));
+                let now = Instant::now();
+                let amount = {
+                    let mut windows = windows(cx).0.borrow_mut();
+                    let state = windows
+                        .entry(win.window_handle().window_id())
+                        .or_default()
+                        .entry(key.clone())
+                        .or_default();
+                    state.seen = true;
+                    let amount = state.sample(
+                        true,
+                        now,
+                        resona_platform::preferences::current().reduce_motion,
+                    );
+                    if state.animating() {
+                        win.request_animation_frame();
+                    }
+                    amount
+                };
+                let (mut menu, placement) = panel.layout(
+                    bounds,
+                    amount,
+                    win,
+                    cx,
+                    default.as_ref().map(|scroll| (&scroll.handle, &scroll.bar)),
+                );
+                menu.prepaint_at(placement.origin, win, cx);
+                {
+                    let mut windows = windows(cx).0.borrow_mut();
+                    let state = windows
+                        .get_mut(&win.window_handle().window_id())
+                        .and_then(|panels| panels.get_mut(&key))
+                        .expect("live popup presence was registered");
+                    state.exit = exit_view.map(|view| {
+                        let scroll = scroll.map(|live| {
+                            let frozen = ScrollHandle::new();
+                            frozen.set_offset(live.offset());
+                            frozen
+                        });
+                        Rc::new(Exit {
+                            view,
+                            placement,
+                            scroll,
+                        })
+                    });
+                }
+                menu
+            }
         },
         |_, mut menu, win, cx| menu.paint(win, cx),
     );
@@ -211,7 +229,10 @@ pub(super) fn exits() -> Deferred {
                                     .when_some(exit.scroll.as_ref(), |d, scroll| {
                                         d.track_scroll(scroll)
                                     });
+                                #[cfg(not(feature = "dock-filter"))]
                                 let (frame, list) = surface(list, amount);
+                                #[cfg(feature = "dock-filter")]
+                                let (frame, list) = (div(), list.opacity(amount));
                                 let mut menu = frame.child(list).into_any_element();
                                 menu.layout_as_root(
                                     size(AvailableSpace::MaxContent, AvailableSpace::MaxContent),

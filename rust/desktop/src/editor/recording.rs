@@ -114,6 +114,33 @@ pub(super) fn shifted(
 }
 
 impl Editor {
+    #[cfg(test)]
+    pub(crate) fn recording_geometry(
+        &self,
+    ) -> Option<(
+        gpui::Bounds<gpui::Pixels>,
+        gpui::Bounds<gpui::Pixels>,
+        gpui::Point<gpui::Pixels>,
+    )> {
+        let layout = self.layout.as_ref()?;
+        Some((
+            layout.viewport_bounds(),
+            layout.caret(self.doc.selected.head),
+            self.scroll,
+        ))
+    }
+
+    pub(crate) fn reveal_recording_caret(&mut self, win: &gpui::Window, cx: &mut Context<Self>) {
+        self.reveal = true;
+        self.reveal_window = Some(win.window_handle().window_id());
+        cx.notify();
+    }
+
+    pub(crate) fn focus_recording_end(&mut self, win: &mut gpui::Window, cx: &mut Context<Self>) {
+        self.focus.focus(win, cx);
+        self.move_to(self.doc.text.len(), false, win, cx);
+    }
+
     pub fn recording_disabled(&self, p: crate::style::Palette) -> gpui::Div {
         use gpui::ParentElement;
         if let Some(refs) = &self.refs {

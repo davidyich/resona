@@ -56,6 +56,48 @@ pub struct Media {
     sources: Sources,
 }
 
+impl Media {
+    /// A meeting with only system audio owns no microphone. Dictation then
+    /// has its own device, clock and writer, just as when no meeting is open.
+    fn dictation_parent(&self) -> Option<&Active> {
+        self.active.as_ref().filter(|a| {
+            a.live && !(a.kind == Kind::Meeting && a.input.as_ref().is_some_and(|s| !s.mic))
+        })
+    }
+
+    fn dictation_source(&self, mic_id: &str, start: Instant) -> audio::Result<Source> {
+        if let Some(parent) = self.dictation_parent() {
+            return follow::Follow::attach(&parent.control, start).map(Source::Follow);
+        }
+        Ok(Source::Live(
+            Kind::Dictation,
+            Selection {
+                mic_id: mic_id.into(),
+                ..Selection::default()
+            },
+        ))
+    }
+
+    fn attached_dictation(&self) -> Option<&Active> {
+        // Only Source::Follow borrows a live input instead of owning one.
+        self.dictation
+            .as_ref()
+            .filter(|d| d.live && d.input.is_none())
+    }
+
+    fn stop_primary(&self) {
+        if let Some(active) = &self.active {
+            let now = Instant::now();
+            if active.live
+                && let Some(dictation) = self.attached_dictation()
+            {
+                dictation.control.stop_at(now);
+            }
+            active.control.stop_at(now);
+        }
+    }
+}
+
 // Keep library extension fields in the saved manifest. Playback and speech
 // need only the four audio fields, even in a meeting with thousands of files.
 pub(crate) fn audio_tracks(tracks: &[resona_library::Track]) -> audio::Result<Vec<audio::Track>> {
@@ -101,8 +143,31 @@ fn store(
     lib.update(id, json!({"tracks":tracks,"duration":duration}))
 }
 
+fn dictation_model_issue(
+    lang: crate::Language,
+    resolved: audio::speech::Result<Option<PathBuf>>,
+) -> Option<String> {
+    match resolved {
+        Ok(Some(_)) => None,
+        Ok(None) => Some(
+            lang.t(
+                "Скачайте модель диктовки в настройках голоса.",
+                "Download a dictation model in Voice settings.",
+            )
+            .into(),
+        ),
+        Err(error) => Some(format!(
+            "{} {error}",
+            lang.t(
+                "Не удалось прочитать модель диктовки.",
+                "Could not read the dictation model.",
+            )
+        )),
+    }
+}
+
 impl Resona {
-    #[cfg(all(test, windows))]
+    #[cfg(all(test, any(windows, all(target_os = "macos", feature = "gpu-probe"))))]
     pub(crate) fn synthetic_recording(&mut self, cx: &mut Context<Self>) -> anyhow::Result<String> {
         let mut entry = Entry::new("meeting", "Meeting");
         entry.extra.insert("titleSource".into(), json!("default"));
@@ -298,6 +363,7 @@ impl Resona {
                         .rounded(px(20.))
                         .bg(p.popup_surface(8.))
                         .shadow(p.floating_shadow())
+                        .map(|d| crate::motion::popup(d, "drop-prompt", 0.5, 0.5, 0.018))
                         .role(Role::Status)
                         .aria_label(label)
                         .text_color(p.ink)
@@ -372,23 +438,8 @@ impl Resona {
         }
         let start = Instant::now();
         let l = self.lang;
-        let parent = self.media.active.as_ref().filter(|a| a.live);
-        if parent
-            .and_then(|a| a.input.as_ref())
-            .is_some_and(|s| !s.mic)
-        {
-            self.error = Some(
-                l.t(
-                    "Встреча записывается без микрофона.",
-                    "The meeting is recording without a microphone.",
-                )
-                .into(),
-            );
-            cx.notify();
-            return;
-        }
         #[cfg(target_os = "macos")]
-        if parent.is_none()
+        if self.media.dictation_parent().is_none()
             && self.phase == crate::Phase::Library
             && !self.require_inputs(true, false, cx)
         {
@@ -396,44 +447,28 @@ impl Resona {
         }
         let settings = self.profile.library.settings();
         let id = speech::selected(settings, Kind::Dictation);
-        if !matches!(self.profile.model_store().resolve(id), Ok(Some(_))) {
-            self.error = Some(
-                l.t(
-                    "Скачайте модель диктовки в настройках голоса.",
-                    "Download a dictation model in Voice settings.",
-                )
-                .into(),
-            );
+        if let Some(message) = dictation_model_issue(l, self.profile.model_store().resolve(id)) {
+            self.error = Some(message);
             cx.notify();
             return;
         }
-        let source = if let Some(active) = self.media.active.as_ref().filter(|a| a.live) {
-            match follow::Follow::attach(&active.control, start) {
-                Ok(follow) => Source::Follow(follow),
-                Err(_) => {
-                    self.error = Some(
-                        l.t(
-                            "Диктовка доступна, когда идёт запись с микрофона.",
-                            "Dictation is available while the microphone is recording.",
-                        )
-                        .into(),
-                    );
-                    cx.notify();
-                    return;
-                }
-            }
-        } else {
-            let mic_id = settings["micId"].as_str().unwrap_or_default().into();
-            Source::Live(
-                Kind::Dictation,
-                Selection {
-                    mic: true,
-                    mic_id,
-                    apps: vec![],
-                },
-            )
+        let mic_id = settings["micId"].as_str().unwrap_or_default();
+        let Ok(source) = self.media.dictation_source(mic_id, start) else {
+            self.error = Some(l.t(
+                "Микрофон записи пока недоступен. Возобновите запись или дождитесь переключения источника.",
+                "The recording microphone is unavailable. Resume recording or wait for the input to switch.",
+            ).into());
+            cx.notify();
+            return;
         };
         self.start_audio(Kind::Dictation, source, submit, hands_free, cx);
+    }
+
+    pub(crate) fn dictation_paused(&self) -> bool {
+        self.media
+            .dictation
+            .as_ref()
+            .is_some_and(|d| d.control.pause.load(Ordering::Acquire))
     }
 
     pub(crate) fn pause_dictation(&self) {
@@ -826,15 +861,7 @@ impl Resona {
     }
 
     fn stop_main(&self) {
-        if let Some(active) = &self.media.active {
-            let now = Instant::now();
-            if active.live
-                && let Some(dictation) = &self.media.dictation
-            {
-                dictation.control.stop_at(now);
-            }
-            active.control.stop_at(now);
-        }
+        self.media.stop_primary();
     }
     pub fn busy(&self) -> bool {
         self.media.active.is_some()
@@ -842,5 +869,70 @@ impl Resona {
             || self.is_dictating()
             || self.media.speech.busy()
             || self.media.sources.starting()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::dictation_model_issue;
+    use crate::Language;
+    use resona_audio::speech::{ModelId, ModelStore, SpeechError};
+    use std::{fs, io};
+
+    #[test]
+    fn dictation_model_check_reports_read_errors_separately() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let store = ModelStore::new(dir.path());
+        let model = ModelId::Gigaam4;
+        let spec = model.spec().unwrap();
+        let path = dir.path().join(&spec.filename);
+        for lang in [Language::Ru, Language::En] {
+            let missing = lang.t(
+                "Скачайте модель диктовки в настройках голоса.",
+                "Download a dictation model in Voice settings.",
+            );
+            assert_eq!(
+                dictation_model_issue(lang, store.resolve(model)).as_deref(),
+                Some(missing)
+            );
+            fs::write(&path, b"incomplete")?;
+            assert_eq!(
+                dictation_model_issue(lang, store.resolve(model)).as_deref(),
+                Some(missing)
+            );
+            fs::File::options()
+                .write(true)
+                .open(&path)?
+                .set_len(spec.bytes)?;
+            assert_eq!(
+                dictation_model_issue(lang, store.resolve(model)).as_deref(),
+                Some(missing)
+            );
+            // Sparse synthetic weights exercise availability only, never inference.
+            fs::write(&path, b"GGUF")?;
+            fs::File::options()
+                .write(true)
+                .open(&path)?
+                .set_len(spec.bytes)?;
+            assert!(dictation_model_issue(lang, store.resolve(model)).is_none());
+            for error in [
+                SpeechError::Io(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "synthetic access denied",
+                )),
+                SpeechError::Path,
+            ] {
+                let detail = error.to_string();
+                let issue = dictation_model_issue(lang, Err(error)).unwrap();
+                assert!(issue.starts_with(lang.t(
+                    "Не удалось прочитать модель диктовки.",
+                    "Could not read the dictation model.",
+                )));
+                assert!(issue.ends_with(&detail));
+                assert_ne!(issue, missing);
+            }
+            fs::remove_file(&path)?;
+        }
+        Ok(())
     }
 }

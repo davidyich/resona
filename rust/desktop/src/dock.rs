@@ -309,29 +309,20 @@ impl Resona {
             .when(!chat, |el| {
                 el.capture_key_down(cx.listener(Self::suggestion_key))
                     .children(self.suggestions(max_height, cx).map(|contents| {
-                        // The list floats above sharp rows. Fade its contents, but keep
-                        // the material at full strength whenever the popup is visible.
-                        let popup = move |contents: Div, time: f32| {
-                            let ease = |t| crate::motion::easing(t, 0.22, 0.8, 0.26);
+                        crate::motion::popup(
                             div()
                                 .relative()
                                 .w_full()
-                                .top(px(4. * (1. - ease(time))))
                                 .rounded(px(18.))
                                 .occlude()
-                                .when(time > 0., |el| el.bg(p.card).shadow(p.floating_shadow()))
-                                .child(contents.opacity(ease(time * (160. / 140.))))
-                        };
-                        if resona_platform::preferences::current().reduce_motion {
-                            return popup(contents, 1.).into_any_element();
-                        }
-                        contents
-                            .with_animation(
-                                "show-search-popup",
-                                Animation::new(std::time::Duration::from_millis(160)),
-                                popup,
-                            )
-                            .into_any_element()
+                                .bg(p.card)
+                                .shadow(p.floating_shadow())
+                                .child(contents),
+                            "search-results-popup",
+                            0.5,
+                            1.,
+                            0.045,
+                        )
                     }))
             })
             .when(chat, |el| el.child(self.chat_log(cx)))

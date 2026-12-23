@@ -513,6 +513,17 @@ fn windows_test_app_id(exe: &std::path::Path) -> String {
 fn main() -> anyhow::Result<()> {
     #[cfg(all(
         debug_assertions,
+        target_os = "macos",
+        not(test),
+        feature = "gpu-probe",
+        feature = "test-channel",
+        not(feature = "installed")
+    ))]
+    if std::env::args().nth(1).as_deref() == Some("--probe-native-overlays") {
+        return overlay::mac_probe::run();
+    }
+    #[cfg(all(
+        debug_assertions,
         not(test),
         feature = "gpu-probe",
         feature = "dock-filter",

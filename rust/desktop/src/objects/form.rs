@@ -799,19 +799,23 @@ impl Resona {
                 );
             }
             buttons = buttons.child(
-                p.button("delete", l.t("Удалить", "Delete"))
-                    .size(px(36.))
-                    .child(
-                        icon(include_bytes!("../../art/Trash2.svg"), 16.)
-                            .text_color(self.object_color("red")),
-                    )
-                    .on_click(cx.listener(move |app, _, _, cx| {
-                        if !app.can_leave_form(cx) {
-                            return;
-                        }
-                        app.objects.dialog = Some(Dialog::Delete(old.clone()));
-                        cx.notify()
-                    })),
+                p.danger_secondary(
+                    p.control("delete", l.t("Удалить объект", "Delete object")),
+                    true,
+                )
+                .tooltip(crate::appearance::hint(
+                    l.t("Удалить объект", "Delete object"),
+                    p,
+                ))
+                .size(px(36.))
+                .child(icon(include_bytes!("../../art/Trash2.svg"), 16.))
+                .on_click(cx.listener(move |app, _, _, cx| {
+                    if !app.can_leave_form(cx) {
+                        return;
+                    }
+                    app.objects.dialog = Some(Dialog::Delete(old.clone()));
+                    cx.notify()
+                })),
             );
         }
         if count > 0 {

@@ -1,5 +1,5 @@
 #![cfg(windows)]
-use resona_library::{Error, Keychain, Library, WindowsKeychain};
+use resona_library::{Error, ImportSource, Keychain, Library, WindowsKeychain, library_location};
 use serde_json::json;
 use std::{fs, path::Path, process::Command};
 
@@ -24,6 +24,46 @@ fn reference(temp: &Path, action: &str) {
         "Electron fixture failed: {}",
         String::from_utf8_lossy(&result.stderr)
     );
+}
+
+#[test]
+fn local_import_reopens_under_the_rust_profile() -> resona_library::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let electron = dir.path().join("Electron");
+    let profile = dir.path().join("Rust");
+    let source = electron.join("vault");
+    let previous = profile.join("vault");
+    let mut old = Library::open_writable(&source)?;
+    old.remember_location(&electron)?;
+    old.update_settings(json!({"uiLanguage":"ru"}))?;
+    let original = WindowsKeychain::for_profile(&electron)?;
+    old.enable_encryption(&original, None)?;
+    let recovery = old.library_password()?;
+    drop(old);
+    let state = fs::read(electron.join("Local State"))?;
+    let master = fs::read(source.join("master.key"))?;
+    let mut current = Library::open_writable(&previous)?;
+    current.remember_location(&profile)?;
+    drop(current);
+    let current = Library::open_exclusive(&previous, || Library::open_writable(&previous))?;
+    let selected = ImportSource::from_folder(&electron)?;
+    let original = WindowsKeychain::for_electron_import(&electron, &selected)?;
+    assert!(matches!(
+        original.encrypt_string("test"),
+        Err(Error::Changed)
+    ));
+    current.import_with_device_key(&profile, &selected, None, &original, |_| {
+        Ok(Box::new(WindowsKeychain::for_profile(&profile)?))
+    })?;
+    drop(current);
+    let root = library_location(&profile, None)?;
+    let copy = Library::open_with_keychain(&root, &WindowsKeychain::for_profile(&profile)?, false)?;
+    assert!(copy.encrypted() && !copy.recovered());
+    assert_eq!(copy.library_password()?.as_str(), recovery.as_str());
+    assert_ne!(fs::read(root.join("master.key"))?, master);
+    assert_eq!(fs::read(source.join("master.key"))?, master);
+    assert_eq!(fs::read(electron.join("Local State"))?, state);
+    Ok(())
 }
 
 #[test]

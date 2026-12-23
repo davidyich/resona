@@ -1,6 +1,7 @@
 mod board;
 mod editor;
 mod filters;
+mod mark;
 mod model;
 mod spaces;
 
@@ -28,6 +29,7 @@ pub struct Tasks {
     editor: Option<Form>,
     scroll: ScrollHandle,
     drag_scroll_pending: bool,
+    changes: Vec<mark::Change>,
 }
 
 impl Tasks {
@@ -194,6 +196,7 @@ impl Resona {
         let analyzing = self.analysis_ids().map(str::to_owned).collect();
         let lib = &mut self.profile.library;
         let list = statuses(lib.settings(), self.lang);
+        let mut transition = None;
         let result = lookup(lib, task, self.lang)
             .map(|(entry, index)| entry.objects[index].clone())
             .and_then(|mut data| {
@@ -202,11 +205,14 @@ impl Resona {
                 if target == list[current].id || !list.iter().any(|stage| stage.id == target) {
                     return Ok(());
                 }
+                transition = Some((list[current].id.as_str(), target));
                 apply_status(&mut data, target);
                 save_checked(lib, Some(task), Some(data), self.lang, &[], &analyzing)
             });
         if let Err(message) = result {
             self.error = Some(message);
+        } else if let Some((from, to)) = transition {
+            self.animate_task_status(task, from, to);
         }
         cx.notify();
     }
@@ -273,20 +279,15 @@ impl Resona {
             topic,
             status: status(topic, &list),
         };
-        self.task_checkbox(&item, &list[item.status], cx, |label, state, enabled| {
-            self.palette
-                .checkbox(("object-task-check", index), label, state, enabled)
-                .size(px(30.))
-                .flex_none()
-        })
+        self.task_checkbox(&item, &list[item.status], ("object-task-check", index), cx)
     }
 
     fn task_checkbox(
         &self,
         item: &Task<'_>,
         stage: &Status,
+        id: impl Into<ElementId>,
         cx: &Context<Self>,
-        checkbox: impl FnOnce(String, Toggled, bool) -> Stateful<Div>,
     ) -> Stateful<Div> {
         let l = self.lang;
         let lock = self.task_locked(item.entry);
@@ -300,13 +301,19 @@ impl Resona {
             "todo" => Toggled::False,
             _ => Toggled::Mixed,
         };
-        checkbox(label, state, !lock).when(!lock, |d| {
-            let key = item.id();
-            d.on_click(cx.listener(move |app, _, _, cx| {
-                cx.stop_propagation();
-                app.set_task_status(&key, None, cx)
-            }))
-        })
+        let key = item.id();
+        self.palette
+            .checkbox_frame(id, label.clone(), state, !lock)
+            .tooltip(crate::appearance::hint(label, self.palette))
+            .size(px(30.))
+            .flex_none()
+            .child(self.status_mark(&key, &stage.id, !lock))
+            .when(!lock, |d| {
+                d.on_click(cx.listener(move |app, _, _, cx| {
+                    cx.stop_propagation();
+                    app.set_task_status(&key, None, cx)
+                }))
+            })
     }
 
     fn task_card(&self, item: &Task<'_>, stage: &Status, cx: &Context<Self>) -> Stateful<Div> {
@@ -319,9 +326,7 @@ impl Resona {
         let title = string(item.topic, "title").to_owned();
         let done = item.topic["done"] == true;
         let check = self
-            .task_checkbox(item, stage, cx, |label, state, enabled| {
-                p.status_checkbox("task-check", label, state, enabled)
-            })
+            .task_checkbox(item, stage, "task-check", cx)
             .when(!board, |d| d.mt(px(-6.)));
         let metadata = if board {
             board::metadata(item, l, p)
@@ -392,6 +397,10 @@ impl Resona {
             });
         let delete = p
             .control("remove-task", l.t("Удалить задачу", "Delete task"))
+            .tooltip(crate::appearance::hint(
+                l.t("Удалить задачу", "Delete task"),
+                p,
+            ))
             .size(px(30.))
             .when(board, |d| d.w(px(26.)).rounded(px(5.)))
             .flex_none()

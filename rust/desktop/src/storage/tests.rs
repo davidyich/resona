@@ -15,6 +15,114 @@ use std::path::Path;
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
 #[test]
+#[ignore = "requires an isolated, catalog-verified GigaAM v4 in .artifacts/models"]
+fn installed_electron_model_is_available_to_dictation_after_restart() -> Result<()> {
+    use resona_audio::{Kind, speech::ModelId};
+    use std::{fs, sync::atomic::AtomicBool};
+    let id = ModelId::Gigaam4;
+    let filename = &id.spec().unwrap().filename;
+    let temp = tempfile::tempdir()?;
+    let base = temp.path().canonicalize()?;
+    let electron = base.join("Electron");
+    let destination = base.join("Rust");
+    fs::create_dir_all(electron.join("models"))?;
+    let old_model = electron.join("models").join(filename);
+    fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../.artifacts/models")
+            .join(filename),
+        &old_model,
+    )?;
+    let mut old = Library::open_writable(electron.join("vault"))?;
+    old.remember_location(&electron)?;
+    old.update_settings(
+        serde_json::json!({"dictation":"gigaam4", "dictationChosen":true, "listen":true}),
+    )?;
+    old.put(Entry::new("note", "Synthetic recording"))?;
+    drop(old);
+    let launch = || Profile::load_with_args([format!("--user-data-dir={}", destination.display())]);
+    let mut app = launch()?;
+    let source = source::discover(&electron, &destination, app.library.root())?
+        .context("missing library")?;
+    let upgrade =
+        source::upgrade(&source, Some(electron), &destination).context("missing profile")?;
+    source::import_local(
+        &mut app.library,
+        &destination,
+        &source,
+        &upgrade,
+        None,
+        None,
+        false,
+    )?;
+    drop(app);
+    let app = launch()?;
+    ensure!(old_model.is_file());
+    let selected = crate::speech::selected(app.library.settings(), Kind::Dictation);
+    ensure!(selected == id);
+    let store = app.model_store();
+    ensure!(store.fallback_dir().is_none());
+    let path = store
+        .verified(selected, &AtomicBool::new(false))?
+        .context("model not transferred")?;
+    ensure!(path == app.models().join(filename));
+    ensure!(store.resolve(selected)?.as_deref() == Some(path.as_path()));
+    Ok(())
+}
+
+#[test]
+fn confirmed_upgrade_restores_plain_settings_and_preserves_a_new_recording() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path().canonicalize()?;
+    let electron = root.join("Electron");
+    let profile = root.join("Rust");
+    let previous = profile.join("vault");
+    let mut old = Library::open_writable(&electron.join("vault"))?;
+    old.remember_location(&electron)?;
+    old.put(Entry::new("note", "Earlier recording"))?;
+    old.update_settings(serde_json::json!({
+        "dictation": "parakeet", "repo":"example/archive", "autoSync":true,
+        "encrypted": false, "keys":{"token":"synthetic-token"}, "listen":true,
+        "hotkey":"Control+Alt", "cliEnabled":true
+    }))?;
+    drop(old);
+    let mut library = Library::open_writable(&previous)?;
+    library.remember_location(&profile)?;
+    drop(library);
+    let mut library = Library::open_exclusive(&previous, || Library::open_writable(&previous))?;
+    let source = source::discover(&electron, &profile, &previous)?.context("missing source")?;
+    let upgrade =
+        source::upgrade(&source, Some(electron.clone()), &profile).context("missing upgrade")?;
+    ensure!(!upgrade.use_device && !upgrade.can_complete);
+    let setup = serde_json::json!({"onboarded":true, "modelsReviewed":true});
+    source::import_local(
+        &mut library,
+        &profile,
+        &source,
+        &upgrade,
+        Some(&setup),
+        None,
+        false,
+    )?;
+    drop(library);
+    let imported = resona_library::library_location(&profile, None)?;
+    let mut copy = Library::open_exclusive(&imported, || Library::open_writable(&imported))?;
+    ensure!(copy.settings()["keys"]["token"] == "synthetic-token");
+    ensure!(copy.settings()["autoSync"] == true && copy.settings()["dictation"] == "parakeet");
+    ensure!(copy.settings()["cliEnabled"] != true && copy.settings()["onboarded"] == true);
+    let new = Entry::new("note", "After the upgrade");
+    let id = new.id.clone();
+    copy.put(new)?;
+    let retry = source::upgrade(&source, Some(electron), &profile).context("missing retry")?;
+    ensure!(retry.can_complete);
+    source::import_local(&mut copy, &profile, &source, &retry, None, None, true)?;
+    ensure!(
+        resona_library::library_location(&profile, None)? == imported && copy.get(&id).is_some()
+    );
+    Ok(())
+}
+
+#[test]
 fn discovers_the_relocated_protected_library_and_rejects_stale_pointer() -> Result<()> {
     use std::fs;
 
@@ -41,6 +149,22 @@ fn discovers_the_relocated_protected_library_and_rejects_stale_pointer() -> Resu
     let found = source::discover(&electron, &profile, &current)?.context("missing library")?;
     ensure!(found.root() == relocated.canonicalize()?);
     ensure!(found.protected());
+    let upgrade = |source: &ImportSource| source::upgrade(source, Some(electron.clone()), &profile);
+    ensure!(
+        !upgrade(&found)
+            .context("missing password fallback")?
+            .use_device
+    );
+    fs::write(relocated.join("master.key"), b"synthetic envelope")?;
+    ensure!(upgrade(&found).context("missing upgrade")?.use_device);
+    ensure!(source::upgrade(&found, None, &profile).is_none());
+    let other = temp.path().join("unrelated");
+    fs::create_dir_all(&other)?;
+    for file in [".resona-library", "settings.box", "master.key"] {
+        fs::copy(relocated.join(file), other.join(file))?;
+    }
+    let selected = source::selected(&other, &profile, &current)?;
+    ensure!(upgrade(&selected).is_none());
     ensure!(fs::read(&pointer)? == location);
     ensure!(fs::read(relocated.join("settings.box"))? == b"synthetic protected settings");
 
@@ -52,10 +176,16 @@ fn discovers_the_relocated_protected_library_and_rejects_stale_pointer() -> Resu
         source::discover(&electron, &profile, &current),
         Err(resona_library::Error::Changed)
     ));
+    ensure!(upgrade(&found).is_none());
 
     fs::remove_file(pointer)?;
     let found = source::discover(&electron, &profile, &current)?.context("missing legacy vault")?;
     ensure!(found.root() == legacy.canonicalize()? && !found.protected());
+    ensure!(!upgrade(&found).context("missing plain upgrade")?.use_device);
+    fs::write(legacy.join("master.key"), b"synthetic envelope")?;
+    let older = ImportSource::from_folder(&legacy)?;
+    ensure!(upgrade(&older).context("missing vault upgrade")?.use_device);
+    ensure!(!legacy.join(".resona-library").exists());
     Ok(())
 }
 
@@ -219,6 +349,29 @@ async fn protected_import_dialog(
                 app.profile
                     .library
                     .update_settings(json!({"theme":theme, "glass":glass}))?;
+                let upgrade = source::upgrade(
+                    &source,
+                    dir.parent().map(Path::to_owned),
+                    app.profile.path(),
+                )
+                .context("missing local vault")?;
+                ensure!(upgrade.use_device);
+                app.present_storage_with_device(
+                    Operation::Import(source.clone()),
+                    Some(upgrade),
+                    cx,
+                );
+                ensure!(
+                    app.storage.password.is_none(),
+                    "asked for a password before device unlock"
+                );
+                cx.notify();
+                Ok(())
+            })?;
+            win.draw(cx).clear(cx);
+            press("escape", win, cx)?;
+            root.update(cx, |app, cx| -> Result<()> {
+                ensure!(app.storage.upgrade.is_none());
                 app.present_storage(Operation::Import(source.clone()), cx);
                 cx.notify();
                 Ok(())

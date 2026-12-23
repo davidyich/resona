@@ -257,7 +257,17 @@ fn microphones() -> audio::Result<Vec<Microphone>> {
 }
 
 impl Resona {
-    #[cfg(all(test, windows))]
+    #[cfg(any(
+        all(test, windows),
+        all(
+            debug_assertions,
+            target_os = "macos",
+            not(test),
+            feature = "gpu-probe",
+            feature = "test-channel",
+            not(feature = "installed")
+        )
+    ))]
     pub(crate) fn fixture_sources(&mut self, open: bool, cx: &mut Context<Self>) {
         self.media.sources.dismiss();
         if open {
@@ -540,7 +550,7 @@ impl Resona {
                 self.close_audio_sources(cx);
                 return;
             }
-            if !next.accepts(kind, self.is_dictating()) {
+            if !next.accepts(kind, self.media.attached_dictation().is_some()) {
                 self.error = Some(
                     self.lang
                         .t(
@@ -570,7 +580,7 @@ impl Resona {
                     };
                     if active.input.as_ref() == Some(&next) {
                         app.media.sources.dismiss_for(&id);
-                    } else if (!next.accepts(kind, app.is_dictating())
+                    } else if (!next.accepts(kind, app.media.attached_dictation().is_some())
                         || active.control.request(next).is_err())
                         && !app.media.sources.retry(&id)
                     {
@@ -981,66 +991,76 @@ impl Resona {
                 include_bytes!("../../art/MicOff.svg").as_slice()
             };
             let parent = body.child(
-                div()
-                    .flex()
-                    .gap(px(6.))
-                    .items_center()
-                    .mt_auto()
-                    .child(
-                        p.button("record-mic-menu", l.t("Микрофон", "Microphone"))
-                            .track_focus(&s.mic_trigger)
-                            .aria_expanded(s.choosing_mic())
-                            .aria_value(current.clone())
-                            .h(px(34.))
-                            .flex_1()
-                            .min_w_0()
-                            .px(px(8.))
-                            .bg(p.secondary)
-                            .child(icon(glyph, 15.).text_color(p.muted))
-                            .child(div().truncate().flex_1().min_w_0().child(
-                                if selected_index == Some(0) {
-                                    l.t("По умолчанию", "System default").to_owned()
-                                } else {
-                                    current
-                                },
-                            ))
-                            .child(crate::picker::chevron(s.choosing_mic(), p.muted))
-                            .when(!s.saving, |el| {
-                                el.on_click(cx.listener(move |app, _, win, cx| {
-                                    if let Some(p) = &mut app.media.sources.picker {
-                                        p.show_mics(count, selected_index.unwrap_or(0), win, cx);
-                                        cx.notify();
-                                    }
-                                }))
-                                .on_key_down(cx.listener(
-                                    move |app, ev: &KeyDownEvent, win, cx| {
-                                        let index = match ev.keystroke.key.as_str() {
-                                            "up" => count - 1,
-                                            "down" => 0,
-                                            _ => return,
-                                        };
-                                        if let Some(p) = &mut app.media.sources.picker {
-                                            p.show_mics(count, index, win, cx);
-                                            cx.stop_propagation();
-                                            cx.notify();
-                                        }
+                self.appearance.observe(
+                    "source-menu-controls",
+                    div()
+                        .flex()
+                        .gap(px(6.))
+                        .items_center()
+                        .mt_auto()
+                        .child(
+                            p.button("record-mic-menu", l.t("Микрофон", "Microphone"))
+                                .track_focus(&s.mic_trigger)
+                                .aria_expanded(s.choosing_mic())
+                                .aria_value(current.clone())
+                                .h(px(34.))
+                                .flex_1()
+                                .min_w_0()
+                                .px(px(8.))
+                                .bg(p.secondary)
+                                .child(icon(glyph, 15.).text_color(p.muted))
+                                .child(div().truncate().flex_1().min_w_0().child(
+                                    if selected_index == Some(0) {
+                                        l.t("По умолчанию", "System default").to_owned()
+                                    } else {
+                                        current
                                     },
                                 ))
-                            }),
-                    )
-                    .child(
-                        p.primary(p.control("record-input-save", done), !s.saving)
-                            .h(px(34.))
-                            .px(px(12.))
-                            .child(if s.saving {
-                                l.t("Переключение…", "Switching…")
-                            } else {
-                                done
-                            })
-                            .when(!s.saving, |el| {
-                                el.on_click(cx.listener(|app, _, _, cx| app.select_input(None, cx)))
-                            }),
-                    ),
+                                .child(crate::picker::chevron(s.choosing_mic(), p.muted))
+                                .when(!s.saving, |el| {
+                                    el.on_click(cx.listener(move |app, _, win, cx| {
+                                        if let Some(p) = &mut app.media.sources.picker {
+                                            p.show_mics(
+                                                count,
+                                                selected_index.unwrap_or(0),
+                                                win,
+                                                cx,
+                                            );
+                                            cx.notify();
+                                        }
+                                    }))
+                                    .on_key_down(
+                                        cx.listener(move |app, ev: &KeyDownEvent, win, cx| {
+                                            let index = match ev.keystroke.key.as_str() {
+                                                "up" => count - 1,
+                                                "down" => 0,
+                                                _ => return,
+                                            };
+                                            if let Some(p) = &mut app.media.sources.picker {
+                                                p.show_mics(count, index, win, cx);
+                                                cx.stop_propagation();
+                                                cx.notify();
+                                            }
+                                        }),
+                                    )
+                                }),
+                        )
+                        .child(
+                            p.primary(p.control("record-input-save", done), !s.saving)
+                                .h(px(34.))
+                                .px(px(12.))
+                                .child(if s.saving {
+                                    l.t("Переключение…", "Switching…")
+                                } else {
+                                    done
+                                })
+                                .when(!s.saving, |el| {
+                                    el.on_click(
+                                        cx.listener(|app, _, _, cx| app.select_input(None, cx)),
+                                    )
+                                }),
+                        ),
+                ),
             );
             // Both native islands and regular popups keep the application
             // selection mounted. The device menu occupies no layout space.
@@ -1075,10 +1095,8 @@ impl Resona {
                                 .shadow(p.floating_shadow())
                                 .occlude()
                                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                                .child(crate::motion::reveal_option(
-                                    "mic-options",
-                                    devices.min_h_0(),
-                                )),
+                                .map(|d| crate::motion::popup(d, "mic-options", 0., 1., 0.055))
+                                .child(devices.min_h_0()),
                         ),
                 )
             })
@@ -1094,6 +1112,15 @@ impl Resona {
                     .child(
                         div()
                             .id("mini-sources")
+                            .map(|d| {
+                                crate::motion::popup(
+                                    d,
+                                    "mini-menu",
+                                    1.,
+                                    if self.windows.below { 0. } else { 1. },
+                                    crate::motion::ACCESSORY_SHRINK,
+                                )
+                            })
                             .role(Role::Dialog)
                             .aria_label(title)
                             .on_mouse_down_out(cx.listener(|app, _, win, cx| {
@@ -1116,6 +1143,7 @@ impl Resona {
                     div().max_h(relative(0.94)),
                     div()
                         .id("audio-source-popup")
+                        .map(|d| crate::motion::popup(d, "audio-source-popup-motion", 0., 1., 0.05))
                         .role(Role::Dialog)
                         .aria_label(title)
                         .rounded(px(16.))

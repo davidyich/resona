@@ -1,4 +1,4 @@
-# Install Resona 0.3.1
+# Install Resona 0.3.2
 
 [Русский](INSTALL.ru.md) · [Guide](GUIDE.md) · [Руководство](GUIDE.ru.md)
 
@@ -26,26 +26,34 @@ In Resona 0.2.5, click the version in the sidebar or choose **Check for updates*
 - **Portable Windows copy**. Choose **Open ZIP**, extract the entire archive to a new folder and run **resona.exe**.
 - **Mac**. Choose **Open disk image**, drag Resona to Applications, confirm replacement and reopen the app.
 
-You can also [download 0.3.1 directly](https://github.com/davidyich/resona/releases/tag/rust-v0.3.1). Both paths use the same Rust packages. Quit [Resona 0.2.5](https://github.com/davidyich/resona/releases/tag/v0.2.5) completely before importing. The two versions use separate profiles.
+You can also [download 0.3.2 directly](https://github.com/davidyich/resona/releases/tag/rust-v0.3.2). Both paths use the same Rust packages. Quit [Resona 0.2.5](https://github.com/davidyich/resona/releases/tag/v0.2.5) completely before importing. The two versions use separate profiles.
 
-Choose **Import from Resona 0.2.5** on the welcome screen. You can also use **Settings → Data → Resona 0.2.5 library → Import…** and select the old library or profile folder. Check the source, make room for a copy and enter the old library password if prompted. Resona reopens with the copy. The original remains in place. To switch back to a library you used in the Rust app, open **Previous library** in Data settings.
+On first launch of the Rust version, choose **Import from Resona 0.2.5**. Later, use **Settings → Data → Resona 0.2.5 library → Import…**. Check the detected folder and choose **Create copy**. The previous app’s recordings and files stay in place.
 
-Check your recordings and attachments. Download any speech models you need and enter your API keys again. Reconnect to the **existing** GitHub or Cloudflare archive with its credentials to resume sync. Turn schedules back on as needed. Keep the old copy offline while using the new one.
+If Resona finds your previous profile on this computer, it transfers your preferences, verified speech models, AI keys and archive connection along with the library. Automatic sync resumes after restart if previously enabled. You’ll need disk space for the copies of the models. Compatible files won’t download again.
+
+Encrypted copies stay encrypted. On Mac, allow Keychain access. On Windows, use the same user account. If the device key is unavailable, enter the library password. You can copy it in **Settings → Data** in the previous app. Save it in a password manager in case you switch computers.
+
+If you already imported your library, choose **Settings and models only**. Resona restores recording and dictation preferences and adds missing models and keys while keeping your new recordings and current archive connection.
+
+Choose **Another folder…** to import a different library. For a standalone folder, enter the password if the library is encrypted, re-enter your service keys and set up sync and schedules manually.
+
+The original stays in its folder. You can reopen your previous library under **Settings → Data**. Keep sync off in the old app while using the copy.
 
 ## Download and build origin
 
-Open the public [Resona releases](https://github.com/davidyich/resona/releases) page and expand **Assets** for version **0.3.1**. Downloading, installing, and checking for updates do not require a GitHub account, a token, Git, or GitHub CLI. Use the **Source code** archives to build the application yourself.
+Open the public [Resona releases](https://github.com/davidyich/resona/releases) page and expand **Assets** for version **0.3.2**. Downloading, installing, and checking for updates do not require a GitHub account, a token, Git, or GitHub CLI. Use the **Source code** archives to build the application yourself.
 
 Choose the package for your computer.
 
 | Computer                      | Package                           |
 | ----------------------------- | --------------------------------- |
-| Windows x64, installer        | `Resona-Setup-0.3.1-win-x64.exe` |
-| Windows x64, portable copy    | `Resona-0.3.1-win-x64.zip`       |
-| Apple Silicon Mac, disk image | `Resona-0.3.1-mac-arm64.dmg`     |
-| Apple Silicon Mac, archive    | `Resona-0.3.1-mac-arm64.zip`     |
+| Windows x64, installer        | `Resona-Setup-0.3.2-win-x64.exe` |
+| Windows x64, portable copy    | `Resona-0.3.2-win-x64.zip`       |
+| Apple Silicon Mac, disk image | `Resona-0.3.2-mac-arm64.dmg`     |
+| Apple Silicon Mac, archive    | `Resona-0.3.2-mac-arm64.zip`     |
 
-Compare the SHA-256 of your download with [SHA256SUMS.txt](https://github.com/davidyich/resona/releases/download/rust-v0.3.1/SHA256SUMS.txt). Use `Get-FileHash` in PowerShell or `shasum -a 256` in Terminal on Mac.
+Compare the SHA-256 of your download with [SHA256SUMS.txt](https://github.com/davidyich/resona/releases/download/rust-v0.3.2/SHA256SUMS.txt). Use `Get-FileHash` in PowerShell or `shasum -a 256` in Terminal on Mac.
 
 Resona is not yet signed by a trusted publisher. Windows may show an unknown-publisher notice. Mac builds use a local signature and are not notarized by Apple. Follow the platform steps below for the package you downloaded from the release page.
 
@@ -67,9 +75,9 @@ Use a Mac with an **M-series processor** and **macOS 13 or later**. Open the **D
 
 ### Gatekeeper
 
-If Resona opens, continue to permissions below. Version 0.3.1 uses a persistent self-signed certificate. Apple has not notarized the app, so macOS may say it cannot verify Resona when you first open it.
+If Resona opens, continue to permissions below. Version 0.3.2 uses a persistent self-signed certificate. Apple has not notarized the app, so macOS may say it cannot verify Resona when you first open it.
 
-1. Make sure the package came from the [0.3.1 release](https://github.com/davidyich/resona/releases/tag/rust-v0.3.1). In the warning that Apple cannot verify the app, click **Done**.
+1. Make sure the package came from the [0.3.2 release](https://github.com/davidyich/resona/releases/tag/rust-v0.3.2). In the warning that Apple cannot verify the app, click **Done**.
 2. Open **Apple menu → System Settings → Privacy & Security**. Scroll down to **Security** and find the message about **Resona** being blocked.
 3. Click **Open Anyway**. Use Touch ID or your Mac password if prompted. When the warning appears again, click **Open**.
 4. If the button is missing, try opening **Resona** from **Applications** again and return to this settings pane right away.

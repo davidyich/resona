@@ -7,10 +7,12 @@ use gpui::{
 use std::time::Instant;
 
 impl Editor {
-    fn task_viewport(&self, layout: &super::Layout, cx: &App) -> Bounds<Pixels> {
+    fn task_viewport(&self, layout: &super::Layout, win: &Window, cx: &App) -> Bounds<Pixels> {
         let visible = layout.viewport_bounds();
-        let Some((scroll, top, bottom)) =
-            self.document_scroll.as_ref().and_then(|scroll| scroll(cx))
+        let Some((scroll, top, bottom)) = self
+            .document_scroll
+            .as_ref()
+            .and_then(|scroll| scroll(win, cx))
         else {
             return visible;
         };
@@ -20,9 +22,9 @@ impl Editor {
         visible.intersect(&viewport)
     }
 
-    pub(super) fn task_hit(&self, position: Point<Pixels>, cx: &App) -> bool {
+    pub(super) fn task_hit(&self, position: Point<Pixels>, win: &Window, cx: &App) -> bool {
         self.layout.as_ref().is_some_and(|layout| {
-            let viewport = self.task_viewport(layout, cx);
+            let viewport = self.task_viewport(layout, win, cx);
             viewport.contains(&position)
                 && layout
                     .task_controls(viewport)
@@ -56,6 +58,7 @@ impl Editor {
     pub(super) fn task_controls(
         &mut self,
         layout: &super::Layout,
+        win: &Window,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
         let lang = self.markdown_lang?;
@@ -64,7 +67,7 @@ impl Editor {
             return None;
         }
         let md = self.doc.source.as_ref()?;
-        let viewport = self.task_viewport(layout, cx);
+        let viewport = self.task_viewport(layout, win, cx);
         let (left, _, vertical) = self.markdown_insets();
         let origin = layout.viewport_bounds().origin - point(left, vertical);
         let p = layout.task_palette();
@@ -167,7 +170,12 @@ pub(crate) fn task_face(p: Palette, checked: bool) -> impl IntoElement {
                 })
             });
             let radius = px(4.);
-            win.paint_quad(fill(bounds, p.active).corner_radii(radius));
+            win.paint_quad(
+                fill(bounds, p.active)
+                    .corner_radii(radius)
+                    .border_widths(px(1.))
+                    .border_color(p.muted.opacity(0.82 * (1. - amount))),
+            );
             if amount > 0. {
                 let alpha = if p.glass { 0.88 } else { 1. };
                 win.paint_quad(fill(bounds, p.accent.opacity(amount * alpha)).corner_radii(radius));

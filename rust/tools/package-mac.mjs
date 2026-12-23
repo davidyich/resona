@@ -113,6 +113,7 @@ function stageMetal(cross) {
     'gpui-core.patch',
     'gpui-metal.patch',
     'scroll-effects.rs',
+    'popup-motion.rs',
     'effects.rs',
     'metal-effects.rs',
     'metal-effects.metal',
@@ -165,6 +166,7 @@ function prepareMetal(stage, tools, sources, cross) {
     run('git', 'apply', '--no-index', '--directory=' + dir + '/' + part, join(tools, patch + '.patch'))
   }
   copy(join(tools, 'scroll-effects.rs'), join(core, 'src/resona.rs'))
+  copy(join(tools, 'popup-motion.rs'), join(core, 'src/resona_popup.rs'))
   for (const file of ['effects.rs', 'metal-effects.rs', 'metal-tests.rs', 'metal-region.rs'])
     copy(join(tools, file), join(apple, 'src', file))
   appendFileSync(

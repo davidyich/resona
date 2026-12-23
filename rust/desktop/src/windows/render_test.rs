@@ -189,9 +189,13 @@ fn native_compact() -> Result<()> {
                                 })?;
                             if rec && menu {
                                 // Exercise the real child hit area, above the live recording.
-                                popup.update(cx, |_, win, cx| {
-                                    crate::compact::render_test::click(142., 280., win, cx);
-                                })?;
+                                let trigger = popup.update(cx, |_, win, cx| -> Result<_> {
+                                    let point = owner.read(cx).appearance
+                                        .observed_bounds("source-menu-controls", 0)
+                                        .context("missing microphone trigger")?.center();
+                                    crate::compact::render_test::click(point.x.into(), point.y.into(), win, cx);
+                                    Ok(point)
+                                })??;
                                 wait(cx, 180).await;
                                 popup.update(cx, |_, win, cx| -> Result<()> {
                                     let app = owner.read(cx);
@@ -211,7 +215,7 @@ fn native_compact() -> Result<()> {
                                         "Back must close just the microphone list");
                                     win.dispatch_event(gpui::PlatformInput::MouseUp(gpui::MouseUpEvent {
                                         button: gpui::MouseButton::Navigate(gpui::NavigationDirection::Back),
-                                        position: gpui::point(gpui::px(142.), gpui::px(280.)),
+                                        position: trigger,
                                         ..Default::default()
                                     }), cx);
                                     ensure!(!owner.read(cx).audio_sources_open(), "mouse Back did not close the parent");

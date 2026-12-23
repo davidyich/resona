@@ -279,7 +279,7 @@ impl Resona {
             .unwrap_or_else(|| type_label(string(&topic["type"]), self.lang == Language::Ru, false))
             .into()
     }
-    fn object_color(&self, name: &str) -> Hsla {
+    pub(crate) fn object_color(&self, name: &str) -> Hsla {
         let pair = match name {
             "gray" => (0x62646b, 0xb2b4bc),
             "red" => (0xce3844, 0xff767e),
@@ -795,7 +795,7 @@ impl Resona {
                 .absolute()
                 .inset_0()
                 .occlude()
-                .when(!anchored, |d| d.bg(p.scrim()))
+                .when(!anchored, |d| d.bg(p.scrim()).map(crate::motion::shade))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -1237,7 +1237,7 @@ impl Resona {
                     .items_center()
                     .gap(px(12.))
                     .when(task, |row| {
-                        row.child(self.object_task_checkbox(e, topic, i, cx).size(px(32.)))
+                        row.child(self.object_task_checkbox(e, topic, i, cx))
                     })
                     .child(
                         p.control(("object", i), title.clone())

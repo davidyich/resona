@@ -146,6 +146,7 @@ impl Resona {
                 .justify_center()
                 .occlude()
                 .bg(self.palette.scrim())
+                .map(crate::motion::shade)
                 .p(px(16.))
                 .on_mouse_down(
                     MouseButton::Left,

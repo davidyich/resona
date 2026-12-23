@@ -11,20 +11,20 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/davidyich/resona/releases/download/rust-v0.3.1/Resona-0.3.1-mac-arm64.dmg"><img src="assets/download-macos.png" width="230" alt="Скачать для macOS на Apple Silicon"></a>
+  <a href="https://github.com/davidyich/resona/releases/download/rust-v0.3.2/Resona-0.3.2-mac-arm64.dmg"><img src="assets/download-macos.png" width="230" alt="Скачать для macOS на Apple Silicon"></a>
   &nbsp;
-  <a href="https://github.com/davidyich/resona/releases/download/rust-v0.3.1/Resona-Setup-0.3.1-win-x64.exe"><img src="assets/download-windows.png" width="230" alt="Скачать для Windows x64"></a>
+  <a href="https://github.com/davidyich/resona/releases/download/rust-v0.3.2/Resona-Setup-0.3.2-win-x64.exe"><img src="assets/download-windows.png" width="230" alt="Скачать для Windows x64"></a>
 </p>
 <p align="center">
-  <a href="https://github.com/davidyich/resona/releases/tag/rust-v0.3.1"><b>Resona 0.3.1</b></a> ·
-  <a href="https://github.com/davidyich/resona/releases/download/rust-v0.3.1/Resona-0.3.1-mac-arm64.zip">macOS ZIP</a> ·
-  <a href="https://github.com/davidyich/resona/releases/download/rust-v0.3.1/Resona-0.3.1-win-x64.zip">Переносная версия Windows</a> ·
-  <a href="https://github.com/davidyich/resona/releases/download/rust-v0.3.1/SHA256SUMS.txt">SHA-256</a>
+  <a href="https://github.com/davidyich/resona/releases/tag/rust-v0.3.2"><b>Resona 0.3.2</b></a> ·
+  <a href="https://github.com/davidyich/resona/releases/download/rust-v0.3.2/Resona-0.3.2-mac-arm64.zip">macOS ZIP</a> ·
+  <a href="https://github.com/davidyich/resona/releases/download/rust-v0.3.2/Resona-0.3.2-win-x64.zip">Переносная версия Windows</a> ·
+  <a href="https://github.com/davidyich/resona/releases/download/rust-v0.3.2/SHA256SUMS.txt">SHA-256</a>
 </p>
 <p align="center">
   <a href="INSTALL.ru.md">Установка и обновление</a> ·
   <a href="GUIDE.ru.md">Руководство</a> ·
-  <a href="releases/v0.3.1.md#русский">Что нового</a> ·
+  <a href="releases/v0.3.2.md#русский">Что нового</a> ·
   <a href="#архив-electron">Архив Electron</a> ·
   <a href="#документация">Вся документация</a>
 </p>
@@ -36,13 +36,13 @@
 **Уже пользуетесь Resona 0.2.5?** Нажмите на номер версии в боковой панели и выберите **Скачать**. [Как перейти на Rust и перенести библиотеку](INSTALL.ru.md#переход-с-electron).
 
 <!-- latest-release -->
-## Последние изменения · 0.3.1
+## Последние изменения · 0.3.2
 
-- **Resona 0.2.5 на Electron** теперь предлагает последнюю версию на Rust прямо в приложении. Можно перенести копию библиотеки с записями и вложениями. Оригинал останется на месте. Синхронизацию нужно подключить заново, а ключи API ввести ещё раз.
-- На Mac и в установленной версии для Windows следующие обновления можно поставить кнопкой **«Обновить и перезапустить»**. При переходе с 0.2.5 или 0.3.0 на Mac ещё один раз нужно заменить приложение вручную. Архив переносной версии Windows по-прежнему нужно распаковывать.
-- На Mac Resona хранит предыдущую копию, пока не откроется новая версия. Если macOS не даст её запустить, Resona вернёт прежнюю версию.
+- **При переходе с Electron** на том же компьютере Resona переносит совместимые речевые модели, настройки, ключи ИИ и подключение к GitHub или Cloudflare. Если доступен системный ключ, зашифрованная копия откроется без ввода пароля. Иначе понадобится пароль библиотеки.
+- **Во время встречи можно диктовать в другом приложении.** Если микрофон встречи выключен, его использует только диктовка. Обе записи можно ставить на паузу и останавливать независимо.
+- Resona запоминает размер компактного окна встречи. В обоих окнах записи название и заметки прокручиваются вместе, а вложения и кнопки остаются на месте.
 
-[Все изменения и загрузки](https://github.com/davidyich/resona/releases/tag/rust-v0.3.1)
+[Все изменения и загрузки](https://github.com/davidyich/resona/releases/tag/rust-v0.3.2)
 <!-- end-latest-release -->
 
 ## Как работать со встречами
@@ -72,7 +72,7 @@
 
 ## Скорость и точность расшифровки
 
-Результаты получены на Apple M5 в версии на Electron. Это замеры моделей. Время обработки всей записи в 0.3.1 может отличаться.
+Результаты получены на Apple M5 в версии на Electron. Это замеры моделей. Время обработки всей записи в 0.3.2 может отличаться.
 
 Время распознавания и доля ошибок в словах (WER) на Apple M5 с Metal. Для каждого языка взяли 100 отрывков, прочитанных вслух. Чем ниже WER, тем точнее результат.
 
@@ -105,6 +105,6 @@
 | Сборка из исходников | [English](BUILD.md) | [Русский](BUILD.ru.md) |
 | Захват звука | [English](native/capture/README.md) | [Русский](native/capture/README.ru.md) |
 | Сторонние компоненты | [English](THIRD_PARTY_NOTICES.md) | [Русский](THIRD_PARTY_NOTICES.ru.md) |
-| Изменения · 0.3.1 | [English](releases/v0.3.1.md#english) | [Русский](releases/v0.3.1.md#русский) |
+| Изменения · 0.3.2 | [English](releases/v0.3.2.md#english) | [Русский](releases/v0.3.2.md#русский) |
 
 Resona распространяется по [лицензии MIT](LICENSE). · [Все выпуски](https://github.com/davidyich/resona/releases)

@@ -510,6 +510,7 @@ impl Resona {
         let cancel = l.t("Отмена", "Cancel");
         div()
             .id("model-confirm")
+            .map(|d| crate::motion::popup(d, "model-confirm-motion", 0.5, 0., 0.05))
             .mt(px(12.))
             .role(Role::AlertDialog)
             .shadow(vec![p.floating_edge()])

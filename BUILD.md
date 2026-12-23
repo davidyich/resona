@@ -1,8 +1,8 @@
-# Build Resona 0.3.1
+# Build Resona 0.3.2
 
-[Русский](BUILD.ru.md) · [Installation](INSTALL.md) · [Release notes](releases/v0.3.1.md#english)
+[Русский](BUILD.ru.md) · [Installation](INSTALL.md) · [Release notes](releases/v0.3.2.md#english)
 
-Use tag `rust-v0.3.1`, Rust 1.100.1 or later, Node.js 24 or later, npm and Git. Run these commands from the repository root. Node prepares the helpers, icons and pinned speech libraries. The application runs without Node or Electron.
+Use tag `rust-v0.3.2`, Rust 1.100.1 or later, Node.js 24 or later, npm and Git. Run these commands from the repository root. Node prepares the helpers, icons and pinned speech libraries. The application runs without Node or Electron.
 
 ## macOS on Apple silicon
 

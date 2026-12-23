@@ -11,6 +11,166 @@ use std::{
     time::{Duration, Instant},
 };
 
+fn live(kind: Kind, input: Option<Selection>) -> crate::media::Active {
+    crate::media::Active {
+        id: format!("{kind:?}"),
+        control: Arc::default(),
+        live: true,
+        elapsed: 0.,
+        submit: None,
+        input,
+        kind,
+    }
+}
+
+#[test]
+fn meeting_without_mic_and_dictation_have_independent_devices_and_controls() {
+    use crate::media::{Media, Source};
+    use std::sync::atomic::Ordering;
+    for stop_meeting_first in [true, false] {
+        let system = Selection {
+            apps: vec![Application {
+                pid: 19,
+                name: "Synthetic call".into(),
+            }],
+            mic: false,
+            mic_id: "one-off".into(),
+        };
+        let mut media = Media {
+            active: Some(live(Kind::Meeting, Some(system.clone()))),
+            ..Default::default()
+        };
+        let meeting = media.active.as_ref().unwrap().control.clone();
+        meeting.ready.store(true, Ordering::Release);
+        meeting.toggle_pause();
+        let Source::Live(Kind::Dictation, selection) =
+            media.dictation_source("USB", Instant::now()).unwrap()
+        else {
+            panic!("system capture cannot supply dictation");
+        };
+        assert_eq!(selection.input().args(false), ["record", "mic", "0", "USB"]);
+        assert_eq!(media.active.as_ref().unwrap().input.as_ref(), Some(&system));
+        assert_eq!(system.input().args(true), ["record", "system", "19"]);
+        media.dictation = Some(live(Kind::Dictation, Some(selection)));
+        assert!(media.attached_dictation().is_none());
+        let dictation = media.dictation.as_ref().unwrap().control.clone();
+        dictation.ready.store(true, Ordering::Release);
+        assert!(!dictation.pause.load(Ordering::Acquire));
+        meeting.toggle_pause();
+        dictation.toggle_pause();
+        assert!(!meeting.pause.load(Ordering::Acquire));
+        dictation.toggle_pause();
+        if stop_meeting_first {
+            media.stop_primary();
+            assert!(meeting.stopped_at().is_some() && dictation.stopped_at().is_none());
+        } else {
+            dictation.stop_at(Instant::now());
+            assert!(meeting.stopped_at().is_none());
+        }
+    }
+    let shared = Media {
+        active: Some(live(Kind::Meeting, Some(Selection::default()))),
+        dictation: Some(live(Kind::Dictation, None)),
+        ..Default::default()
+    };
+    let meeting = &shared.active.as_ref().unwrap().control;
+    meeting.mic.ready(0.);
+    assert!(matches!(
+        shared.dictation_source("USB", Instant::now()),
+        Ok(Source::Follow(_))
+    ));
+    shared.stop_primary();
+    assert!(meeting.stopped_at().is_some());
+    assert_eq!(
+        meeting.stopped_at(),
+        shared.dictation.unwrap().control.stopped_at()
+    );
+}
+
+#[test]
+fn parallel_helpers_keep_system_and_dictation_audio_in_separate_flac_tracks() {
+    struct Stream {
+        input: std::sync::mpsc::Receiver<Option<Event>>,
+        stopped: bool,
+    }
+    impl Device for Stream {
+        fn elapsed(&self) -> f64 {
+            0.
+        }
+        fn stop(&mut self) {
+            self.stopped = true;
+        }
+        fn switch(&mut self, _: Input) -> audio::Result<()> {
+            unreachable!()
+        }
+        fn poll(&mut self, _: Duration) -> audio::Result<Option<Event>> {
+            let event = self.input.recv_timeout(Duration::from_secs(5)).unwrap();
+            if matches!(event, Some(Event::Closed)) {
+                assert!(self.stopped);
+            }
+            Ok(event)
+        }
+    }
+    std::thread::scope(|scope| {
+        let start = |kind, mic| {
+            let (send, input) = std::sync::mpsc::channel();
+            let (sender, events) = async_channel::bounded(16);
+            let worker = Worker {
+                sender,
+                control: Arc::default(),
+            };
+            let control = worker.control.clone();
+            let handle = scope.spawn(move || {
+                worker.record_stream(
+                    kind,
+                    mic,
+                    Stream {
+                        input,
+                        stopped: false,
+                    },
+                )
+            });
+            send.send(Some(Event::Ready { has_mic: mic })).unwrap();
+            let frames = send.clone();
+            let finish = move || {
+                control.stop_at(Instant::now());
+                // Wake a pending poll before the helper confirms shutdown.
+                send.send(None).unwrap();
+                send.send(Some(Event::Closed)).unwrap();
+                handle.join().unwrap().unwrap();
+            };
+            (frames, events, finish)
+        };
+        let (call, meeting, first) = start(Kind::Meeting, false);
+        let (voice, dictation, second) = start(Kind::Dictation, true);
+        let packet = |channel, at, value| {
+            Some(Event::Audio(Packet {
+                channel,
+                at,
+                pcm: vec![value; 320],
+            }))
+        };
+        call.send(packet(System, 0., 111)).unwrap();
+        voice.send(packet(Mic, 0., 777)).unwrap();
+        call.send(packet(System, 20., 112)).unwrap();
+        first();
+        voice.send(packet(Mic, 20., 778)).unwrap();
+        second();
+        let mut system = Vec::new();
+        while let Ok(update) = meeting.try_recv() {
+            if let Update::Track(track, bytes) = update {
+                assert_eq!(track.channel, System);
+                system.extend(audio::decode(&bytes, track.samples).unwrap());
+            }
+        }
+        assert_eq!(system, [[111; 320], [112; 320]].concat());
+        assert_eq!(
+            dictation_audio(dictation),
+            [[777; 320], [778; 320]].concat()
+        );
+    });
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum End {
     Pause,

@@ -102,7 +102,7 @@ impl Resona {
         let l = self.lang;
         let state = self.dictation_indicator();
         let starting = state.is_none_or(|s| s.phase == IndicatorPhase::Starting);
-        let paused = self.recording_state() == Some(true);
+        let paused = self.dictation_paused();
         let label = if starting {
             l.t("Подключение", "Connecting")
         } else if paused {

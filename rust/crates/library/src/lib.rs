@@ -45,6 +45,10 @@ pub enum Error {
     Inconsistent,
     #[error("This library needs a format update in Resona 0.2.5 before import")]
     LegacyImport,
+    #[error("The selected source does not match the current imported copy")]
+    UnrelatedImport,
+    #[error("Could not import the installed speech models")]
+    ModelImport,
     #[error("Invalid entry")]
     InvalidEntry,
     #[error("Entry does not exist")]

@@ -7,44 +7,38 @@ impl Resona {
     pub(crate) fn erase_settings(&self, cx: &Context<Self>) -> Div {
         let l = self.lang;
         let p = self.palette;
-        let danger = if p.ink.l < 0.5 {
-            rgb(0xb6293a)
-        } else {
-            rgb(0xff8290)
-        };
         let row = |id: &'static str,
                    title: &'static str,
                    hint: &'static str,
                    label: &'static str,
                    action: Option<Action>| {
             let enabled = self.cleanup_available(action.unwrap_or(Action::All));
-            let btn = p
-                .secondary_action(p.control(id, label), enabled)
-                .px(px(12.))
-                .h(px(ACTION_HEIGHT))
-                .flex_none()
-                .when(enabled && action.is_some(), |b| b.text_color(danger))
-                .when(action == Some(Action::Models), |b| {
-                    b.child(icon(TRASH, 15.).text_color(if enabled {
-                        danger.into()
-                    } else {
-                        p.muted
-                    }))
-                })
-                .child(label)
-                .when(enabled, |b| {
-                    b.on_click(cx.listener(move |app, _, win, cx| {
-                        if let Some(action) = action {
-                            app.ask_cleanup(action, win, cx);
-                        } else if cfg!(windows)
-                            && !cfg!(test)
-                            && app.cleanup_origin(win)
-                            && app.cleanup_available(Action::All)
-                        {
-                            cx.open_url("ms-settings:appsfeatures");
-                        }
-                    }))
-                });
+            let button = p.control(id, label);
+            let btn = if action.is_some() {
+                p.danger_secondary(button, enabled)
+            } else {
+                p.secondary_action(button, enabled)
+            }
+            .px(px(12.))
+            .h(px(ACTION_HEIGHT))
+            .flex_none()
+            .when(action == Some(Action::Models), |b| {
+                b.child(icon(TRASH, 15.))
+            })
+            .child(label)
+            .when(enabled, |b| {
+                b.on_click(cx.listener(move |app, _, win, cx| {
+                    if let Some(action) = action {
+                        app.ask_cleanup(action, win, cx);
+                    } else if cfg!(windows)
+                        && !cfg!(test)
+                        && app.cleanup_origin(win)
+                        && app.cleanup_available(Action::All)
+                    {
+                        cx.open_url("ms-settings:appsfeatures");
+                    }
+                }))
+            });
             self.appearance.observe(
                 id,
                 div()
@@ -315,6 +309,7 @@ impl Resona {
                 .justify_center()
                 .occlude()
                 .bg(self.palette.scrim())
+                .map(crate::motion::shade)
                 .child(self.palette.enter("erase-view-dialog", panel, 200)),
         )
     }

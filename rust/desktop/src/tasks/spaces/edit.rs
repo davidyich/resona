@@ -356,6 +356,7 @@ impl Resona {
                 .p(px(18.))
                 .occlude()
                 .bg(p.scrim())
+                .map(crate::motion::shade)
                 .flex()
                 .items_center()
                 .justify_center()

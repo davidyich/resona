@@ -1,4 +1,4 @@
-# Using Resona 0.3.1
+# Using Resona 0.3.2
 
 [Русский](GUIDE.ru.md) · [Installation](INSTALL.md) · [Установка](INSTALL.ru.md)
 
@@ -35,17 +35,27 @@ In Resona 0.2.5, click the version in the sidebar or choose **Check for updates*
 - **Portable Windows copy**. Choose **Open ZIP**, extract the entire archive to a new folder and run **resona.exe**.
 - **Mac**. Choose **Open disk image**, drag Resona to Applications, confirm replacement and reopen the app.
 
-You can also [download 0.3.1 directly](https://github.com/davidyich/resona/releases/tag/rust-v0.3.1). Both paths use the same Rust packages. Quit [Resona 0.2.5](https://github.com/davidyich/resona/releases/tag/v0.2.5) completely before importing. The two versions use separate profiles.
+You can also [download 0.3.2 directly](https://github.com/davidyich/resona/releases/tag/rust-v0.3.2). Both paths use the same Rust packages. Quit [Resona 0.2.5](https://github.com/davidyich/resona/releases/tag/v0.2.5) completely before importing. The two versions use separate profiles.
 
-Choose **Import from Resona 0.2.5** on the welcome screen. You can also use **Settings → Data → Resona 0.2.5 library → Import…** and select the old library or profile folder. Check the source, make room for a copy and enter the old library password if prompted. Resona reopens with the copy. The original remains in place. To switch back to a library you used in the Rust app, open **Previous library** in Data settings.
+On first launch of the Rust version, choose **Import from Resona 0.2.5**. Later, use **Settings → Data → Resona 0.2.5 library → Import…**. Check the detected folder and choose **Create copy**. The previous app’s recordings and files stay in place.
 
-Check your recordings and attachments. Download any speech models you need and enter your API keys again. Reconnect to the **existing** GitHub or Cloudflare archive with its credentials to resume sync. Turn schedules back on as needed. Keep the old copy offline while using the new one.
+If Resona finds your previous profile on this computer, it transfers your preferences, verified speech models, AI keys and archive connection along with the library. Automatic sync resumes after restart if previously enabled. You’ll need disk space for the copies of the models. Compatible files won’t download again.
+
+Encrypted copies stay encrypted. On Mac, allow Keychain access. On Windows, use the same user account. If the device key is unavailable, enter the library password. You can copy it in **Settings → Data** in the previous app. Save it in a password manager in case you switch computers.
+
+If you already imported your library, choose **Settings and models only**. Resona restores recording and dictation preferences and adds missing models and keys while keeping your new recordings and current archive connection.
+
+Choose **Another folder…** to import a different library. For a standalone folder, enter the password if the library is encrypted, re-enter your service keys and set up sync and schedules manually.
+
+The original stays in its folder. You can reopen your previous library under **Settings → Data**. Keep sync off in the old app while using the copy.
 
 ## Record a meeting or note
 
 Choose **Meeting** or **Note** at the bottom of the sidebar and press **Record**. For a meeting, open the audio-source control to choose **Entire computer** or specific apps. Select **System default**, choose a specific microphone, or select **Do not use microphone** for meetings. App audio is mixed into one track, with your microphone on a separate track. For a voice note, use the microphone control to choose your input. The microphone choice is shared by recording and dictation. Use **Settings → Features → Recording modes** to enable meetings and voice notes independently. The mode picker appears when both are enabled, and previous recordings stay in your library.
 
 When you start recording, the sidebar panel or compact window expands and the app icon changes. On Windows, the taskbar icon turns red during recording in either view. Type a title and press Enter to move to the notes field. You can switch between windows. Resona saves the title and notes as you type. Notes can contain up to 12,000 characters. Type `@` in either window to find an object, another meeting or a voice note. Select a result with the arrow keys and press Enter. After recording, open the **Note** tab and click the name to follow the link.
+
+The title and notes scroll together. Attachments and recording controls stay in place. Drag the bottom-right corner of the compact window during a meeting. Resona remembers the size for your next recording on this computer.
 
 Drag a file onto the panel, paste a file or screenshot, or click **Attach** at the bottom right. Click **+N** to see all attachments. Press Esc or click the × at the top right to return to your notes. Each recording can hold up to 20 files of 32 MB each. Hover over a thumbnail and click its × to remove that attachment. Once you stop, open **Objects** in the recording. Your files and the HTTP and HTTPS links in your notes appear there automatically, even with object extraction disabled. Images appear as thumbnails. Open a file card to save a copy.
 
@@ -105,7 +115,9 @@ On Windows, put the cursor in a text field, hold **Ctrl+Win**, speak and release
 
 On a Mac, hold **Fn**, speak, then release it to finish. For hands-free dictation, press **Fn+Space** and release both keys. Press **Fn** or **Fn+Space** again to stop. Configure hold and hands-free separately in **Settings → System**. The same shortcut cannot be assigned to both modes or to a meeting action.
 
-Use the same shortcuts while recording a meeting or voice note with the microphone on. Your words go into the selected field while the recording continues, including your voice and the meeting’s system audio. Dictation uses only the microphone. Pausing or ending the main recording also finishes the current dictation.
+You can dictate into another app while recording a meeting. If the meeting microphone is off, use the usual dictation shortcut in the selected field. Resona opens the microphone just for dictation. The meeting keeps only system audio, and you can pause or stop either recording independently.
+
+If a meeting or voice note is already using the microphone, dictation takes a copy of that microphone stream. Pausing or stopping the main recording also ends that dictation.
 
 The panel at the bottom of the screen shows microphone activity and recognition progress. After stopping, Resona inserts the result into the focused text field when possible. If focus changed or insertion failed, the text is kept in **Dictations**. Click the text to copy it, or use the playback control to listen when audio is available. **Dictate here** lets you check the microphone and model without a global shortcut. If the model detects no speech, the panel shows **No speech detected**.
 

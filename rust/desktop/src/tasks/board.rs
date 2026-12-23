@@ -127,11 +127,7 @@ impl Resona {
         };
         let changing = done && openness != self.tasks.done.target();
         let background = column_background(p, &id);
-        let stage_color = match id.as_str() {
-            "active" => active_color(p),
-            "done" => done_color(p),
-            _ => p.muted,
-        };
+        let stage_color = self.stage_tone(&id);
         let count = rows.len();
         let count_text = || {
             div()
@@ -270,7 +266,7 @@ impl Resona {
     }
 }
 
-fn active_color(p: Palette) -> Hsla {
+pub(super) fn active_color(p: Palette) -> Hsla {
     // Default green and the completed state must remain distinguishable.
     if (p.accent.h - done_color(p).h).abs() < 0.10 {
         rgb(if p.ink.l > 0.5 { 0x7dbaff } else { 0x155fad }).into()

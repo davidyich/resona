@@ -2,7 +2,7 @@
 //! bound to a Resona profile and rechecked against its library marker. No
 //! system-wide profile lookup, fallback key or automatic key replacement.
 
-use super::{Keychain, atomic, file, optional};
+use super::{Keychain, KeychainRoot, atomic, file, optional};
 use crate::{
     Error, Result,
     crypto::{Key, random},
@@ -29,7 +29,7 @@ const STATE_LIMIT: u64 = 16 * 1024 * 1024;
 
 pub struct WindowsKeychain {
     profile: PathBuf,
-    library_id: String,
+    binding: KeychainRoot,
     recovered: bool,
 }
 
@@ -39,7 +39,18 @@ impl WindowsKeychain {
         let library_id = read_marker(&root)?;
         Ok(Self {
             profile: profile.to_path_buf(),
-            library_id,
+            binding: KeychainRoot::Active(library_id),
+            recovered: false,
+        })
+    }
+
+    pub fn for_electron_import(profile: &Path, source: &crate::ImportSource) -> Result<Self> {
+        if !source.matches_device_profile(profile)? {
+            return Err(Error::Changed);
+        }
+        Ok(Self {
+            profile: profile.to_owned(),
+            binding: KeychainRoot::Original(source.clone()),
             recovered: false,
         })
     }
@@ -59,10 +70,7 @@ impl WindowsKeychain {
     }
 
     fn key(&self, create: bool) -> Result<Key> {
-        let root = library_location(&self.profile, None)?;
-        if read_marker(&root)? != self.library_id {
-            return Err(Error::Changed);
-        }
+        let root = self.binding.verify(&self.profile, create)?;
         let path = self.profile.join("Local State");
         let previous = optional(&path, STATE_LIMIT)?;
         let mut state: Value = match &previous {

@@ -49,6 +49,7 @@ fn decrypt(password: &[u8], data: &[u8]) -> Result<String> {
 #[cfg(target_os = "macos")]
 mod native {
     use super::*;
+    use crate::storage::KeychainRoot;
     use crate::{Keychain, Library, crypto::random, library_location, read_marker, storage::file};
     use security_framework::os::macos::{keychain::SecKeychain, passwords::find_generic_password};
     use security_framework_sys::base::{errSecDuplicateItem, errSecItemNotFound};
@@ -59,7 +60,7 @@ mod native {
 
     pub struct MacKeychain {
         profile: PathBuf,
-        library_id: String,
+        binding: KeychainRoot,
         account: String,
         recovered: bool,
         #[cfg(test)]
@@ -86,8 +87,39 @@ mod native {
             };
             Ok(Self {
                 profile: profile.to_owned(),
-                library_id,
+                binding: KeychainRoot::Active(library_id),
                 account,
+                recovered: false,
+                #[cfg(test)]
+                keychain: None,
+            })
+        }
+        pub fn for_electron_import(profile: &Path, source: &crate::ImportSource) -> Result<Self> {
+            let installed = PathBuf::from(std::env::var_os("HOME").ok_or(Error::Locked)?)
+                .join("Library/Application Support/Resona");
+            if installed != profile || !source.matches_device_profile(profile)? {
+                return Err(Error::Changed);
+            }
+            Ok(Self {
+                profile: profile.to_owned(),
+                binding: KeychainRoot::Original(source.clone()),
+                account: "Resona".into(),
+                recovered: false,
+                #[cfg(test)]
+                keychain: None,
+            })
+        }
+        /// A copy has its own identity before the profile pointer is switched.
+        /// Use exactly the account that for_profile will select on relaunch.
+        pub fn for_imported_copy(profile: &Path, root: &Path, product: &str) -> Result<Self> {
+            if root.parent() != Some(profile) || !matches!(product, "Resona" | "Resona Test") {
+                return Err(Error::Changed);
+            }
+            let library_id = read_marker(root)?;
+            Ok(Self {
+                profile: profile.to_owned(),
+                account: format!("{product} {library_id}"),
+                binding: KeychainRoot::Staged(root.to_owned(), library_id),
                 recovered: false,
                 #[cfg(test)]
                 keychain: None,
@@ -115,10 +147,7 @@ mod native {
             None
         }
         fn password(&self, create: bool) -> Result<Zeroizing<Vec<u8>>> {
-            let root = library_location(&self.profile, None)?;
-            if read_marker(&root)? != self.library_id {
-                return Err(Error::Changed);
-            }
+            let root = self.binding.verify(&self.profile, create)?;
             let service = format!("{} Safe Storage", self.account);
             let explicit = self.explicit_keychain();
             let lookup = || {

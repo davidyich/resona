@@ -137,6 +137,7 @@ fn hidden_recording_attachment_overlap() -> Result<()> {
     let mut id = String::new();
     let mut keys = Vec::new();
     let mut badges = Vec::new();
+    let mut preview_bounds = Vec::new();
     let mut reveal = None;
     let mut transition = std::time::Instant::now();
     #[cfg(feature = "gpu-probe")]
@@ -203,14 +204,29 @@ fn hidden_recording_attachment_overlap() -> Result<()> {
                 ensure!(cards.len() == 3);
                 ensure!(cards[0].right() - cards[1].left() == px(9.));
                 ensure!(cards[1].right() - cards[2].left() == px(9.));
+                preview_bounds = cards.clone();
                 keys = ids;
                 ensure!(keys.len() == cards.len());
                 let measured = STRIP_BADGES.take();
                 for (i, card) in cards.iter().enumerate() {
                     let badge = *measured.get(&keys[i]).context("missing strip badge")?;
                     ensure!(badge.size == gpui::size(px(16.), px(16.)));
-                    ensure!(badge.top() - card.top() == px(2.));
-                    ensure!(card.right() - badge.right() == px(9.));
+                    let angle = owner
+                        .read(cx)
+                        .compact
+                        .session
+                        .as_ref()
+                        .context("missing recording")?
+                        .previews
+                        .get(&keys[i])
+                        .context("missing preview angle")?
+                        .1;
+                    let corner = super::attachments::rotated_point(38., 0., angle);
+                    // GPUI snaps the rotated offset to the nearest device pixel.
+                    let tolerance = px(0.51 / win.scale_factor());
+                    ensure!((badge.center().x - card.left() - corner.x).abs() <= tolerance);
+                    ensure!((badge.center().y - card.top() - corner.y).abs() <= tolerance);
+                    ensure!(badge.top() < card.top() && badge.right() > card.right());
                     badges.push(badge);
                 }
                 #[cfg(feature = "gpu-probe")]
@@ -259,7 +275,38 @@ fn hidden_recording_attachment_overlap() -> Result<()> {
                             "unexpected badge change in preview {i}"
                         );
                     }
+                    // The middle image must also cover the neighbour in
+                    // the overlap; elevating only its remove badge is insufficient.
+                    let at = point(
+                        preview_bounds[2].left() + px(3.),
+                        preview_bounds[1].center().y,
+                    );
+                    let x = (f32::from(at.x) * scale).round() as u32;
+                    let y = (f32::from(at.y) * scale).round() as u32;
+                    ensure!(
+                        before.get_pixel(x, y) != after.get_pixel(x, y),
+                        "the hovered thumbnail stayed underneath its neighbour"
+                    );
                     probe(win, "compact-attachments-overlap-hover")?;
+                }
+                // Repeated crossing cannot change geometry or the persisted
+                // per-file tilt. The stationary hit regions remain in file order.
+                for i in [0, 1, 2, 1, 0, 1] {
+                    let at = point(
+                        preview_bounds[i].left() + px(7.),
+                        preview_bounds[i].center().y,
+                    );
+                    hover(at, win, cx);
+                    draw(win, cx);
+                    hover(at, win, cx);
+                    draw(win, cx);
+                    let measured = STRIP_BADGES.take();
+                    ensure!(
+                        keys.iter()
+                            .zip(&badges)
+                            .all(|(key, badge)| measured.get(key) == Some(badge)),
+                        "crossing the stack moved a thumbnail or its remove target"
+                    );
                 }
             }
             3 => {
@@ -273,7 +320,11 @@ fn hidden_recording_attachment_overlap() -> Result<()> {
                     ensure!(ATTACHMENT_HINT.take().as_deref() == Some(files[1]));
                     probe(win, "compact-attachments-filename")?;
                 }
-                let at = badges[1].center();
+                // Enter the outboard half from the card. The overlay must
+                // remain visible and own the full target over its neighbour.
+                let at = gpui::point(badges[1].right() - px(2.), badges[1].center().y);
+                hover(badges[1].center(), win, cx);
+                draw(win, cx);
                 hover(at, win, cx);
                 draw(win, cx);
                 click(at.x.into(), at.y.into(), win, cx);
@@ -465,8 +516,14 @@ fn hidden_recording_title_and_actions() -> Result<()> {
             .dimensions()
             .context("missing notes layout")?;
         ensure!(rows > 3, "long title did not wrap");
-        ensure!(title.size.height == leading * 3, "title height {:?}", title);
-        ensure!(notes.top() >= title.bottom() && notes.size.height >= px(48.));
+        ensure!(
+            title.size.height == leading * rows as f32,
+            "title height {:?}",
+            title
+        );
+        ensure!(notes.top() >= title.bottom() && notes.size.height >= px(22.));
+        let viewport = s.scroll.for_window(win);
+        ensure!(viewport.max_offset().y > px(0.));
         let attach = ATTACHMENTS.take().pop().context("missing paperclip")?;
         let stop = FOOTER.take().pop().context("missing stop")?;
         ensure!(attach.center().x == stop.center().x);

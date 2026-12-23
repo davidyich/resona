@@ -109,6 +109,7 @@ impl Resona {
             .rounded(px(18.))
             .bg(p.card)
             .shadow(p.floating_shadow())
+            .map(|d| crate::motion::popup(d, "chat-panel", 0.5, 1., 0.035))
             .occlude();
         let hidden = self.chat.turns.is_empty() && !self.chat.busy() && self.chat.hint_hidden;
         if self.chat.mentions.open() {

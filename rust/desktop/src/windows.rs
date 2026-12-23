@@ -2,6 +2,7 @@ use crate::{Phase, Resona, profile::PRODUCT};
 use gpui::{prelude::*, *};
 use resona_platform::{Panel, Surface, present};
 use std::time::Duration;
+mod geometry;
 #[cfg(all(test, windows, feature = "gpu-probe"))]
 mod render_test;
 
@@ -17,6 +18,7 @@ pub struct Windows {
     pub prefer_mini: bool,
     pub below: bool,
     pub glass: bool,
+    pub(crate) recording_size: Size<Pixels>,
     #[cfg(target_os = "macos")]
     material: resona_platform::LibraryBackdrop,
     backdrop: Option<(bool, bool)>,
@@ -24,6 +26,30 @@ pub struct Windows {
 }
 
 impl Windows {
+    #[cfg(all(
+        debug_assertions,
+        target_os = "macos",
+        not(test),
+        not(feature = "installed"),
+        feature = "gpu-probe",
+        feature = "test-channel"
+    ))]
+    pub(crate) fn probe_mini(&self) -> Option<AnyWindowHandle> {
+        self.mini
+    }
+
+    #[cfg(all(
+        debug_assertions,
+        target_os = "macos",
+        not(test),
+        not(feature = "installed"),
+        feature = "gpu-probe",
+        feature = "test-channel"
+    ))]
+    pub(crate) fn probe_close_mini(&mut self, cx: &mut App) {
+        self.remove_mini(cx);
+    }
+
     pub fn new(win: &Window) -> Self {
         Self {
             library: win.window_handle(),
@@ -37,6 +63,7 @@ impl Windows {
             prefer_mini: false,
             below: false,
             glass: false,
+            recording_size: geometry::DEFAULT,
             #[cfg(target_os = "macos")]
             material: Default::default(),
             backdrop: None,
@@ -380,6 +407,8 @@ impl Resona {
             .as_ref()
             .map(|d| d.visible_bounds())
             .unwrap_or_default();
+        self.windows.recording_size =
+            geometry::constrain(geometry::read(self.profile.path()), area.size);
         let (size, _) = self.compact_geometry();
         let mut origin = point(
             area.center().x - size.width / 2.,
@@ -497,14 +526,166 @@ struct Mini {
     surface: Surface,
     layout: Option<Panel>,
     motion: crate::motion::SurfaceMotion,
+    last_menu: Option<resona_audio::Kind>,
+    progress_width: Option<f64>,
     last_meter: Option<crate::compact::LastMeter>,
     #[cfg(all(test, windows, feature = "gpu-probe"))]
     last_frame: Option<crate::compact::Layout>,
     display_changed: bool,
     focus: FocusHandle,
+    resize_focus: FocusHandle,
+    resizing: Option<(Point<Pixels>, Size<Pixels>)>,
+    recording_host: Size<Pixels>,
 }
 
 impl Mini {
+    fn resize_to(&mut self, requested: Size<Pixels>, win: &mut Window, cx: &mut Context<Self>) {
+        let Some(owner) = self.owner.upgrade() else {
+            return;
+        };
+        let area = win
+            .display(cx)
+            .or_else(|| cx.primary_display())
+            .map(|d| d.visible_bounds());
+        let available = area.map_or(requested, |area| {
+            size(
+                area.right() - win.bounds().left(),
+                area.bottom() - win.bounds().top(),
+            )
+        });
+        let dimensions = geometry::constrain(requested, available);
+        owner.update(cx, |app, cx| {
+            app.windows.recording_size = dimensions;
+            self.layout = Some(Panel {
+                width: f32::from(dimensions.width) as i32,
+                height: f32::from(dimensions.height) as i32,
+                pinned: app.profile.library.settings()["pinned"] != false,
+                taskbar: app.recording_state().is_some(),
+                below: app.windows.below,
+            });
+            cx.notify();
+        });
+        // Direct manipulation follows the pointer immediately. The next
+        // fold starts from this exact silhouette, with the usual animation.
+        self.motion = Default::default();
+        if let Err(error) = resona_platform::resize_panel(
+            win,
+            f64::from(f32::from(dimensions.width)),
+            f64::from(f32::from(dimensions.height)),
+        ) {
+            owner.update(cx, |app, cx| {
+                app.error = Some(error.to_string());
+                cx.notify();
+            });
+        }
+        let handle = win.window_handle();
+        cx.defer(move |cx| {
+            let _ = handle.update(cx, |_, win, cx| win.bounds_changed(cx));
+        });
+        cx.notify();
+    }
+
+    fn resize_drag(&mut self, event: &MouseMoveEvent, win: &mut Window, cx: &mut Context<Self>) {
+        let Some((pointer, dimensions)) = self.resizing else {
+            return;
+        };
+        if event.pressed_button == Some(MouseButton::Left) {
+            self.resize_to(
+                size(
+                    dimensions.width + event.position.x - pointer.x,
+                    dimensions.height + event.position.y - pointer.y,
+                ),
+                win,
+                cx,
+            );
+        } else {
+            self.resize_end(win, cx);
+        }
+        cx.stop_propagation();
+    }
+
+    fn resize_end(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        if self.resizing.take().is_none() {
+            return;
+        }
+        if let Some(owner) = self.owner.upgrade() {
+            owner.update(cx, |app, cx| {
+                if let Err(error) = geometry::write(app.profile.path(), app.windows.recording_size)
+                {
+                    app.error = Some(error.to_string());
+                    cx.notify();
+                }
+            });
+        }
+    }
+
+    fn resize_release(&mut self, event: &MouseUpEvent, win: &mut Window, cx: &mut Context<Self>) {
+        if let Some((pointer, dimensions)) = self.resizing {
+            // Mouse release can arrive without a final move notification.
+            self.resize_to(
+                size(
+                    dimensions.width + event.position.x - pointer.x,
+                    dimensions.height + event.position.y - pointer.y,
+                ),
+                win,
+                cx,
+            );
+            self.resize_end(win, cx);
+            cx.stop_propagation();
+        }
+    }
+
+    fn resize_handle(
+        &self,
+        panel: resona_platform::Island,
+        palette: crate::Palette,
+        label: &'static str,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
+        let target = geometry::grip(panel);
+        palette
+            .control("compact-resize", label)
+            .track_focus(&self.resize_focus)
+            .tooltip(crate::appearance::hint(label, palette))
+            .absolute()
+            // Footer buttons end 12 px above the surface bottom. Keep the
+            // complete corner target below them so it cannot intercept Stop.
+            .left(target.left())
+            .top(target.top())
+            .w(target.size.width)
+            .h(target.size.height)
+            .rounded(px(2.))
+            .cursor(CursorStyle::ResizeUpLeftDownRight)
+            .text_color(palette.muted)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|view, event: &MouseDownEvent, win, cx| {
+                    view.resize_focus.focus(win, cx);
+                    view.resizing = Some((event.position, win.viewport_size()));
+                    cx.stop_propagation();
+                }),
+            )
+            .on_key_down(cx.listener(|view, event: &KeyDownEvent, win, cx| {
+                let delta = if event.keystroke.modifiers.shift {
+                    px(40.)
+                } else {
+                    px(10.)
+                };
+                let mut dimensions = win.viewport_size();
+                match event.keystroke.key.as_str() {
+                    "left" => dimensions.width -= delta,
+                    "right" => dimensions.width += delta,
+                    "up" => dimensions.height -= delta,
+                    "down" => dimensions.height += delta,
+                    _ => return,
+                }
+                view.resizing = Some((point(px(0.), px(0.)), dimensions));
+                view.resize_to(dimensions, win, cx);
+                view.resize_end(win, cx);
+                cx.stop_propagation();
+            }))
+    }
+
     fn new(owner: WeakEntity<Resona>, win: &mut Window, cx: &mut Context<Self>) -> Self {
         if let Some(app) = owner.upgrade() {
             cx.observe(&app, |_, _, cx| cx.notify()).detach();
@@ -526,10 +707,15 @@ impl Mini {
             focus,
             layout: None,
             motion: Default::default(),
+            last_menu: None,
+            progress_width: None,
             last_meter: None,
             #[cfg(all(test, windows, feature = "gpu-probe"))]
             last_frame: None,
             display_changed: false,
+            resize_focus: cx.focus_handle().tab_stop(true),
+            resizing: None,
+            recording_host: geometry::DEFAULT,
         }
     }
 
@@ -539,13 +725,50 @@ impl Mini {
         win: &mut Window,
         cx: &mut App,
     ) -> std::io::Result<crate::compact::Layout> {
-        let mut frame = app.compact_layout();
+        if self.display_changed {
+            let area = win
+                .display(cx)
+                .or_else(|| cx.primary_display())
+                .map(|d| d.visible_bounds());
+            if let Some(area) = area {
+                app.windows.recording_size =
+                    geometry::constrain(geometry::read(app.profile.path()), area.size);
+            }
+        }
+        let target = app.compact_layout();
+        if app.compact.is_recording() {
+            self.recording_host = target.size;
+        } else {
+            self.resizing = None;
+        }
+        let menu = app.source_menu_kind();
+        let open = |key: &'static str, present: bool| {
+            #[cfg(feature = "dock-filter")]
+            if !resona_platform::preferences::current().reduce_motion {
+                return win.resona_popup_progress(key.into(), present);
+            }
+            let _ = key;
+            if present { 1. } else { 0. }
+        };
+        let menu_t = open("mini-menu", menu.is_some());
+        let progress_t = open("mini-progress", target.progress.is_some());
+        if menu.is_some() || menu_t == 0. {
+            self.last_menu = menu;
+        }
+        if target.progress.is_some() || progress_t == 0. {
+            self.progress_width = target.progress.map(|r| r.width);
+        }
+        let mut frame = app.compact_layout_for(self.last_menu, self.progress_width);
         let progress = self
             .motion
             .frame(&mut frame.panel, crate::motion::Transition::Recorder);
         if progress < 1. {
             win.request_animation_frame();
-            frame.position_moving_panel(app.windows.below, self.motion.changing_height());
+            frame.position_moving_panel(
+                app.windows.below,
+                self.motion.changing_height(),
+                self.recording_host,
+            );
         }
         let size = frame.size;
         let prefs = app.profile.library.settings();
@@ -557,7 +780,11 @@ impl Mini {
             below: app.windows.below,
         };
         if self.display_changed || self.layout != Some(layout) {
-            let below = resona_platform::place(win, layout)?;
+            let below = if self.resizing.is_some() {
+                app.windows.below
+            } else {
+                resona_platform::place(win, layout)?
+            };
             // Native placement can deliver the resize synchronously while
             // the window is borrowed for render. Read back the client size
             // after this frame so newly exposed controls have live hitboxes.
@@ -571,9 +798,13 @@ impl Mini {
                 app.windows.below = below;
                 layout.below = below;
                 if progress < 1. {
-                    frame.position_moving_panel(below, self.motion.changing_height());
+                    frame.position_moving_panel(
+                        below,
+                        self.motion.changing_height(),
+                        self.recording_host,
+                    );
                 } else {
-                    frame = app.compact_layout();
+                    frame = app.compact_layout_for(self.last_menu, self.progress_width);
                 }
             }
             self.layout = Some(layout);
@@ -581,7 +812,25 @@ impl Mini {
         }
         let requested =
             prefs["glass"] == true && !resona_platform::preferences::current().reduce_transparency;
-        let rects = frame.regions(app.compact.is_recording());
+        // Keep the host in place through the last exit frame. The native
+        // material must follow the same pivot as the painted accessory.
+        let mut visible = frame;
+        let project = |r: &mut resona_platform::Island, t: f32, x: f64, y: f64| {
+            let scale = f64::from(1. - crate::motion::ACCESSORY_SHRINK * (1. - t));
+            r.left += x * r.width * (1. - scale);
+            r.top += y * r.height * (1. - scale);
+            r.width *= scale;
+            r.height *= scale;
+            r.radius *= scale;
+            r.opacity = f64::from(1. - (1. - t).powi(2));
+        };
+        if let Some(menu) = &mut visible.menu {
+            project(menu, menu_t, 1., if app.windows.below { 0. } else { 1. });
+        }
+        if let Some(pill) = &mut visible.progress {
+            project(pill, progress_t, 0.5, 0.5);
+        }
+        let rects = visible.regions(app.compact.is_recording());
         app.windows.glass = self.surface.apply(win, &rects, requested)?;
         #[cfg(all(test, windows, feature = "gpu-probe"))]
         {
@@ -596,7 +845,9 @@ impl Render for Mini {
         let Some(owner) = self.owner.upgrade() else {
             return div();
         };
-        owner.update(cx, |app, cx| {
+        let resize_owner = cx.weak_entity();
+        let mut resize = None;
+        let content = owner.update(cx, |app, cx| {
             let frame = match self.configure(app, win, cx) {
                 Ok(frame) => frame,
                 Err(e) => {
@@ -617,6 +868,13 @@ impl Render for Mini {
             } else {
                 palette
             };
+            if app.compact.is_recording() && !self.motion.changing_height() {
+                resize = Some((
+                    frame.panel,
+                    app.palette,
+                    app.lang.t("Изменить размер окна", "Resize window"),
+                ));
+            }
             if app.windows.glass && !app.compact.is_recording() {
                 // Idle popups have their own clipped OS material. Applying a
                 // second GPUI blur would leak the adjacent bar into the menu.
@@ -648,6 +906,36 @@ impl Render for Mini {
                 .child(app.compact_frame(frame, self.last_meter.as_ref(), cx));
             app.palette = library_palette;
             content
-        })
+        });
+        content
+            .children(
+                resize.map(|(panel, palette, label)| self.resize_handle(panel, palette, label, cx)),
+            )
+            .child(
+                canvas(
+                    |_, _, _| (),
+                    move |_, _, win, _| {
+                        // Continue a captured drag beyond the previous host bounds
+                        // and above child controls. Hover-only Div listeners stop
+                        // receiving motion precisely when the user grows the window.
+                        let owner = resize_owner.clone();
+                        win.on_mouse_event(move |event: &MouseMoveEvent, phase, win, cx| {
+                            if phase.capture() {
+                                let _ =
+                                    owner.update(cx, |view, cx| view.resize_drag(event, win, cx));
+                            }
+                        });
+                        let owner = resize_owner.clone();
+                        win.on_mouse_event(move |event: &MouseUpEvent, phase, win, cx| {
+                            if phase.capture() && event.button == MouseButton::Left {
+                                let _ = owner
+                                    .update(cx, |view, cx| view.resize_release(event, win, cx));
+                            }
+                        });
+                    },
+                )
+                .absolute()
+                .inset_0(),
+            )
     }
 }

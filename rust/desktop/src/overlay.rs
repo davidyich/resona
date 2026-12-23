@@ -8,6 +8,16 @@ use resona_platform::{Island, Surface};
 #[cfg(all(test, windows, feature = "gpu-probe"))]
 mod render_test;
 
+#[cfg(all(
+    debug_assertions,
+    target_os = "macos",
+    not(test),
+    feature = "gpu-probe",
+    feature = "test-channel",
+    not(feature = "installed")
+))]
+pub(crate) mod mac_probe;
+
 pub struct Signal(Indicator);
 impl EventEmitter<(u64, OverlayCommand)> for Signal {}
 

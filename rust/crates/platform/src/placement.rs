@@ -80,6 +80,29 @@ pub fn present(window: &impl HasWindowHandle, show: bool) -> io::Result<()> {
 }
 
 #[cfg(windows)]
+pub fn resize_panel(window: &impl HasWindowHandle, width: f64, height: f64) -> io::Result<()> {
+    let hwnd = native(window)?;
+    // SAFETY: Resize only the caller's borderless popup. Keep its origin and
+    // z-order unchanged; all dimensions use its current DPI.
+    unsafe {
+        let scale = f64::from(GetDpiForWindow(hwnd)) / 96.;
+        if SetWindowPos(
+            hwnd,
+            std::ptr::null_mut(),
+            0,
+            0,
+            (width * scale).round() as i32,
+            (height * scale).round() as i32,
+            SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+        ) == 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
 pub fn place(window: &impl HasWindowHandle, layout: Panel) -> io::Result<bool> {
     let hwnd = native(window)?;
     // SAFETY: The caller owns this popup. Work-area coordinates are in the
@@ -100,14 +123,24 @@ pub fn place(window: &impl HasWindowHandle, layout: Panel) -> io::Result<bool> {
         let w = px(layout.width).min(area.right - area.left);
         let h = px(layout.height).min(area.bottom - area.top);
         let x = ((current.left + current.right - w) / 2).clamp(area.left, area.right - w);
-        let (offset, below) = anchored_top(
-            (current.top - area.top).into(),
-            (current.bottom - area.top).into(),
-            layout.below,
-            (area.bottom - area.top).into(),
-            px(76).into(),
-            h.into(),
-        );
+        // Pinning and taskbar changes must not re-anchor a recorder that
+        // the user has just resized. Preserve its origin when size is stable.
+        let (offset, below) =
+            if w == current.right - current.left && h == current.bottom - current.top {
+                (
+                    f64::from((current.top - area.top).clamp(0, area.bottom - area.top - h)),
+                    layout.below,
+                )
+            } else {
+                anchored_top(
+                    (current.top - area.top).into(),
+                    (current.bottom - area.top).into(),
+                    layout.below,
+                    (area.bottom - area.top).into(),
+                    px(76).into(),
+                    h.into(),
+                )
+            };
         let y = area.top + offset as i32;
         let style = GetWindowLongPtrW(hwnd, GWL_STYLE);
         let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
@@ -163,6 +196,72 @@ fn native(window: &impl HasWindowHandle) -> io::Result<*mut AnyObject> {
     }
     Ok(ns)
 }
+
+/// GPUI uses a titled NSPanel even when `titlebar` is None. A transparent
+/// Metal layer does not remove AppKit's theme frame or its full-window shadow.
+/// Every detached overlay must clear that frame independently of its material.
+#[cfg(target_os = "macos")]
+pub(crate) fn prepare_floating(window: &impl HasWindowHandle) -> io::Result<()> {
+    use objc2::class;
+    use objc2_foundation::NSRect;
+    let ns = native(window)?;
+    // SAFETY: GPUI owns the live borderless popup. These synchronous AppKit
+    // calls run on its main thread before the first presentation and after
+    // any OS-driven style change. Keep the existing frame and event behavior.
+    unsafe {
+        const NONACTIVATING_PANEL: usize = 1 << 7;
+        let style: usize = msg_send![ns, styleMask];
+        if style != NONACTIVATING_PANEL {
+            let frame: NSRect = msg_send![ns, frame];
+            let _: () = msg_send![ns, setStyleMask: NONACTIVATING_PANEL];
+            let _: () = msg_send![ns, setFrame:frame, display:false];
+        }
+        let clear: *mut AnyObject = msg_send![class!(NSColor), clearColor];
+        let _: () = msg_send![ns, setOpaque:false];
+        let _: () = msg_send![ns, setHasShadow:false];
+        let _: () = msg_send![ns, setBackgroundColor:clear];
+    }
+    Ok(())
+}
+
+#[cfg(all(target_os = "macos", feature = "pixel-probe"))]
+pub fn position_floating_probe(window: &impl HasWindowHandle) -> io::Result<()> {
+    use objc2_foundation::{NSPoint, NSRect};
+    let ns = native(window)?;
+    // SAFETY: Reposition only the probe's own window. Never activate or move
+    // another application's window or create a synthetic backing surface.
+    unsafe {
+        let screen: *mut AnyObject = msg_send![ns, screen];
+        if screen.is_null() {
+            return Err(io::Error::other("probe window has no screen"));
+        }
+        let area: NSRect = msg_send![screen, visibleFrame];
+        let frame: NSRect = msg_send![ns, frame];
+        let point = NSPoint::new(
+            area.origin.x + (area.size.width - frame.size.width) * 0.5,
+            area.origin.y + area.size.height - frame.size.height - 80.,
+        );
+        let _: () = msg_send![ns, setFrameOrigin:point];
+    }
+    Ok(())
+}
+
+#[cfg(all(target_os = "macos", feature = "pixel-probe"))]
+pub fn floating_frame_probe(
+    window: &impl HasWindowHandle,
+) -> io::Result<(isize, usize, bool, bool, f64)> {
+    let ns = native(window)?;
+    // SAFETY: Read only AppKit values from the caller's live window.
+    unsafe {
+        let number: isize = msg_send![ns, windowNumber];
+        let style: usize = msg_send![ns, styleMask];
+        let opaque: bool = msg_send![ns, isOpaque];
+        let shadow: bool = msg_send![ns, hasShadow];
+        let color: *mut AnyObject = msg_send![ns, backgroundColor];
+        let alpha: f64 = msg_send![color, alphaComponent];
+        Ok((number, style, opaque, shadow, alpha))
+    }
+}
 #[cfg(target_os = "macos")]
 pub fn visible(window: &impl HasWindowHandle) -> bool {
     native(window).is_ok_and(|ns| unsafe {
@@ -201,6 +300,22 @@ pub fn present(window: &impl HasWindowHandle, show: bool) -> io::Result<()> {
 }
 
 #[cfg(target_os = "macos")]
+pub fn resize_panel(window: &impl HasWindowHandle, width: f64, height: f64) -> io::Result<()> {
+    use objc2_foundation::NSRect;
+    let ns = native(window)?;
+    // SAFETY: A borderless popup's frame equals its content frame. Cocoa
+    // uses a bottom-left origin, so compensate to keep the top-left fixed.
+    unsafe {
+        let mut frame: NSRect = msg_send![ns, frame];
+        frame.origin.y += frame.size.height - height;
+        frame.size.width = width;
+        frame.size.height = height;
+        let _: () = msg_send![ns, setFrame:frame, display:true];
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
 pub fn place(window: &impl HasWindowHandle, layout: Panel) -> io::Result<bool> {
     use objc2_foundation::NSRect;
     let ns = native(window)?;
@@ -220,14 +335,21 @@ pub fn place(window: &impl HasWindowHandle, layout: Panel) -> io::Result<bool> {
         r.origin.x = (r.origin.x + (r.size.width - w) * 0.5)
             .clamp(area.origin.x, area.origin.x + area.size.width - w);
         let screen_top = area.origin.y + area.size.height;
-        let (offset, below) = anchored_top(
-            screen_top - r.origin.y - r.size.height,
-            screen_top - r.origin.y,
-            layout.below,
-            area.size.height,
-            76.,
-            h,
-        );
+        let (offset, below) = if w == r.size.width && h == r.size.height {
+            (
+                (screen_top - r.origin.y - h).clamp(0., area.size.height - h),
+                layout.below,
+            )
+        } else {
+            anchored_top(
+                screen_top - r.origin.y - r.size.height,
+                screen_top - r.origin.y,
+                layout.below,
+                area.size.height,
+                76.,
+                h,
+            )
+        };
         r.origin.y = screen_top - offset - h;
         r.size.width = w;
         r.size.height = h;

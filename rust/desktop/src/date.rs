@@ -235,7 +235,7 @@ impl Resona {
                     l.t("Предыдущий месяц", "Previous month"),
                 )
             };
-            p.button(title, title)
+            p.icon_button(title, title)
                 .size(px(30.))
                 .child(icon(glyph, 16.).text_color(p.ink))
                 .on_click(cx.listener(move |app, _, win, cx| {
@@ -346,6 +346,7 @@ impl Resona {
             );
         let panel = div()
             .id("record-time")
+            .map(|d| crate::motion::popup(d, "record-time-motion", 0.5, 0., 0.05))
             .role(Role::Dialog)
             .aria_label(l.t("Дата и время", "Date and time"))
             .flex()

@@ -360,6 +360,16 @@ impl Resona {
                 }))
     }
 
+    pub(super) fn can_complete_import(&self) -> bool {
+        self.storage_can_choose_other()
+            && self.phase != crate::Phase::Welcome
+            && self
+                .storage
+                .upgrade
+                .as_ref()
+                .is_some_and(|u| u.can_complete)
+    }
+
     fn storage_can_choose_other(&self) -> bool {
         matches!(self.storage.dialog, Some(Operation::Import(_)))
             && self.storage_available()
@@ -388,6 +398,9 @@ impl Resona {
                 if self.storage_can_choose_other() {
                     stops.push(self.storage.other_folder.clone());
                 }
+                if self.can_complete_import() {
+                    stops.push(self.storage.complete.clone());
+                }
                 if !done {
                     stops.push(self.storage.cancel.clone());
                 }
@@ -409,6 +422,11 @@ impl Resona {
                 if self.storage.other_folder.is_focused(win) && self.storage_can_choose_other() =>
             {
                 self.choose_import_folder(cx);
+            }
+            "enter" | "space"
+                if self.storage.complete.is_focused(win) && self.can_complete_import() =>
+            {
+                self.apply_storage(true, cx);
             }
             "enter" | "space"
                 if self.storage.apply.is_focused(win) && self.storage_can_apply(cx) =>
@@ -468,6 +486,13 @@ impl Resona {
             Operation::FindImport | Operation::ChooseImport => (
                 l.t("Импорт библиотеки", "Import library"),
                 l.t("Выбрать папку…", "Choose folder…"),
+            ),
+            Operation::Import(_) if self.storage.upgrade.is_some() => (
+                l.t(
+                    "Перенос из прежней Resona",
+                    "Move from the previous Resona app",
+                ),
+                l.t("Создать копию", "Create copy"),
             ),
             Operation::Import(_) => (
                 l.t("Импортировать библиотеку?", "Import library?"),
@@ -554,12 +579,43 @@ impl Resona {
                 }
             }
             Operation::Import(source) => {
-                body = body
-                    .child(l.t(
-                        "Закройте Resona 0.2.5 перед импортом. После перезапуска откроется копия с вашими настройками. Ключи и токены нужно ввести заново, синхронизацию и расписания — включить.",
-                        "Quit Resona 0.2.5 before importing. After restarting, Resona opens a copy with your preferences. Re-enter your keys and tokens, then enable sync and schedules.",
-                    ))
-                    .child(folder(l.t("Откуда копируем", "Copy from"), source.root()));
+                if self.storage.upgrade.is_some() {
+                    body = body.child(l.t(
+                        "Закройте прежнюю Resona. Вместе с записями перенесём настройки, скачанные модели, ключи ИИ и токен синхронизации. После перезапуска откроется копия. Если автосинхронизация была включена, она возобновится.",
+                        "Quit the previous Resona app. Your copy will include recordings, settings, downloaded models, AI keys and the sync token. It opens after restart. Automatic sync resumes if previously enabled.",
+                    ));
+                    if self.can_complete_import() {
+                        body = body.child(l.t(
+                            "Уже перенесли записи? Выберите «Только настройки и модели», чтобы сохранить новые записи и текущее подключение.",
+                            "Already imported? Choose “Settings and models only” to keep your new recordings and current connection.",
+                        ));
+                    }
+                } else {
+                    body = body.child(l.t(
+                        "Закройте прежнюю Resona. После перезапуска откроется копия с вашими настройками. При импорте из отдельной папки ключи и токены нужно ввести заново, синхронизацию и расписания — включить.",
+                        "Quit the previous app. After restarting, Resona opens a copy with your preferences. For a standalone folder, re-enter your keys and tokens, then enable sync and schedules.",
+                    ));
+                }
+                if self.storage.upgrade.as_ref().is_some_and(|u| u.use_device) {
+                    body = body.child(if cfg!(target_os = "macos") {
+                        l.t(
+                            "Библиотека зашифрована. При импорте разрешите Resona доступ к Связке ключей. Копия останется зашифрованной и будет открываться на этом Mac без ввода пароля.",
+                            "This library is encrypted. Allow Keychain access when importing. The copy stays encrypted and opens on this Mac without asking for your password.",
+                        )
+                    } else {
+                        l.t(
+                            "Библиотека зашифрована. Resona откроет её с помощью вашей учётной записи Windows и сохранит защиту копии. Вводить пароль на этом компьютере не придётся.",
+                            "Resona will use your Windows account to unlock the library. The copy stays encrypted and opens on this computer without asking for your password.",
+                        )
+                    });
+                }
+                body = body.child(folder(l.t("Откуда копируем", "Copy from"), source.root()));
+                if source.protected() {
+                    body = body.child(l.t(
+                        "Для переноса на другое устройство сохраните пароль в менеджере паролей. Его можно скопировать в разделе «Настройки → Данные».",
+                        "Save the library password in a password manager for use on another device. You can copy it in Settings → Data.",
+                    ));
+                }
             }
             Operation::Previous(path) => {
                 body = body
@@ -695,7 +751,12 @@ impl Resona {
                     .id("storage-progress")
                     .flex_none()
                     .role(Role::Status)
-                    .child(if matches!(operation, Operation::Import(_)) {
+                    .child(if self.storage.upgrade.is_some() {
+                        l.t(
+                            "Проверяем модели и переносим данные…",
+                            "Checking models and transferring data…",
+                        )
+                    } else if matches!(operation, Operation::Import(_)) {
                         l.t("Копируем библиотеку…", "Copying library…")
                     } else if moving {
                         l.t("Переносим…", "Moving…")
@@ -734,6 +795,17 @@ impl Resona {
                             p,
                         ))
                         .on_click(cx.listener(|app, _, _, cx| app.choose_import_folder(cx))),
+                )
+            })
+            .when(self.can_complete_import(), |s| {
+                let label = l.t("Только настройки и модели", "Settings and models only");
+                s.child(
+                    p.secondary_button("complete-import", label)
+                        .track_focus(&self.storage.complete)
+                        .h(px(ACTION_HEIGHT))
+                        .px(px(12.))
+                        .child(label)
+                        .on_click(cx.listener(|app, _, _, cx| app.apply_storage(true, cx))),
                 )
             })
             .when(!done && !busy, |s| {
@@ -778,6 +850,7 @@ impl Resona {
                 .inset_0()
                 .occlude()
                 .bg(self.palette.scrim())
+                .map(crate::motion::shade)
                 .flex()
                 .items_center()
                 .justify_center()

@@ -632,14 +632,11 @@ impl Resona {
                 actions.when_some(edit.source.clone(), |actions, source| {
                     let delete = l.t("Удалить тип", "Delete type");
                     actions.child(
-                        p.button("remove-style", delete)
+                        p.danger_secondary(p.control("remove-style", delete), true)
                             .tooltip(crate::appearance::hint(delete, p))
                             .mr_auto()
                             .size(px(SIZE))
-                            .child(
-                                icon(include_bytes!("../../art/Trash2.svg"), 16.)
-                                    .text_color(self.object_color("red")),
-                            )
+                            .child(icon(include_bytes!("../../art/Trash2.svg"), 16.))
                             .on_click(cx.listener(move |app, _, win, cx| {
                                 app.edit_style(Some(source.clone()), Action::Remove, win, cx)
                             })),

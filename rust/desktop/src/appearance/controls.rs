@@ -280,6 +280,7 @@ impl Render for Hint {
         });
         surface
             .id("resona-hint")
+            .map(|d| crate::motion::popup(d, "resona-hint-motion", 0.5, 1., 0.05))
             .role(Role::Tooltip)
             .rounded(px(8.))
             .px(px(9.))

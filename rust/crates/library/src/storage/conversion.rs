@@ -48,7 +48,7 @@ pub(super) fn system_key(safe: &dyn Keychain, bytes: &[u8]) -> Result<Key> {
     Ok(key)
 }
 
-fn protect(safe: &dyn Keychain, key: &Key) -> Result<Vec<u8>> {
+pub(super) fn protect(safe: &dyn Keychain, key: &Key) -> Result<Vec<u8>> {
     let encoded = Zeroizing::new(STANDARD.encode(key.as_slice()));
     let bytes = safe.encrypt_string(&encoded)?;
     if bytes.is_empty()
@@ -407,20 +407,34 @@ impl Library {
     /// the draft does not change any files or touch the system key store.
     pub fn library_password(&self) -> Result<Zeroizing<String>> {
         self.ensure_primary()?;
+        if let Some(password) = self.local_password() {
+            return Ok(password);
+        }
         if let Some(password) = self.archive_password() {
             return Ok(Zeroizing::new(password.into()));
-        }
-        if let Some(key) = &self.storage.key {
-            if let Ok(Some(record)) = optional(&self.root().join(RECOVERY), 32768)
-                && let Ok(shared) = crypto::shared_password(&record, key)
-            {
-                return Ok(shared);
-            }
-            return Ok(Zeroizing::new(URL_SAFE_NO_PAD.encode(key.as_slice())));
         }
         Ok(Zeroizing::new(
             URL_SAFE_NO_PAD.encode(crypto::random::<32>()?),
         ))
+    }
+
+    /// An older local library and its connected archive can have different
+    /// passwords. Each copy action must return the password for its own data.
+    pub fn connected_archive_password(&self) -> Result<Zeroizing<String>> {
+        self.ensure_primary()?;
+        self.archive_password()
+            .map(|s| Zeroizing::new(s.to_owned()))
+            .ok_or(Error::Locked)
+    }
+
+    pub(super) fn local_password(&self) -> Option<Zeroizing<String>> {
+        let key = self.storage.key.as_ref()?;
+        if let Ok(Some(record)) = optional(&self.root().join(RECOVERY), 32768)
+            && let Ok(shared) = crypto::shared_password(&record, key)
+        {
+            return Some(shared);
+        }
+        Some(Zeroizing::new(URL_SAFE_NO_PAD.encode(key.as_slice())))
     }
 
     fn archive_password(&self) -> Option<&str> {

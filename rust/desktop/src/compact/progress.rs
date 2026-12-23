@@ -55,6 +55,15 @@ impl Resona {
             .tooltip(hint(stop, p))
             .on_click(cx.listener(move |app, _, _, cx| target.cancel(app, cx)));
         let body = surface(rect)
+            .map(|d| {
+                crate::motion::popup(
+                    d,
+                    "mini-progress",
+                    0.5,
+                    0.5,
+                    crate::motion::ACCESSORY_SHRINK,
+                )
+            })
             .group("compact-progress")
             .flex()
             .items_center()

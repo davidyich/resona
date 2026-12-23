@@ -350,6 +350,7 @@ impl Resona {
                 .justify_center()
                 .occlude()
                 .bg(self.palette.scrim())
+                .map(crate::motion::shade)
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|app, _, win, cx| {

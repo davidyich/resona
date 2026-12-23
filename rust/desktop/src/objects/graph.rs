@@ -1473,6 +1473,15 @@ impl Resona {
                                     .items_center()
                                     .rounded(px(12.))
                                     .id("graph-link-status")
+                                    .map(|d| {
+                                        crate::motion::popup(
+                                            d,
+                                            "graph-link-status-motion",
+                                            0.5,
+                                            0.,
+                                            0.05,
+                                        )
+                                    })
                                     .role(Role::Status)
                                     .aria_label(g.link_status(l))
                                     .bg(p.graph_surface())

@@ -13,6 +13,8 @@ function Get-ResonaWindowsBackend([string]$root, [switch]$StockClock) {
         $revision = (Get-FileHash $patch).Hash.Substring(0,12)
         if ($name -eq 'gpui') {
             $scroll = "$root/rust/tools/scroll-effects.rs"
+            $popup = "$root/rust/tools/popup-motion.rs"
+            $revision += (Get-FileHash $popup).Hash.Substring(0,8)
             $revision += (Get-FileHash $scroll).Hash.Substring(0,8)
         }
         if ($name -eq 'gpui_renderer_d3d11') {
@@ -38,6 +40,7 @@ function Get-ResonaWindowsBackend([string]$root, [switch]$StockClock) {
             if ($LASTEXITCODE) {throw 'The GPUI backend has changed. Check the patches.'}
             if ($name -eq 'gpui') {
                 Copy-Item -LiteralPath "$source/README.md","$source/resources" -Destination "$root/$folder" -Force -Recurse
+                Copy-Item -LiteralPath $popup -Destination "$root/$folder/src/resona_popup.rs" -Force
                 Copy-Item -LiteralPath $scroll -Destination "$root/$folder/src/resona.rs" -Force
             }
             if ($name -eq 'gpui_renderer_d3d11') {

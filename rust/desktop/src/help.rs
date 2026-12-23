@@ -36,6 +36,13 @@ pub struct Support {
     opened: Option<String>,
 }
 
+#[cfg(all(test, feature = "gpu-probe", feature = "test-channel"))]
+impl Support {
+    pub(crate) fn notes_scroll(&self) -> &ScrollHandle {
+        &self.scroll
+    }
+}
+
 impl Support {
     pub fn new(cx: &App) -> Self {
         Self {

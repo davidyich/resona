@@ -5,7 +5,6 @@ use super::{
 use crate::{
     Resona, markdown,
     profile::{PRODUCT, VERSION},
-    scrollbar::GUTTER,
     style::{Language, icon},
 };
 use gpui::{prelude::*, *};
@@ -95,6 +94,10 @@ impl Resona {
         div().child(markdown::release(text, p, release::safe_link).min_h(px(52.)))
     }
 
+    fn notes_height(&self) -> Pixels {
+        (self.profile.size.height * 0.30).clamp(px(116.), px(164.))
+    }
+
     pub(crate) fn whats_new(&self, cx: &Context<Self>) -> Div {
         let text = release::notes(INSTALLED, self.lang);
         let close = self.lang.t("Закрыть", "Close");
@@ -116,7 +119,7 @@ impl Resona {
             .flex_col()
             .min_h_0()
             .gap(px(14.))
-            .child(self.support_body(div().max_h(px(220.)), viewport))
+            .child(self.support_body(div().max_h(self.notes_height()), viewport))
             .child(
                 self.appearance.observe(
                     "whats-new-actions",
@@ -201,12 +204,14 @@ impl Resona {
         let mut panel = div()
             .flex()
             .flex_col()
-            .gap(px(14.))
-            .text_size(px(14.))
-            .line_height(px(21.))
+            .min_h_0()
+            .gap(px(10.))
+            .text_size(px(13.))
+            .line_height(px(19.))
             .child(
                 div()
                     .id("update-status")
+                    .flex_none()
                     .role(Role::Status)
                     .flex()
                     .items_center()
@@ -219,7 +224,12 @@ impl Resona {
                             .flex()
                             .flex_col()
                             .gap(px(3.))
-                            .child(div().font_weight(FontWeight::SEMIBOLD).child(heading))
+                            .child(
+                                div()
+                                    .text_size(px(14.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(heading),
+                            )
                             .child(div().text_color(p.muted).child(format!(
                                 "{} {VERSION}{channel}",
                                 l.t("Установлена", "Installed")
@@ -230,6 +240,7 @@ impl Resona {
             panel = panel.child(
                 div()
                     .id("update-progress")
+                    .flex_none()
                     .role(Role::ProgressIndicator)
                     .aria_label(format!("{} {percent}%", l.t("Загрузка", "Downloading")))
                     .w_full()
@@ -251,24 +262,34 @@ impl Resona {
         let access = false;
         #[cfg(feature = "test-channel")]
         if access {
-            panel = panel.child(self.update_access(cx));
+            panel = panel.child(div().flex_none().child(self.update_access(cx)));
         }
         if !access {
             if let Some(release) = latest {
                 let text = release::notes(&release.notes, l);
                 if !text.is_empty() {
                     panel = panel.child(
-                        self.release_text(&text)
-                            .rounded(px(12.))
-                            .bg(p.ink.opacity(0.04))
-                            .py(px(10.))
-                            .px(px(12.)),
+                        self.support_body(
+                            div().max_h(self.notes_height()),
+                            self.release_text(&text)
+                                .id("help-scroll")
+                                .role(Role::Region)
+                                .aria_label(l.t("Что нового", "What’s new"))
+                                .track_focus(&self.support.notes)
+                                .tab_index(0)
+                                .rounded(px(12.))
+                                .bg(p.ink.opacity(0.04))
+                                .focus_visible(|s| s.bg(p.accent.opacity(0.10)))
+                                .py(px(10.))
+                                .px(px(12.)),
+                        ),
                     );
                 }
             }
             if let Some(Offer::Ready(entry)) = offer {
                 panel = panel.child(
                     div()
+                        .flex_none()
                         .text_color(p.muted)
                         .child(if state.restart {
                             l.t("Resona заменит приложение и откроется снова. macOS может запросить подтверждение.",
@@ -276,7 +297,7 @@ impl Resona {
                         } else { instruction(entry.platform, l) }),
                 );
             } else if matches!(offer, Some(Offer::Available(..))) {
-                panel=panel.child(div().text_color(p.muted).child(l.t(
+                panel=panel.child(div().flex_none().text_color(p.muted).child(l.t(
                     "Resona проверит загруженный файл. Записи, настройки и модели сохранятся.",
                     "Resona will verify the download. Your recordings, settings and models will be kept."
                 )));
@@ -289,6 +310,7 @@ impl Resona {
             panel = panel.child(
                 div()
                     .id("update-issue")
+                    .flex_none()
                     .role(Role::Alert)
                     .child(problem(issue, l)),
             );
@@ -404,13 +426,7 @@ impl Resona {
             };
             actions = actions.child(command);
         }
-        let viewport = div().id("help-scroll").pr(GUTTER).child(panel);
-        div()
-            .flex()
-            .flex_col()
-            .min_h_0()
-            .gap(px(14.))
-            .child(self.support_body(div().mr(-GUTTER), viewport))
-            .child(actions.flex_none())
+        self.appearance
+            .observe("update-body", panel.child(actions.flex_none()))
     }
 }

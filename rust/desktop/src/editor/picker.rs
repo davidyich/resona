@@ -107,6 +107,7 @@ impl Editor {
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.restore_window_layout(win);
         self.sync_query(cx);
         let Some(menu) = &mut self.reference_popup else {
             return;
@@ -313,6 +314,7 @@ impl Editor {
         }
         let panel = div()
             .id("ref-menu")
+            .map(|d| crate::motion::popup(d, "ref-menu-motion", 0., 0., 0.05))
             .occlude()
             .bg(p.card)
             .shadow(p.floating_shadow())

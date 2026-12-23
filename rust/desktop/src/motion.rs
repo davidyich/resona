@@ -114,58 +114,56 @@ impl SurfaceMotion {
 
 // A critically damped GPUI spring keeps the reversal continuous without bounce.
 pub(crate) const POPUP_SPRING: gpui::SpringConfig = gpui::SpringConfig::new(1024., 64., 1.);
+pub(crate) const ACCESSORY_SHRINK: f32 = 0.048;
 pub(crate) const POPUP_EPSILON: f32 = 0.015;
 
-/// No scrim covers the text underneath an anchored card. Move the
-/// complete surface, so it remains opaque including the first frame.
-pub(crate) fn enter_anchored(
+/// A surface's pivot is expressed in fractions of the final layout box.
+/// The staged renderer projects its contents and clips together. Leave
+/// native window materials to their own OS regions.
+pub(crate) fn popup<E: gpui::InteractiveElement>(
+    mut panel: E,
     id: impl Into<gpui::ElementId>,
-    panel: impl IntoElement + Styled + 'static,
-    travel: f32,
-) -> AnyElement {
-    if resona_platform::preferences::current().reduce_motion {
-        return panel.into_any_element();
+    x: f32,
+    y: f32,
+    shrink: f32,
+) -> E {
+    #[cfg(feature = "dock-filter")]
+    {
+        panel.interactivity().resona_popup = Some((id.into(), gpui::point(x, y), shrink, || {
+            resona_platform::preferences::current().reduce_motion
+        }));
     }
+    #[cfg(not(feature = "dock-filter"))]
+    let _ = (&mut panel, id, x, y, shrink);
     panel
-        .with_spring(
-            id,
-            gpui::SpringAnimation::new(POPUP_SPRING)
-                .to(1_f32)
-                .from(0_f32)
-                .with_epsilon(POPUP_EPSILON),
-            move |el, t| el.relative().top(px(travel * (1. - t))),
-        )
-        .into_any_element()
 }
 
-// Only dialogs have a separate scrim to protect the underlying text.
-// Anchored menus keep their material intact while the options fade.
+pub(crate) fn shade(panel: gpui::Div) -> gpui::Div {
+    popup(panel, "modal-shade", 0.5, 0.5, 0.)
+}
+
+pub(crate) fn enter_anchored(
+    id: impl Into<gpui::ElementId>,
+    panel: impl IntoElement + Styled + gpui::InteractiveElement + 'static,
+    _travel: f32,
+) -> AnyElement {
+    #[cfg(feature = "dock-filter")]
+    return popup(panel, id, 0.5, if _travel > 0. { 1. } else { 0. }, 0.056).into_any_element();
+    #[cfg(not(feature = "dock-filter"))]
+    reveal_option(id, panel)
+}
+
 impl crate::style::Palette {
     pub(crate) fn enter(
         self,
         id: &'static str,
-        panel: impl IntoElement + Styled + 'static,
-        millis: u64,
+        panel: impl IntoElement + Styled + gpui::InteractiveElement + 'static,
+        _millis: u64,
     ) -> AnyElement {
-        if resona_platform::preferences::current().reduce_motion {
-            return panel.into_any_element();
-        }
-        let speed = 200. / millis.max(1) as f32;
-        let spring = gpui::SpringConfig::new(1024. * speed * speed, 64. * speed, 1.);
-        panel
-            .with_spring(
-                id,
-                gpui::SpringAnimation::new(spring)
-                    .to(1_f32)
-                    .from(0_f32)
-                    .with_epsilon(POPUP_EPSILON),
-                |el, progress| {
-                    el.relative()
-                        .top(px(12. * (1. - progress)))
-                        .opacity((progress * 1.4).min(1.))
-                },
-            )
-            .into_any_element()
+        #[cfg(feature = "dock-filter")]
+        return popup(panel, id, 0.5, 0.5, 0.042).into_any_element();
+        #[cfg(not(feature = "dock-filter"))]
+        reveal_option(id, panel)
     }
 }
 

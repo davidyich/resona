@@ -36,6 +36,7 @@ pub struct StoragePanel {
     apply: FocusHandle,
     copy: FocusHandle,
     other_folder: FocusHandle,
+    complete: FocusHandle,
     return_to: Option<FocusHandle>,
     refocus: bool,
     scroll: ScrollHandle,
@@ -46,6 +47,7 @@ pub struct StoragePanel {
     error: Option<String>,
     notice: Option<String>,
     password: Option<Entity<Editor>>,
+    upgrade: Option<source::Upgrade>,
     import_task: Option<Task<()>>,
 }
 
@@ -58,6 +60,7 @@ impl StoragePanel {
             apply: cx.focus_handle(),
             copy: cx.focus_handle(),
             other_folder: cx.focus_handle(),
+            complete: cx.focus_handle(),
             return_to: None,
             refocus: false,
             scroll: ScrollHandle::new(),
@@ -68,6 +71,7 @@ impl StoragePanel {
             error: None,
             notice: None,
             password: None,
+            upgrade: None,
             import_task: None,
         }
     }
@@ -120,6 +124,7 @@ impl StoragePanel {
         }
         self.error = None;
         self.password = None;
+        self.upgrade = None;
         self.import_task = None;
         self.dialog.take().is_some()
     }

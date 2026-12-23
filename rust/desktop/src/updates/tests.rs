@@ -554,3 +554,64 @@ fn whats_new_after_upgrade_only_once_and_never_during_setup() {
     .unwrap();
     assert!(!load().consume_whats_new());
 }
+
+#[cfg(all(feature = "gpu-probe", feature = "test-channel"))]
+#[gpui::test]
+fn long_update_notes_scroll_independently(cx: &mut gpui::TestAppContext) {
+    use gpui::{AnyWindowHandle, Keystroke, px, size};
+    let temp = tempfile::tempdir().unwrap();
+    let mut profile =
+        Profile::load_with_args([format!("--user-data-dir={}", temp.path().display())]).unwrap();
+    profile
+        .library
+        .update_settings(
+            json!({"onboarded":true,"modelsReviewed":true,"listen":false,"autoSync":false}),
+        )
+        .unwrap();
+    cx.update(crate::editor::init);
+    let handle = cx.open_window(size(px(1030.), px(748.)), |win, cx| {
+        let mut app = Resona::new(profile, win, cx);
+        app.phase = Phase::Library;
+        app
+    });
+    let entity = cx.read(|cx| handle.entity(cx)).unwrap();
+    let window: AnyWindowHandle = handle.into();
+    for (width, height) in [(1030., 748.), (560., 410.)] {
+        cx.simulate_window_resize(window, size(px(width), px(height)));
+        cx.update(|cx|window.update(cx, |_,win,cx|{
+            for lang in [Language::En, Language::Ru] {
+                for platform in [Platform::Dmg,Platform::Exe] {
+                    entity.update(cx, |app,cx|{
+                        app.lang=lang;
+                        app.show_support(crate::help::Help::Updates,win,cx);
+                        let mut release=release();
+                        release.notes="- Long release notes. Подробное описание изменений в приложении.\n".repeat(36);
+                        app.updates.restart=platform==Platform::Dmg;
+                        app.updates.offer=Some(Offer::Ready(Entry{release,platform,
+                            directory:temp.path().to_owned(),checked_at:cache::now(),complete:true,authenticated:true}));
+                        app.support.notes.focus(win,cx);
+                        cx.notify();
+                    });
+                    win.draw(cx).clear(cx);
+                    let geometry=|cx:&gpui::App| {
+                        let observed=&entity.read(cx).appearance;
+                        [0,1,2,3].map(|i|observed.observed_bounds("update-body",i).unwrap())
+                    };
+                    let before=geometry(cx);
+                    let [status,notes,hint,actions]=before;
+                    let scroll=entity.read(cx).support.notes_scroll().clone();
+                    assert!(scroll.max_offset().y>px(400.) && notes.size.height<=px(164.));
+                    assert!(status.bottom()<=notes.top() && notes.bottom()<=hint.top());
+                    assert!(hint.bottom()<=actions.top() && actions.bottom()<=px(height-16.));
+                    assert!(win.dispatch_keystroke(Keystroke::parse("end").unwrap(),cx));
+                    win.draw(cx).clear(cx);
+                    assert_eq!(geometry(cx),before);
+                    assert_eq!(-scroll.offset().y,scroll.max_offset().y);
+                    assert!(win.dispatch_keystroke(Keystroke::parse("home").unwrap(),cx));
+                    win.draw(cx).clear(cx);
+                    assert_eq!(scroll.offset().y,px(0.));
+                }
+            }
+        })).unwrap();
+    }
+}

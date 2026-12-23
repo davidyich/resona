@@ -58,6 +58,37 @@ fn protected_import_reopens_with_and_without_device_save() -> Result<()> {
     let source = ImportSource::from_folder(&source_profile)?;
     assert!(source.protected());
 
+    // Separate file keychains exercise both the staging account and the
+    // profile-based lookup a freshly launched Rust process will use.
+    let local = outside.join("automatic");
+    let previous = local.join("vault");
+    let mut current = Library::open_writable(&previous)?;
+    current.remember_location(&local)?;
+    drop(current);
+    let current = Library::open_exclusive(&previous, || Library::open_writable(&previous))?;
+    let local_store = create_keychain(&outside.join("automatic.keychain"));
+    let mut import_safe = scoped(&source_profile, &source_keychain)?;
+    import_safe.binding = KeychainRoot::Original(source.clone());
+    assert!(matches!(
+        import_safe.encrypt_string("test"),
+        Err(Error::Changed)
+    ));
+    current.import_with_device_key(&local, &source, None, &import_safe, |root| {
+        let mut safe = MacKeychain::for_imported_copy(&local, root, PRODUCT)?;
+        safe.keychain = Some(local_store.clone());
+        Ok(Box::new(safe))
+    })?;
+    drop(current);
+    let root = library_location(&local, None)?;
+    assert_ne!(fs::read(root.join("master.key"))?, source_master);
+    assert_eq!(fs::read(root.join(".resona-recovery"))?, source_recovery);
+    let copy = writer(&root, &scoped(&local, &local_store)?)?;
+    assert!(copy.encrypted() && !copy.recovered());
+    assert_eq!(copy.get(&id).unwrap().notes, "From the protected library");
+    assert_eq!(copy.library_password()?.as_str(), PASSWORD);
+    drop(copy);
+    assert!(Library::open_with_password(&root, PASSWORD)?.encrypted());
+
     for (name, remember) in [("manual", false), ("remembered", true)] {
         let profile = outside.join(name);
         let previous = profile.join("vault");

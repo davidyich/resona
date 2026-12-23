@@ -3,7 +3,7 @@ use super::{
     saved_location, verify_path,
 };
 use crate::{
-    Error, Library, Result,
+    Error, Keychain, Library, Result,
     storage::Storage,
     sync::{portable_settings, sanitize_settings},
 };
@@ -13,8 +13,19 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod preferences;
 #[cfg(test)]
 mod tests;
+
+type CopyKeychain<'a> = dyn Fn(&Path) -> Result<Box<dyn Keychain>> + 'a;
+
+enum ImportAccess<'a> {
+    Manual(Option<&'a str>),
+    Device {
+        original: &'a dyn Keychain,
+        copy: &'a CopyKeychain<'a>,
+    },
+}
 
 /// A library root, or an Electron profile pointing at one. Resolving a source
 /// never uses the Documents default or takes a writer lease in Electron.
@@ -24,6 +35,7 @@ pub struct ImportSource {
     root: PathBuf,
     marker: Option<String>,
     protected: bool,
+    upgrade_profile: Option<PathBuf>,
 }
 
 impl ImportSource {
@@ -65,6 +77,7 @@ impl ImportSource {
             root,
             marker,
             protected,
+            upgrade_profile: None,
         })
     }
 
@@ -74,6 +87,46 @@ impl ImportSource {
 
     pub fn protected(&self) -> bool {
         self.protected
+    }
+
+    /// Old vaults predate the location marker. Only accept one at the
+    /// profile's own vault path. A stale pointer must never fall back to it.
+    pub fn matches_device_profile(&self, profile: &Path) -> Result<bool> {
+        Ok(self.protected
+            && file(&self.root.join("master.key"))?.is_some()
+            && self.matches_profile(profile)?)
+    }
+
+    pub fn matches_profile(&self, profile: &Path) -> Result<bool> {
+        let root = super::library_location(profile, None)?;
+        if root.canonicalize()? != self.root {
+            return Ok(false);
+        }
+        let current = Self::from_folder(profile)?;
+        Ok(current.root == self.root
+            && current.marker == self.marker
+            && current.protected == self.protected)
+    }
+
+    /// Opt in only for an explicitly confirmed upgrade of the installed
+    /// Electron app. A manually selected folder remains a sanitized import.
+    pub fn for_upgrade(mut self, profile: &Path) -> Result<Self> {
+        if !self.matches_profile(profile)? {
+            return Err(Error::Changed);
+        }
+        self.upgrade_profile = Some(profile.to_owned());
+        Ok(self)
+    }
+
+    fn verify(&self) -> Result<()> {
+        let mut current = Self::from_folder(&self.selected)?;
+        if let Some(profile) = &self.upgrade_profile {
+            current = current.for_upgrade(profile)?;
+        }
+        if current != *self {
+            return Err(Error::Changed);
+        }
+        Ok(())
     }
 }
 
@@ -91,6 +144,109 @@ impl Library {
 
     pub fn previous_library(profile: &Path) -> Result<Option<PathBuf>> {
         Ok(saved_location(profile)?.and_then(|location| location.previous.map(|loc| loc.path)))
+    }
+
+    pub fn is_imported_copy(profile: &Path) -> Result<bool> {
+        Ok(saved_location(profile)?.is_some_and(|location| location.is_copy(profile)))
+    }
+
+    /// Complete an earlier, sanitized 0.3.x import in place. Never replace
+    /// recordings, task definitions, or an already configured connection.
+    pub fn complete_electron_import(
+        &mut self,
+        profile: &Path,
+        source: &ImportSource,
+    ) -> Result<()> {
+        if source.upgrade_profile.is_none() || !self.active_location(profile)?.is_copy(profile) {
+            return Err(Error::Changed);
+        }
+        source.verify()?;
+        // A protected copy can authenticate its original even after a change
+        // to the OS credentials. Never write these settings to a weaker store.
+        let mut original = if source.protected() {
+            let password = self.local_password().ok_or(Error::UnrelatedImport)?;
+            let lib = Self::open_with_password(source.root(), &password)
+                .map_err(|_| Error::UnrelatedImport)?;
+            if lib.storage.key != self.storage.key {
+                return Err(Error::UnrelatedImport);
+            }
+            lib
+        } else {
+            let lib = Self::open(source.root())?;
+            if !lib
+                .entries
+                .keys()
+                .any(|id| self.entries.contains_key(id) || self.deleted.contains_key(id))
+            {
+                return Err(Error::UnrelatedImport);
+            }
+            lib
+        };
+        let prefs = Self::import_preferences(self.settings(), &mut original, true)?;
+        let current = self.settings();
+        let mut patch = json!({});
+        for field in [
+            "dictation",
+            "dictationChosen",
+            "dictationInsertion",
+            "meeting",
+            "meetingChosen",
+            "language",
+            "micId",
+            "hotkey",
+            "handsFreeHotkey",
+            "meetingKeys",
+            "listen",
+            "autoTranscribe",
+            "dictationCleanup",
+            "cleanupProvider",
+            "cleanupModel",
+            "cleanupPrompt",
+        ] {
+            if let Some(value) = prefs.get(field) {
+                patch[field] = value.clone();
+            }
+        }
+        let mut keys = current["keys"].as_object().cloned().unwrap_or_default();
+        for id in crate::providers::PROVIDERS {
+            if !current["keys"][id].as_str().is_some_and(|v| !v.is_empty())
+                && let Some(value) = prefs["keys"].get(id)
+            {
+                keys.insert(id.to_owned(), value.clone());
+            }
+        }
+        let linked = |s: &Value| s["repo"].as_str().is_some_and(|repo| !repo.is_empty());
+        if !linked(current)
+            && !current["keys"]["token"]
+                .as_str()
+                .is_some_and(|s| !s.is_empty())
+            && linked(&prefs)
+            && prefs["keys"]["token"].is_string()
+        {
+            for field in [
+                "repo",
+                "syncProvider",
+                "syncEndpoint",
+                "encrypted",
+                "syncMinutes",
+                "autoSync",
+                "audio",
+            ] {
+                if let Some(value) = prefs.get(field) {
+                    patch[field] = value.clone();
+                }
+            }
+            patch["importedArchive"] = Value::Null;
+            for key in ["token", "passphrase"] {
+                keys.insert(key.into(), prefs["keys"][key].clone());
+            }
+        }
+        patch["keys"] = Value::Object(keys);
+        source.verify()?;
+        original.storage.assert_current()?;
+        original.storage.check_revision("settings")?;
+        self.active_location(profile)?;
+        self.update_settings(patch)
     }
 
     pub fn library_history(profile: &Path) -> Result<Vec<PathBuf>> {
@@ -182,7 +338,13 @@ impl Library {
         source: &ImportSource,
         password: Option<&str>,
     ) -> Result<()> {
-        self.import_library_copy_using(profile, source, password, self.settings(), copy_digest)
+        self.import_library_copy_using(
+            profile,
+            source,
+            ImportAccess::Manual(password),
+            self.settings(),
+            copy_digest,
+        )
     }
 
     /// First launch can supply a draft without initializing the empty vault.
@@ -193,14 +355,42 @@ impl Library {
         password: Option<&str>,
         defaults: &Value,
     ) -> Result<()> {
-        self.import_library_copy_using(profile, source, password, defaults, copy_digest)
+        self.import_library_copy_using(
+            profile,
+            source,
+            ImportAccess::Manual(password),
+            defaults,
+            copy_digest,
+        )
+    }
+
+    /// Called only after the user confirms a local import. The source store
+    /// is read-only. The destination store must survive the next app launch.
+    pub fn import_with_device_key(
+        &self,
+        profile: &Path,
+        source: &ImportSource,
+        defaults: Option<&Value>,
+        original: &dyn Keychain,
+        copy: impl Fn(&Path) -> Result<Box<dyn Keychain>>,
+    ) -> Result<()> {
+        self.import_library_copy_using(
+            profile,
+            source,
+            ImportAccess::Device {
+                original,
+                copy: &copy,
+            },
+            defaults.unwrap_or_else(|| self.settings()),
+            copy_digest,
+        )
     }
 
     fn import_library_copy_using(
         &self,
         profile: &Path,
         source: &ImportSource,
-        password: Option<&str>,
+        access: ImportAccess<'_>,
         defaults: &Value,
         mut transfer: impl FnMut(&mut fs::File, &mut fs::File) -> Result<[u8; 32]>,
     ) -> Result<()> {
@@ -213,19 +403,30 @@ impl Library {
         {
             return Err(Error::Inconsistent);
         }
-        if ImportSource::from_folder(&source.selected)? != *source {
-            return Err(Error::Changed);
-        }
-        let password = if source.protected() {
-            Some(
-                password
-                    .filter(|s| !s.trim().is_empty())
-                    .ok_or(Error::Locked)?,
-            )
-        } else {
-            None
+        source.verify()?;
+        let (password, safe, copy) = match access {
+            ImportAccess::Manual(password) if source.protected() => (
+                Some(
+                    password
+                        .filter(|s| !s.trim().is_empty())
+                        .ok_or(Error::Locked)?,
+                ),
+                None,
+                None,
+            ),
+            ImportAccess::Manual(_) => (None, None, None),
+            ImportAccess::Device { original, copy } if source.protected() => {
+                (None, Some(original), Some(copy))
+            }
+            ImportAccess::Device { .. } => return Err(Error::Changed),
         };
-        let mut original = Library::load(Storage::open(source.root(), false, password)?)?;
+        let storage = Storage::unlock(source.root(), false, password, safe)?;
+        if safe.is_some() {
+            let key = storage.key.as_ref().ok_or(Error::Locked)?;
+            let (name, sample) = storage.auth_sample()?;
+            crate::crypto::unseal(key, &name, &sample)?;
+        }
+        let mut original = Library::load(storage)?;
         let names = original.managed_files()?;
         if original.entries.is_empty() && original.deleted.is_empty() && names.is_empty() {
             return Err(Error::Inconsistent);
@@ -250,13 +451,14 @@ impl Library {
         // Use the source library’s normal storage format for the filtered copy.
         let mut destination = Storage::open(staged.path(), true, None)?;
         destination.key = original.storage.key.clone();
-        let mut settings = Self::import_preferences(defaults, &mut original)?;
+        let mut settings =
+            Self::import_preferences(defaults, &mut original, source.upgrade_profile.is_some())?;
         if let Some(fields) = settings.get_mut("importedArchive") {
-            // The import password has already opened the source. Store only
-            // whether the copy can also unlock this particular archive.
+            // Some archives have a separate password. Offer reuse only when
+            // the copy can actually supply it, including after device unlock.
             fields["reuseLocal"] = (fields["encrypted"] == true
-                && password.is_some_and(|pass| {
-                    original.settings()["keys"]["passphrase"].as_str() == Some(pass)
+                && original.local_password().is_some_and(|pass| {
+                    original.settings()["keys"]["passphrase"].as_str() == Some(pass.as_str())
                 }))
             .into();
         }
@@ -284,7 +486,8 @@ impl Library {
         }
         drop(destination);
         for item in &files {
-            if item.name.starts_with("sync-")
+            if (copy.is_some() && item.name == "master.key")
+                || item.name.starts_with("sync-")
                 || matches!(item.name.as_str(), "settings.box" | "settings.json")
             {
                 continue;
@@ -303,9 +506,8 @@ impl Library {
                 return Err(Error::Changed);
             }
         }
-        if original.managed_files()? != names
-            || ImportSource::from_folder(&source.selected)? != *source
-        {
+        source.verify()?;
+        if original.managed_files()? != names {
             return Err(Error::Changed);
         }
         for item in &files {
@@ -322,12 +524,33 @@ impl Library {
             uuid::Uuid::new_v4().to_string().as_bytes(),
             false,
         )?;
-        // Run the writer startup path while a failure can still discard the copy.
-        let opened = Library::open_exclusive(staged.path(), || match password {
-            Some(password) => Library::open_writable_with_password(staged.path(), password),
-            None => Library::open_writable(staged.path()),
-        })?;
+        // Keep the content and recovery password unchanged. Only the copy's
+        // system envelope belongs to the new profile. Never switch to a copy
+        // that cannot be opened by the normal writer on the next launch.
+        let device = if let Some(copy) = copy {
+            let safe = copy(staged.path())?;
+            let key = original.storage.key.as_ref().ok_or(Error::Locked)?;
+            let wrapped = super::super::conversion::protect(&*safe, key)?;
+            super::atomic(&staged.path().join("master.key"), &wrapped, false)?;
+            Some(safe)
+        } else {
+            None
+        };
+        let opened =
+            Library::open_exclusive(staged.path(), || match (device.as_deref(), password) {
+                (Some(safe), _) => Library::open_with_keychain(staged.path(), safe, true),
+                (_, Some(password)) => {
+                    Library::open_writable_with_password(staged.path(), password)
+                }
+                _ => Library::open_writable(staged.path()),
+            })?;
         let mut destination = Location::identify(opened.root())?;
+        if device.is_some() {
+            // A system access prompt can leave the import waiting. Recheck
+            // the selected library before committing the new location.
+            original.storage.assert_current()?;
+            source.verify()?;
+        }
         destination.imported = Some(true);
         destination.previous = Some(Box::new(self.active_location(profile)?));
         save_location(profile, &destination)?;
@@ -335,7 +558,7 @@ impl Library {
         Ok(())
     }
 
-    fn import_preferences(defaults: &Value, source: &mut Library) -> Result<Value> {
+    fn import_preferences(defaults: &Value, source: &mut Library, upgrade: bool) -> Result<Value> {
         // Loading fills some absent settings with defaults. Use the same on-disk
         // revision so that only preferences actually saved in Electron win.
         let settings = if let Some(revision) = source.storage.revisions.get("settings").copied() {
@@ -347,7 +570,11 @@ impl Library {
         } else {
             json!({})
         };
-        import_settings(defaults, &settings, source.encrypted())
+        let mut result = import_settings(defaults, &settings, source.encrypted())?;
+        if upgrade {
+            preferences::restore(&mut result, &settings, source.encrypted())?;
+        }
+        Ok(result)
     }
 }
 

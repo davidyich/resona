@@ -355,6 +355,9 @@ impl Indicator {
         };
         div()
             .id("dictation-status")
+            .when(!detached, |el| {
+                crate::motion::popup(el, "dictation-fallback", 0.5, 1., 0.05)
+            })
             .role(Role::Status)
             .aria_label(label)
             .when(s.phase == Processing && s.percent > 0, |el| {

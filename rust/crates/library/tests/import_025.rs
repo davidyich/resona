@@ -176,6 +176,64 @@ fn verify_case(root: &Path, work: &Path, fixture: &Value, case: &str) -> Result<
     let source_pointer = fs::read(source_profile.join("library-location.json"))?;
     assert!(source_profile.join("agent.json").is_file());
 
+    // Exercise the trusted upgrade separately from the sanitized folder
+    // import below. This is the real 0.2.5 layout with synthetic credentials.
+    let upgrade = source.clone().for_upgrade(&source_profile)?;
+    let target = work.join("upgrade").join(case);
+    let vault = target.join("vault");
+    let mut previous = Library::open_writable(&vault)?;
+    previous.remember_location(&target)?;
+    drop(previous);
+    let previous = Library::open_exclusive(&vault, || Library::open_writable(&vault))?;
+    if protected {
+        previous.import_with_device_key(&target, &upgrade, None, &TestKeychain, |_| {
+            Ok(Box::new(TestKeychain))
+        })?;
+    } else {
+        previous.import_library_copy(&target, &upgrade, None)?;
+    }
+    drop(previous);
+    let migrated_root = library_location(&target, None)?;
+    let migrated = open_read(&migrated_root, protected)?;
+    let original = open_read(&source_root, protected)?;
+    assert_eq!(migrated.encrypted(), protected);
+    assert!(migrated.get(meeting).is_some());
+    assert_ne!(migrated.settings()["cliEnabled"], true);
+    for field in ["dictation", "meeting", "repo", "autoSync"] {
+        assert_eq!(
+            migrated.settings()[field],
+            original.settings()[field],
+            "{field}"
+        );
+    }
+    for key in [
+        "token",
+        "passphrase",
+        "openai",
+        "deepseek",
+        "polza",
+        "openrouter",
+    ] {
+        assert!(
+            original.settings()["keys"][key]
+                .as_str()
+                .is_some_and(|s| !s.is_empty())
+        );
+        assert!(migrated.settings()["keys"][key] == original.settings()["keys"][key]);
+    }
+    if protected {
+        assert!(!migrated_root.join("settings.json").exists());
+        let backup = migrated.library_password()?;
+        assert!(Library::open_with_password(&migrated_root, &backup)?.encrypted());
+        assert!(
+            migrated.connected_archive_password()?.as_str()
+                == original.settings()["keys"]["passphrase"]
+        );
+        assert_no_secrets(&migrated_root, &secrets, "protected local upgrade")?;
+    }
+    drop(migrated);
+    drop(original);
+
     let profile = work.join("rust").join(case);
     fs::create_dir_all(&profile)?;
     let first = profile.join("vault");

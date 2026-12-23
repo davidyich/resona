@@ -607,6 +607,7 @@ impl Resona {
             .justify_center()
             .occlude()
             .bg(self.palette.scrim())
+            .map(crate::motion::shade)
             .p(px(20.))
             .child(self.palette.enter("calendar-schedules-dialog", form, 200))
     }

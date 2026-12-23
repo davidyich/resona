@@ -55,10 +55,11 @@
 +    anchor: Option<Bounds<Pixels>>,
  }
  
-@@ -1543,4 +1544,5 @@
+@@ -1543,4 +1544,6 @@
      pub(crate) content_mask_stack: Vec<ContentMask<Pixels>>,
      pub(crate) requested_autoscroll: Option<Bounds<Pixels>>,
 +    pub(crate) resona_focus: crate::resona::FocusRegions,
++    pub(crate) resona_popups: crate::scene::resona_popup::Popups,
      /// The [`TextInputConfiguration`] most recently forwarded to the platform
      /// window, so that only actual changes are forwarded (reconfiguring a live
 @@ -2597,7 +2599,13 @@
@@ -76,10 +77,11 @@
                                  return Some(*area);
                              }
                          }
-@@ -2751,4 +2753,5 @@
+@@ -2751,4 +2753,6 @@
              element_opacity: 1.0,
              requested_autoscroll: None,
 +            resona_focus: Default::default(),
++            resona_popups: Default::default(),
              last_text_input_configuration: None,
              focused_text_input: None,
 @@ -3065,4 +3068,8 @@
@@ -102,6 +104,13 @@
 +        self.resona_focus.reset();
  
          // Restore the previously-used input handler.
+@@ -4241,4 +4241,6 @@
+             }
++            self.resona_popups.now = Some(std::time::Instant::now());
+             self.draw_roots(cx);
++            self.resona_finish_popups();
+             #[cfg(feature = "profiler")]
+             {
 @@ -4386,5 +4395,5 @@
  
      #[profiling::function]
@@ -237,7 +246,43 @@
 +const DEFAULT_TOOLTIP_SHOW_DELAY: Duration = Duration::from_millis(520);
  const HOVERABLE_TOOLTIP_HIDE_DELAY: Duration = Duration::from_millis(500);
  
-@@ -2229,5 +2229,8 @@
+@@ -2114,5 +2114,6 @@
+         };
+-
++
+-        self.interactivity.prepaint(
++        let first_hit = window.next_frame.hitboxes.len();
++        let result = self.interactivity.prepaint(
+             global_id,
+             inspector_id,
+@@ -2150,4 +2151,10 @@
+                 hitbox
+             },
+-        )
++        );
++        if let Some((id, pivot, shrink, reduced)) = &self.interactivity.resona_popup {
++            self.interactivity.resona_layer = Some(window.resona_popup_layout(
++                id.clone(), *pivot, *shrink, *reduced, bounds, first_hit,
++            ));
++        }
++        result
+     }
+@@ -2169,4 +2176,5 @@
+             .map(|provider| provider.provide(window, cx));
+-
++
++        let start = window.next_frame.scene.len();
+         window.with_image_cache(image_cache, |window| {
+             self.interactivity.paint(
+@@ -2189,4 +2197,7 @@
+             )
+         });
++        if let Some(index) = self.interactivity.resona_layer {
++            window.resona_popup_painted(index, start);
++        }
+     }
+ }
+@@ -2229,5 +2229,11 @@
      pub hovered: Option<bool>,
      pub(crate) tooltip_id: Option<TooltipId>,
 -    pub(crate) content_size: Size<Pixels>,
@@ -245,6 +290,9 @@
 +    pub(crate) resona_scroll: std::cell::Cell<(Point<Pixels>, Pixels)>,
 +    /// Ease state changes on Resona controls, leaving layout and hit testing intact.
 +    pub resona_transition: bool,
++    /// Stable key, pivot, initial shrink and reduced motion preference.
++    pub resona_popup: Option<(ElementId, Point<f32>, f32, fn() -> bool)>,
++    pub(crate) resona_layer: Option<usize>,
      pub(crate) key_context: Option<KeyContext>,
      pub(crate) focusable: bool,
 @@ -2416,4 +2417,5 @@
@@ -458,6 +506,15 @@
                      self.external_path.as_ref().zip(style.text.color)
 --- a/src/scene.rs
 +++ b/src/scene.rs
+@@ -1,4 +1,7 @@
+ // todo("windows"): remove
+ #![cfg_attr(windows, allow(dead_code))]
++
++#[path = "resona_popup.rs"]
++pub(crate) mod resona_popup;
+-
++
+ use schemars::JsonSchema;
 @@ -910,5 +910,6 @@
      pub content_mask: ContentMask<ScaledPixels>,
      pub color: Hsla,
@@ -484,3 +541,18 @@
 +        // exterior shadows to the outside of the unshifted rounded face.
 +        window.paint_drop_shadows(bounds, corner_radii, &self.box_shadow);
          window.paint_inset_shadows(bounds, corner_radii, &self.box_shadow);
+--- a/src/path_winding.rs
++++ b/src/path_winding.rs
+@@ -61,8 +61,8 @@
+ /// A path's curves binned into tiles for one display scale.
+-#[derive(Debug, Default)]
++#[derive(Clone, Debug, Default)]
+ pub(crate) struct PathTiles {
+-    bounds: Bounds<ScaledPixels>,
+-    tiles: Vec<PathTile>,
++    pub(crate) bounds: Bounds<ScaledPixels>,
++    pub(crate) tiles: Vec<PathTile>,
+     /// Every tile's curve list, concatenated.
+-    curves: Vec<PathCurve>,
++    pub(crate) curves: Vec<PathCurve>,
+ }

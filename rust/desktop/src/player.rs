@@ -426,6 +426,7 @@ impl Transport {
                         .when(menu == Menu::Track, |d| d.left_0())
                         .when(menu == Menu::Speed, |d| d.right_0())
                         .id("player-choices")
+                        .map(|d| crate::motion::popup(d, "player-choices-motion", 0.5, 0., 0.05))
                         .role(Role::ListBox)
                         .aria_label(label)
                         .top(px(DETAIL_CONTROL_HEIGHT + 4.))

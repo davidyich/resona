@@ -498,7 +498,12 @@ impl Resona {
         } else {
             l.t("Скопировать пароль", "Copy password")
         };
-        let hint = if local {
+        let hint = if linked {
+            l.t(
+                "Сохраните пароль архива для подключения других устройств.",
+                "Save the archive password to connect other devices.",
+            )
+        } else if local {
             l.t(
                 "Для архива используется пароль библиотеки Resona.",
                 "Your archive uses the Resona library password.",
@@ -543,6 +548,11 @@ impl Resona {
                         }
                         let result = if let Some(password) = &app.archive.draft.generated {
                             Ok(password.clone())
+                        } else if linked {
+                            app.profile
+                                .library
+                                .connected_archive_password()
+                                .map(|v| v.to_string())
                         } else {
                             app.profile
                                 .library
@@ -749,9 +759,8 @@ impl Resona {
         };
         let leading = if linked {
             let disconnect = l.t("Отключить", "Disconnect");
-            p.button("archive-disconnect", disconnect)
+            p.danger_secondary(p.control("archive-disconnect", disconnect), true)
                 .track_focus(&self.archive.disconnect_button)
-                .text_color(self.archive_error_color())
                 .child(disconnect)
                 .on_click(cx.listener(|app, _, win, cx| app.confirm_disconnect(true, win, cx)))
         } else {

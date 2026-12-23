@@ -17,7 +17,7 @@ impl Operation {
     }
     fn apply(&self, lib: &mut Library, profile: &Path, draft: Option<&str>) -> Result<bool> {
         match self {
-            Self::Import(source) => lib.import_library_copy(profile, source, draft)?,
+            Self::Import(_) => return Err(Error::Changed), // handled with the setup draft below
             Self::Previous(path) => lib.activate_previous_library(profile, path)?,
             Self::Move {
                 selected,
@@ -75,6 +75,14 @@ impl Operation {
 
 fn explain_import(error: Error, l: Language) -> String {
     match error {
+        Error::ModelImport => l.t(
+            "Не удалось перенести модели. Проверьте свободное место и доступ к папкам моделей. Исходная библиотека не изменилась.",
+            "Couldn’t transfer speech models. Check free space and access to both model folders. The original library is unchanged.",
+        ),
+        Error::UnrelatedImport => l.t(
+            "Не удалось подтвердить, что текущая копия сделана из этой библиотеки. Выберите исходную папку или импортируйте библиотеку целиком.",
+            "Couldn’t match this copy to the original library. Select the original folder or import a new copy.",
+        ),
         Error::Authentication | Error::Locked => l.t(
             "Пароль не подходит. Введите его ещё раз.",
             "That password didn’t work. Try again.",
@@ -153,7 +161,14 @@ impl Resona {
         let current = self.profile.library.root().to_owned();
         self.present_storage(Operation::FindImport, cx);
         let task = cx.background_spawn(async move {
-            source::find_for_import(&electron, &profile, &current, dirs::document_dir)
+            source::find_for_import(&electron, &profile, &current, dirs::document_dir).map(
+                |found| {
+                    found.map(|source| {
+                        let device = source::upgrade(&source, Some(electron), &profile);
+                        (source, device)
+                    })
+                },
+            )
         });
         self.storage.import_task = Some(cx.spawn(async move |this, cx| {
             let result = task.await;
@@ -163,8 +178,8 @@ impl Resona {
                     return;
                 }
                 match result {
-                    Ok(Some(source)) if app.storage_available() => {
-                        app.present_storage(Operation::Import(source), cx);
+                    Ok(Some((source, device))) if app.storage_available() => {
+                        app.present_storage_with_device(Operation::Import(source), device, cx);
                     }
                     result => {
                         app.present_storage(Operation::ChooseImport, cx);
@@ -195,6 +210,7 @@ impl Resona {
         }
         let profile = self.profile.path().to_owned();
         let current = self.profile.library.root().to_owned();
+        let electron = crate::profile::electron_import_profile(self.profile.explicit_profile);
         let response = cx.prompt_for_paths(PathPromptOptions {
             files: false,
             directories: true,
@@ -214,7 +230,11 @@ impl Resona {
                     Some(folder) => {
                         let source = cx
                             .background_executor()
-                            .spawn(async move { source::selected(&folder, &profile, &current) })
+                            .spawn(async move {
+                                let source = source::selected(&folder, &profile, &current)?;
+                                let device = source::upgrade(&source, electron, &profile);
+                                Ok((source, device))
+                            })
                             .await;
                         Some(source)
                     }
@@ -229,7 +249,7 @@ impl Resona {
                     && let Some(result) = result
                 {
                     match result {
-                        Ok(source) => app.present_storage(Operation::Import(source), cx),
+                        Ok((source, device)) => app.present_storage_with_device(Operation::Import(source), device, cx),
                         Err(error) => {
                             app.present_storage(Operation::ChooseImport, cx);
                             app.storage.error = Some(match error {
@@ -289,11 +309,24 @@ impl Resona {
         .detach_and_log_err(cx)
     }
     pub(super) fn present_storage(&mut self, op: Operation, cx: &mut Context<Self>) {
+        self.present_storage_with_device(op, None, cx)
+    }
+
+    pub(super) fn present_storage_with_device(
+        &mut self,
+        op: Operation,
+        device: Option<source::Upgrade>,
+        cx: &mut Context<Self>,
+    ) {
+        self.storage.upgrade = device;
         self.storage.import_task = None;
         self.storage.error = None;
         self.storage.refocus = true;
         self.storage.password = match &op {
-            Operation::Import(source) if source.protected() => {
+            Operation::Import(source)
+                if source.protected()
+                    && !self.storage.upgrade.as_ref().is_some_and(|u| u.use_device) =>
+            {
                 let name = self.lang.t(
                     "Пароль из настроек Resona 0.2.5",
                     "Password from Resona 0.2.5 settings",
@@ -341,6 +374,10 @@ impl Resona {
     }
 
     pub(super) fn change_storage(&mut self, cx: &mut Context<Self>) {
+        self.apply_storage(false, cx)
+    }
+
+    pub(super) fn apply_storage(&mut self, complete: bool, cx: &mut Context<Self>) {
         let Some(op) = self.storage.dialog.clone() else {
             return;
         };
@@ -354,7 +391,11 @@ impl Resona {
         if !self.storage_available() || !self.commit_inline(cx) || !self.flush_note(cx) {
             return;
         }
+        if complete && !self.can_complete_import() {
+            return;
+        }
         let draft = match &self.storage.password {
+            _ if complete => None,
             Some(field) => {
                 let value = field.read(cx).value();
                 if value.trim().is_empty() || value.encode_utf16().count() > 4096 {
@@ -362,6 +403,7 @@ impl Resona {
                 }
                 Some(value.to_owned())
             }
+            None if matches!(op, Operation::Import(_)) => None,
             None => self.archive.draft_password().map(str::to_owned),
         };
         // A failed password or copy must leave first launch available. Stage
@@ -394,17 +436,33 @@ impl Resona {
         self.storage.error = None;
         self.storage.notice = None;
         self.transport = None;
+        let device = self.storage.upgrade.clone();
         let task = cx.background_spawn(async move {
-            let result = match (&op, setup) {
-                (Operation::Import(source), Some((defaults, marker))) => {
-                    writer
-                        .import_at_setup(&profile, source, draft.as_deref(), &defaults)
-                        .map(|()| {
+            let result = match (&op, device) {
+                (Operation::Import(source), device) => {
+                    let imported = if let Some(upgrade) = device {
+                        source::import_local(
+                            &mut writer,
+                            &profile,
+                            source,
+                            &upgrade,
+                            setup.as_ref().map(|(defaults, _)| defaults),
+                            draft.as_deref(),
+                            complete,
+                        )
+                    } else if let Some((defaults, _)) = &setup {
+                        writer.import_at_setup(&profile, source, draft.as_deref(), defaults)
+                    } else {
+                        writer.import_library_copy(&profile, source, draft.as_deref())
+                    };
+                    imported.map(|()| {
+                        if let Some((_, marker)) = setup {
                             // The pointer is committed. If the optional installation
                             // marker cannot be installed, setup will resume on the copy.
                             let _ = marker.persist(profile.join("installation.json"));
-                            true
-                        })
+                        }
+                        true
+                    })
                 }
                 _ => op.apply(&mut writer, &profile, draft.as_deref()),
             };
@@ -417,6 +475,15 @@ impl Resona {
                 app.storage.active = false;
                 let l = app.lang;
                 match result {
+                    Err(Error::Authentication | Error::Locked) if !complete && app.storage.upgrade.as_ref().is_some_and(|u| u.use_device) => {
+                        let mut upgrade = app.storage.upgrade.take();
+                        if let Some(u) = &mut upgrade { u.use_device = false; }
+                        app.present_storage_with_device(op, upgrade, cx);
+                        app.storage.error = Some(l.t(
+                            "Нет доступа к сохранённому ключу. Введите пароль библиотеки или скопируйте его в настройках прежней Resona.",
+                            "Couldn’t access the saved key. Enter your library password or copy it from Settings in the previous Resona app.",
+                        ).into());
+                    }
                     Err(error) => {
                         if matches!(op, Operation::Import(_)) &&
                             matches!(error, Error::Authentication | Error::Locked) &&

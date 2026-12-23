@@ -359,6 +359,25 @@ impl Palette {
         self.secondary_action(self.control(id, label), true)
     }
 
+    pub(crate) fn danger_secondary(self, button: Stateful<Div>, enabled: bool) -> Stateful<Div> {
+        if !enabled {
+            return self.secondary_action(button, false);
+        }
+        let red: Hsla = rgb(if self.ink.l > 0.5 { 0xff767e } else { 0xb6293a }).into();
+        button
+            .bg(red.opacity(0.11))
+            .text_color(red)
+            .hover(move |s| s.bg(red.opacity(0.19)).text_color(red))
+            .active(move |s| s.bg(red.opacity(0.25)).text_color(red))
+            .focus_visible(move |s| {
+                s.bg(red.opacity(0.19)).text_color(red).shadow(vec![
+                    BoxShadow::new(px(0.), px(0.), red.opacity(0.8))
+                        .spread_radius(EDGE_WIDTH)
+                        .inset(),
+                ])
+            })
+    }
+
     pub(crate) fn accent_secondary(self, button: Stateful<Div>, enabled: bool) -> Stateful<Div> {
         let color = if self.ink.l > 0.5 {
             self.accent
@@ -425,18 +444,6 @@ impl Palette {
         self.checkbox_control(id, label, state, enabled, 18., 5.)
     }
 
-    pub(crate) fn status_checkbox(
-        self,
-        id: impl Into<ElementId>,
-        label: impl Into<SharedString>,
-        state: Toggled,
-        enabled: bool,
-    ) -> Stateful<Div> {
-        self.checkbox_control(id, label, state, enabled, 20., 10.)
-            .size(px(30.))
-            .flex_none()
-    }
-
     fn checkbox_control(
         self,
         id: impl Into<ElementId>,
@@ -470,7 +477,7 @@ impl Palette {
                 .size(px(side))
                 .flex_none()
                 .rounded(px(radius))
-                .border(EDGE_WIDTH)
+                .border(px(1.))
                 .border_color(if selected { fill } else { outline })
                 .bg(if selected { fill } else { transparent_black() })
                 .when(enabled, |mark| {
@@ -493,6 +500,16 @@ impl Palette {
                     state == Toggled::Mixed,
                 )),
         );
+        self.checkbox_frame(id, label, state, enabled).child(mark)
+    }
+
+    pub(crate) fn checkbox_frame(
+        self,
+        id: impl Into<ElementId>,
+        label: impl Into<SharedString>,
+        state: Toggled,
+        enabled: bool,
+    ) -> Stateful<Div> {
         self.control(id, label)
             .group("checkbox")
             .role(Role::CheckBox)
@@ -511,7 +528,6 @@ impl Palette {
             .when(!enabled, |row| {
                 row.cursor_default().tab_stop(false).text_color(self.muted)
             })
-            .child(mark)
     }
 
     /// Primary and destructive actions follow ui/appearance.css. A secondary

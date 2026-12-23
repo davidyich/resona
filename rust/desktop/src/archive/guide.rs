@@ -383,6 +383,7 @@ impl Resona {
                 .items_center()
                 .justify_center()
                 .bg(p.scrim())
+                .map(crate::motion::shade)
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|app, _, win, cx| {

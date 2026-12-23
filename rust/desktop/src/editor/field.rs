@@ -6,7 +6,6 @@ use std::{cell::RefCell, rc::Rc};
 pub(super) struct Inline {
     pub shift_enter: bool,
     pub max_units: Option<usize>,
-    pub max_rows: Option<usize>,
 }
 
 // Inline inputs use the same shaping and leading as the text they replace.
@@ -26,7 +25,7 @@ impl Prepared {
         let overlay = if editor.read(cx).markdown_lang.is_some() {
             Editor::prepaint_slash_menu(editor, &layout, win, cx);
             editor.update(cx, |view, cx| {
-                let tasks = view.task_controls(&layout, cx);
+                let tasks = view.task_controls(&layout, win, cx);
                 let controls = if view.reference_popup.is_none() {
                     view.controls(&layout, win, cx)
                 } else {
@@ -98,7 +97,9 @@ impl Element for Field {
                 }
                 let editor = editor.read(cx);
                 let height = layout.as_ref().map_or(px(0.), Layout::height);
-                let min_height = if editor.compact_markdown {
+                let min_height = if editor.markdown_lang.is_none() {
+                    editor.document_min_height.unwrap_or(px(94.))
+                } else if editor.compact_markdown {
                     let (_, _, vertical) = editor.markdown_insets();
                     let minimum = if win.viewport_size().height < px(520.) {
                         px(120.)
@@ -118,7 +119,6 @@ impl Element for Field {
         }
         let value: SharedString = self.0.read(cx).value().to_owned().into();
         let search = self.0.read(cx).search;
-        let max_rows = self.0.read(cx).inline.and_then(|field| field.max_rows);
         let style = win.text_style();
         let font_size = style.font_size.to_pixels(win.rem_size());
         let run = style.to_run(value.len());
@@ -146,7 +146,6 @@ impl Element for Field {
                 .map(|line| line.wrap_boundaries().len() + 1)
                 .sum::<usize>();
             let natural = shaped.iter().map(|l| l.width()).fold(px(0.), Pixels::max);
-            let lines = max_rows.map_or(lines, |max| lines.min(max));
             let mut height = leading * lines.max(1);
             if search {
                 let viewport = win.viewport_size().height;

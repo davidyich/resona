@@ -10,6 +10,8 @@ mod recording;
 pub(crate) use recording::SidebarRecorder;
 #[cfg(all(test, windows))]
 pub(crate) mod render_test;
+#[cfg(all(test, any(windows, all(target_os = "macos", feature = "gpu-probe"))))]
+mod scroll_test;
 pub(crate) mod waveform;
 use crate::{Resona, editor::Editor, style::icon};
 use gpui::{prelude::*, *};
@@ -94,6 +96,7 @@ struct Session {
     mic: [f32; METER_SAMPLES],
     title: Entity<Editor>,
     notes: Entity<Editor>,
+    pub scroll: draft::DraftScroll,
     dirty: draft::Changes,
     references: draft::ReferenceKey,
     scheduled: bool,
@@ -107,7 +110,8 @@ struct Session {
     close_focus: FocusHandle,
     keep_focus: FocusHandle,
     error: Option<String>,
-    previews: BTreeMap<String, (Arc<Image>, i16)>,
+    previews: BTreeMap<String, (Option<Arc<Image>>, i16)>,
+    last_removed_angle: Option<i16>,
     done: Option<resona_audio::Result<bool>>,
 }
 
@@ -147,8 +151,8 @@ fn append(history: &mut [f32], level: f64) {
 pub(crate) struct Layout {
     pub size: Size<Pixels>,
     pub panel: Island,
-    menu: Option<Island>,
-    progress: Option<Island>,
+    pub(crate) menu: Option<Island>,
+    pub(crate) progress: Option<Island>,
 }
 
 fn island(x: f64, y: f64, w: f64, h: f64, r: f64) -> Island {
@@ -163,6 +167,15 @@ fn island(x: f64, y: f64, w: f64, h: f64, r: f64) -> Island {
 }
 
 impl Layout {
+    fn recording_size(&mut self, dimensions: Size<Pixels>) {
+        self.size = dimensions;
+        self.panel.width = f64::from(f32::from(dimensions.width)) - 18.;
+        self.panel.height = f64::from(f32::from(dimensions.height)) - 18.;
+        if let Some(menu) = &mut self.menu {
+            menu.top = self.panel.top + self.panel.height - 260.;
+        }
+    }
+
     pub fn regions(&self, recording: bool) -> Vec<Island> {
         let mut regions = vec![self.panel];
         if !recording {
@@ -174,10 +187,20 @@ impl Layout {
 
     /// Keep a full-size host until the closing frame. Only the visible
     /// rounded panel is included in the OS region, never the unused space.
-    pub fn position_moving_panel(&mut self, below: bool, changing_height: bool) {
-        let height = if changing_height { 322. } else { 76. };
-        self.size = size(px(362.), px(height));
-        self.panel.left = (362. - self.panel.width) * 0.5;
+    pub fn position_moving_panel(
+        &mut self,
+        below: bool,
+        changing_height: bool,
+        recording_host: Size<Pixels>,
+    ) {
+        let height = if changing_height {
+            f32::from(recording_host.height).max(322.)
+        } else {
+            76.
+        };
+        let width = f32::from(recording_host.width).max(362.);
+        self.size = size(px(width), px(height));
+        self.panel.left = (f64::from(width) - self.panel.width) * 0.5;
         self.panel.top = if below {
             9.
         } else {
@@ -252,7 +275,17 @@ fn drag_surface() -> Div {
 }
 
 impl Resona {
-    #[cfg(all(test, windows))]
+    #[cfg(any(
+        all(test, windows),
+        all(
+            debug_assertions,
+            target_os = "macos",
+            not(test),
+            feature = "gpu-probe",
+            feature = "test-channel",
+            not(feature = "installed")
+        )
+    ))]
     pub(crate) fn fixture_progress(&mut self, running: bool, cx: &mut Context<Self>) {
         const ID: &str = "synthetic-compact-progress";
         if running {
@@ -265,7 +298,17 @@ impl Resona {
         cx.notify();
     }
 
-    #[cfg(all(test, windows))]
+    #[cfg(any(
+        all(test, windows),
+        all(
+            debug_assertions,
+            target_os = "macos",
+            not(test),
+            feature = "gpu-probe",
+            feature = "test-channel",
+            not(feature = "installed")
+        )
+    ))]
     pub(crate) fn fixture_recording(&mut self, recording: bool, cx: &mut Context<Self>) {
         const ID: &str = "synthetic-window-session";
         if recording {
@@ -296,6 +339,14 @@ impl Resona {
     }
 
     pub(crate) fn compact_layout(&self) -> Layout {
+        self.compact_layout_for(self.source_menu_kind(), None)
+    }
+
+    pub(crate) fn compact_layout_for(
+        &self,
+        menu: Option<Kind>,
+        pending_progress: Option<f64>,
+    ) -> Layout {
         let prefs = self.profile.library.settings();
         let single = (prefs["meetingsEnabled"] == false || prefs["voiceNotesEnabled"] == false)
             && self.recording_state().is_none();
@@ -306,12 +357,17 @@ impl Resona {
         let mut layout = Layout::new(
             single,
             self.compact.session.is_some(),
-            self.source_menu_kind(),
-            progress,
+            menu,
+            progress || pending_progress.is_some(),
             self.windows.below,
         );
-        if transcription && let Some(pill) = &mut layout.progress {
-            pill.width = 73.;
+        if self.compact.is_recording() {
+            layout.recording_size(self.windows.recording_size);
+        }
+        if (transcription || pending_progress.is_some())
+            && let Some(pill) = &mut layout.progress
+        {
+            pill.width = pending_progress.unwrap_or(73.);
             pill.left = (f64::from(f32::from(layout.size.width)) - pill.width) / 2.;
         }
         layout
@@ -442,7 +498,9 @@ impl Resona {
             (false, _, _) => 1.,
             (true, true, true) => 0.78,
             (true, true, false) => 0.8,
-            (true, false, true) => 0.44,
+            // On a white desktop the dark panel must still leave room for
+            // the lighter transport strip and the red stop control.
+            (true, false, true) => 0.88,
             (true, false, false) => 0.34,
         };
         let folding = self.compact.session.is_none() && layout.panel.height > 58.;
@@ -459,7 +517,7 @@ impl Resona {
                 .bottom_0()
                 .left_0()
                 .w_full()
-                .h(px(304.))
+                .h(self.windows.recording_size.height - px(18.))
                 .child(self.recording_workspace(s, true, cx))
         } else if self.is_dictating() {
             self.compact_dictation(cx)
@@ -492,6 +550,41 @@ impl Resona {
 mod tests {
     use super::{Kind, Layout};
     use gpui::{px, size};
+
+    #[test]
+    fn resized_recording_keeps_clear_margins_and_footer_menu_alignment_through_the_fold() {
+        let host = size(px(620.), px(510.));
+        for below in [false, true] {
+            let mut recording = Layout::new(false, true, Some(Kind::Meeting), false, below);
+            recording.recording_size(host);
+            assert_eq!(recording.panel.left, 9.);
+            assert_eq!(recording.panel.top, 9.);
+            assert_eq!(recording.panel.width, 602.);
+            assert_eq!(recording.panel.height, 492.);
+            let menu = recording.menu.unwrap();
+            assert_eq!(
+                recording.panel.top + recording.panel.height - 52. - menu.top - menu.height,
+                5.
+            );
+            for height in [492., 380., 180., 58.] {
+                recording.panel.height = height;
+                recording.position_moving_panel(below, true, host);
+                assert_eq!(recording.size, host);
+                assert_eq!(recording.panel.left * 2. + recording.panel.width, 620.);
+                assert_eq!(
+                    if below {
+                        recording.panel.top
+                    } else {
+                        510. - recording.panel.top - height
+                    },
+                    9.
+                );
+                assert!(recording.menu.is_none() && recording.progress.is_none());
+            }
+            let idle = Layout::new(false, false, None, false, below);
+            assert_eq!(idle.size, size(px(362.), px(76.)));
+        }
+    }
 
     #[test]
     fn mini_expansion_keeps_the_bar_centered_with_transparent_gaps() {

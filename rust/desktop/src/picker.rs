@@ -475,7 +475,20 @@ impl Panel {
             .min_w(anchor.size.width.min(width))
             .max_w(width)
             .max_h(limit.unwrap_or(height).min(height));
+        #[cfg(not(feature = "dock-filter"))]
         let (surface, list) = motion::surface(list, amount);
+        #[cfg(feature = "dock-filter")]
+        let surface = {
+            let _ = amount;
+            let id = Element::id(&list).expect("picker id");
+            crate::motion::popup(
+                div().relative(),
+                id,
+                if right { 1. } else { 0. },
+                if above > below { 1. } else { 0. },
+                0.055,
+            )
+        };
         let frame = frame.relative();
         let content = if let Some((scroll, bar)) = default_scroll {
             bar.wrap(frame, list, scroll, win.text_style().color)

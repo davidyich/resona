@@ -1,4 +1,4 @@
-use super::{LastMeter, Session, draft::DraftField, waveform};
+use super::{LastMeter, Session, draft::DraftViewport, waveform};
 use crate::{Resona, style::icon};
 use gpui::{prelude::*, *};
 use resona_audio::Kind;
@@ -192,13 +192,23 @@ impl Resona {
             .child(caption)
             .when(!s.confirm, |el| {
                 el.child(
-                    p.button("recording-close", close)
+                    p.control("recording-close", close)
+                        .tooltip(crate::appearance::hint(close, p))
+                        .map(|button| {
+                            if s.all_files {
+                                button.text_color(p.muted).hover(|style| style.bg(p.active))
+                            } else {
+                                p.danger_secondary(button, true)
+                                    .bg(transparent_black())
+                                    .text_color(p.muted)
+                            }
+                        })
                         .track_focus(&s.close_focus)
                         .size(RECORDING_CONTROL)
                         .flex_none()
                         .rounded(px(8.))
                         .when(floating, |el| el.occlude().mr(FOOTER_INSET))
-                        .child(icon(include_bytes!("../../art/X.svg"), 15.).text_color(p.muted))
+                        .child(icon(include_bytes!("../../art/X.svg"), 15.))
                         .on_click(cx.listener(|app, _, win, cx| {
                             if let Some(s) = &mut app.compact.session {
                                 if s.all_files {
@@ -286,6 +296,7 @@ impl Resona {
             div().max_h(px(168.)),
             div()
                 .id("recording-discard")
+                .map(|d| crate::motion::popup(d, "recording-discard-motion", 0.5, 1., 0.05))
                 .role(Role::AlertDialog)
                 .aria_label(title)
                 .child(body),
@@ -457,29 +468,14 @@ impl Resona {
                 .flex_col()
                 .flex_1()
                 .min_h_0()
-                .child(
-                    div()
-                        .flex_none()
-                        .min_w_0()
-                        .min_h(RECORDING_CONTROL)
-                        .px(px(8.))
-                        .py(px(5.))
-                        .mb(px(4.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_size(px(if floating { 18. } else { 16. }))
-                        .line_height(px(23.))
-                        .child(DraftField(cx.weak_entity(), s.title.clone(), None)),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_h_0()
-                        .px(px(8.))
-                        .py(px(5.))
-                        .text_size(px(13.))
-                        .line_height(px(22.))
-                        .child(DraftField(cx.weak_entity(), s.notes.clone(), Some(p))),
-                )
+                .child(DraftViewport {
+                    owner: cx.weak_entity(),
+                    title: s.title.clone(),
+                    notes: s.notes.clone(),
+                    scroll: s.scroll.clone(),
+                    floating,
+                    palette: p,
+                })
                 .child(self.attachments(floating, cx))
         };
         let mut group = div()
@@ -600,7 +596,7 @@ impl Resona {
         let p = self.palette;
         let l = self.lang;
         let state = self.dictation_indicator();
-        let paused = self.recording_state() == Some(true);
+        let paused = self.dictation_paused();
         let starting = state.is_none_or(|s| s.phase == crate::dictation::IndicatorPhase::Starting);
         let label = if starting {
             l.t("Подключение", "Connecting")

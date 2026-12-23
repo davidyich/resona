@@ -205,15 +205,14 @@ fn exercise(root: &Entity<Resona>, win: &mut Window, cx: &mut App) -> Result<()>
         root.update(cx, |app, cx| -> Result<()> {
             app.receive(&id, false, Update::InputChanged(Ok(once.clone())), cx);
             ensure!(!control.switching.load(Ordering::Acquire));
-            app.capture_dictation(None, false, cx);
-            ensure!(!app.is_dictating());
-            ensure!(
-                app.error.take().as_deref()
-                    == Some(app.lang.t(
-                        "Встреча записывается без микрофона.",
-                        "The meeting is recording without a microphone.",
-                    ))
-            );
+            let source = app
+                .media
+                .dictation_source(&usb.id, std::time::Instant::now())?;
+            let crate::media::Source::Live(Kind::Dictation, mic) = source else {
+                anyhow::bail!("a system-only meeting must not lend its stream to dictation");
+            };
+            ensure!(mic.input().args(false) == ["record", "mic", "0", "USB"]);
+            ensure!(once.input().args(true)[1] == "system");
             ensure!(app.media.sources.picker.is_none());
             ensure!(app.media.active.as_ref().and_then(|a| a.input.as_ref()) == Some(&once));
             app.receive(

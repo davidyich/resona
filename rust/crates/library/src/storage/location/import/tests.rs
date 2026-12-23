@@ -347,6 +347,117 @@ fn calendar_import_keeps_event_data_and_ignores_nested_unknown_fields() -> Resul
 }
 
 #[test]
+fn completing_an_earlier_copy_keeps_edits_and_never_switches_archives() -> Result<()> {
+    for protected in [false, true] {
+        let fixture = Fixture::new(protected)?;
+        let source = ImportSource::from_folder(&fixture.source)?;
+        let mut electron = fixture.copy_writer(source.root())?;
+        electron.update_settings(json!({
+            "dictation": "gigaam4", "meeting":"parakeet", "repo":"user/old-library",
+            "encrypted":true,"audio":true,"autoSync":true,"syncMinutes":10,
+            "keys":{"token":"old-device-token","passphrase":"synthetic archive password","openai":"old-provider"}
+        }))?;
+        drop(electron);
+        let before = snapshot(&fixture.source)?;
+        let prior = fixture.prior_writer()?;
+        prior.import_library_copy(&fixture.profile, &source, fixture.password())?;
+        drop(prior);
+        let root = library_location(&fixture.profile, None)?;
+        let mut copy = fixture.copy_writer(&root)?;
+        assert!(copy.settings()["keys"]["token"].is_null());
+        copy.update(&fixture.recording, json!({"notes":"New edits in Rust"}))?;
+        copy.update_settings(json!({"keys":{"openai":"current-provider"}}))?;
+        let other = Fixture::new(protected)?;
+        let other_source = ImportSource::from_folder(&other.source)?.for_upgrade(&other.source)?;
+        assert!(matches!(
+            copy.complete_electron_import(&fixture.profile, &other_source),
+            Err(Error::UnrelatedImport)
+        ));
+        let upgrade = source.for_upgrade(&fixture.source)?;
+        copy.complete_electron_import(&fixture.profile, &upgrade)?;
+        assert_eq!(copy.settings()["repo"], "user/old-library");
+        assert_eq!(copy.settings()["keys"]["token"], "old-device-token");
+        assert_eq!(copy.settings()["keys"]["openai"], "current-provider");
+        assert_eq!(copy.settings()["autoSync"], true);
+        assert_eq!(copy.settings()["dictation"], "gigaam4");
+        copy.update_settings(json!({"repo":"user/current","keys":{"token":"current-token"}}))?;
+        copy.complete_electron_import(&fixture.profile, &upgrade)?;
+        drop(copy);
+        assert_eq!(library_location(&fixture.profile, None)?, root);
+        let reopened = fixture.copy_writer(&root)?;
+        assert_eq!(reopened.settings()["repo"], "user/current");
+        assert_eq!(reopened.settings()["keys"]["token"], "current-token");
+        assert_eq!(
+            reopened.get(&fixture.recording).unwrap().notes,
+            "New edits in Rust"
+        );
+        assert_eq!(snapshot(&fixture.source)?, before);
+    }
+    Ok(())
+}
+
+#[test]
+fn local_import_checks_both_stores_before_switching_and_keeps_recovery() -> Result<()> {
+    struct Unavailable;
+    impl Keychain for Unavailable {
+        fn decrypt_string(&self, _: &[u8]) -> Result<String> {
+            Err(Error::Locked)
+        }
+        fn encrypt_string(&self, _: &str) -> Result<Vec<u8>> {
+            Err(Error::Locked)
+        }
+    }
+    let fixture = Fixture::new(true)?;
+    let source = ImportSource::from_folder(&fixture.source)?;
+    let electron = snapshot(&fixture.source)?;
+    let prior = fixture.prior_writer()?;
+    let before = snapshot(&fixture.profile)?;
+    assert!(matches!(
+        prior.import_with_device_key(&fixture.profile, &source, None, &Unavailable, |_| panic!(
+            "never initialize the destination when the source is locked"
+        )),
+        Err(Error::Locked)
+    ));
+    assert!(matches!(
+        prior.import_with_device_key(&fixture.profile, &source, None, &TestKeychain, |_| Ok(
+            Box::new(Unavailable)
+        )),
+        Err(Error::Locked)
+    ));
+    assert_eq!(snapshot(&fixture.profile)?, before);
+    assert_eq!(library_location(&fixture.profile, None)?, fixture.previous);
+    let setup = json!({"onboarded": true});
+    prior.import_with_device_key(
+        &fixture.profile,
+        &source,
+        Some(&setup),
+        &TestKeychain,
+        |_| Ok(Box::new(TestKeychain)),
+    )?;
+    drop(prior);
+    let root = library_location(&fixture.profile, None)?;
+    let copy = Library::open_with_keychain(&root, &TestKeychain, false)?;
+    assert!(copy.encrypted() && !copy.recovered());
+    assert_eq!(copy.settings()["onboarded"], true);
+    assert!(copy.settings().get("keys").is_none());
+    assert_eq!(copy.read_audio(&fixture.recording, TRACK)?, AUDIO);
+    assert_eq!(
+        copy.library_password()?.as_str(),
+        fixture.password().unwrap()
+    );
+    assert_eq!(
+        fixture
+            .copy_writer(&root)?
+            .get(&fixture.recording)
+            .unwrap()
+            .notes,
+        "From the source library"
+    );
+    assert_eq!(snapshot(&fixture.source)?, electron);
+    Ok(())
+}
+
+#[test]
 fn storage_full_during_import_preserves_both_libraries_and_allows_retry() -> Result<()> {
     for protected in [false, true] {
         let fixture = Fixture::new(protected)?;
@@ -357,7 +468,7 @@ fn storage_full_during_import_preserves_both_libraries_and_allows_retry() -> Res
         let result = prior.import_library_copy_using(
             &fixture.profile,
             &source,
-            fixture.password(),
+            ImportAccess::Manual(fixture.password()),
             prior.settings(),
             |input, output| {
                 if input.metadata()?.len() >= AUDIO.len() as u64 {
@@ -389,14 +500,20 @@ fn abandoned_import_child() -> Result<()> {
     let root = library_location(&profile, None)?;
     let lib = Library::open_exclusive(&root, || Library::open_writable(&root))?;
     let source = ImportSource::from_folder(&profile.parent().unwrap().join("Electron"))?;
-    lib.import_library_copy_using(&profile, &source, None, lib.settings(), |input, output| {
-        if input.metadata()?.len() == AUDIO.len() as u64 {
-            write_partial_track(input, output)?;
-            // End the child process while the staging directory and writer are live.
-            std::process::exit(86);
-        }
-        copy_digest(input, output)
-    })
+    lib.import_library_copy_using(
+        &profile,
+        &source,
+        ImportAccess::Manual(None),
+        lib.settings(),
+        |input, output| {
+            if input.metadata()?.len() == AUDIO.len() as u64 {
+                write_partial_track(input, output)?;
+                // End the child process while the staging directory and writer are live.
+                std::process::exit(86);
+            }
+            copy_digest(input, output)
+        },
+    )
 }
 
 #[test]

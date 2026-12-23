@@ -287,6 +287,7 @@ impl Resona {
             .justify_center()
             .occlude()
             .bg(self.palette.scrim())
+            .map(crate::motion::shade)
             .child(
                 self.palette.enter(
                     "word-enter",

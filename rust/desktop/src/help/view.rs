@@ -257,7 +257,11 @@ impl Resona {
         let p = self.palette;
         let title = self.help.title(l);
         let setup = self.help == Help::Setup;
-        let width = if setup { 516. } else { 450. };
+        let width = match self.help {
+            Help::Setup => 516.,
+            Help::Updates => 492.,
+            _ => 450.,
+        };
         let scroll = div()
             .id("help-scroll")
             .w_full()
@@ -319,7 +323,7 @@ impl Resona {
                                 .child(title),
                         )
                         .child(
-                            p.button("close-help", l.t("Закрыть", "Close"))
+                            p.icon_button("close-help", l.t("Закрыть", "Close"))
                                 .track_focus(&self.support.close)
                                 .size(px(30.))
                                 .flex_none()
@@ -345,6 +349,7 @@ impl Resona {
                     .justify_center()
                     .occlude()
                     .bg(self.palette.scrim())
+                    .map(crate::motion::shade)
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|app, _, win, cx| {

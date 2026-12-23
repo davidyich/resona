@@ -326,7 +326,7 @@ impl Editor {
             return;
         };
         let caret = layout.caret(menu.range.end);
-        let visible = view.visible_menu_area(layout, cx);
+        let visible = view.visible_menu_area(layout, win, cx);
         if caret.top() < visible.top() || caret.bottom() > visible.bottom() {
             return;
         }
@@ -434,7 +434,7 @@ impl Editor {
                 .source
                 .as_ref()
                 .and_then(|md| md.block_start(self.doc.selected.head))
-            && self.menu_anchor_visible(start, cx)
+            && self.menu_anchor_visible(start, window, cx)
         {
             self.menu.reset();
             self.menu.block = Some(start);
@@ -446,7 +446,11 @@ impl Editor {
         };
         if self.compact_markdown
             && self.layout.is_some()
-            && !self.menu_anchor_visible(self.menu.block.unwrap_or(self.doc.selected.head), cx)
+            && !self.menu_anchor_visible(
+                self.menu.block.unwrap_or(self.doc.selected.head),
+                window,
+                cx,
+            )
         {
             // After a scroll the menu can be outside the form's viewport.
             // Its keyboard state must not consume input while it is hidden.
@@ -654,18 +658,20 @@ impl Editor {
         editor.read(cx).block_menu_rows()
     }
 
-    fn menu_anchor_visible(&self, pos: usize, cx: &App) -> bool {
+    fn menu_anchor_visible(&self, pos: usize, win: &Window, cx: &App) -> bool {
         self.layout.as_ref().is_some_and(|layout| {
-            let visible = self.visible_menu_area(layout, cx);
+            let visible = self.visible_menu_area(layout, win, cx);
             let caret = layout.caret(pos);
             caret.top() >= visible.top() && caret.bottom() <= visible.bottom()
         })
     }
 
-    fn visible_menu_area(&self, layout: &super::Layout, cx: &App) -> Bounds<Pixels> {
+    fn visible_menu_area(&self, layout: &super::Layout, win: &Window, cx: &App) -> Bounds<Pixels> {
         let visible = layout.viewport_bounds();
-        if let Some((scroll, top, bottom)) =
-            self.document_scroll.as_ref().and_then(|scroll| scroll(cx))
+        if let Some((scroll, top, bottom)) = self
+            .document_scroll
+            .as_ref()
+            .and_then(|scroll| scroll(win, cx))
         {
             let mut viewport = scroll.bounds();
             viewport.origin.y += top;
@@ -686,7 +692,7 @@ impl Editor {
         let md = self.doc.source.as_ref()?;
         let pos = self.menu.block.unwrap_or(self.doc.selected.head);
         let caret = layout.caret(pos);
-        let visible = self.visible_menu_area(layout, cx);
+        let visible = self.visible_menu_area(layout, win, cx);
         let p = self
             .refs
             .as_ref()
@@ -963,33 +969,9 @@ impl Editor {
                 }));
             panel = panel.child(button);
         }
-        // A submenu can open before its parent settles. Reveal the surface
-        // from the fixed anchor without moving the rows underneath the pointer.
-        let panel = if (actions || child) && !resona_platform::preferences::current().reduce_motion
-        {
-            div()
-                .w(bounds.size.width)
-                .h(bounds.size.height)
-                .child(panel.flex_none())
-                .with_spring(
-                    ("block-menu-reveal", offset),
-                    SpringAnimation::new(crate::motion::POPUP_SPRING)
-                        .to(1_f32)
-                        .from(0_f32)
-                        .with_epsilon(crate::motion::POPUP_EPSILON),
-                    move |surface, amount| {
-                        surface.when(amount < 1., |d| {
-                            d.h((bounds.size.height * amount).max(px(1.)))
-                                .rounded(px(12.))
-                                .overflow_hidden()
-                        })
-                    },
-                )
-                .into_any_element()
-        } else {
-            let travel = if bounds.top() >= px(16.) { -6. } else { 6. };
-            crate::motion::enter_anchored(("editor-menu-in", offset), panel, travel)
-        };
+        // Position both menus once. Never reveal options by shrinking the clip.
+        let pivot = if child { 0. } else { 0.5 };
+        let panel = crate::motion::popup(panel, ("editor-menu", offset), pivot, 0.0, 0.045);
         anchored().position(bounds.origin).child(panel)
     }
 }

@@ -27,6 +27,37 @@ pub use windows::WindowsKeychain;
 
 const LEGACY: &[u8] = b"resona/local-key/1\0";
 
+/// Bind every OS key store operation to the library selected by its owner.
+/// Import sources are strictly read-only, including older markerless vaults.
+#[cfg(any(windows, target_os = "macos"))]
+enum KeychainRoot {
+    Active(String),
+    Original(ImportSource),
+    #[cfg(target_os = "macos")]
+    Staged(PathBuf, String),
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+impl KeychainRoot {
+    fn verify(&self, profile: &Path, write: bool) -> Result<PathBuf> {
+        let (root, id) = match self {
+            Self::Active(id) => (library_location(profile, None)?, id),
+            #[cfg(target_os = "macos")]
+            Self::Staged(root, id) => (root.clone(), id),
+            Self::Original(source) => {
+                if write || !source.matches_device_profile(profile)? {
+                    return Err(Error::Changed);
+                }
+                return Ok(source.root().to_owned());
+            }
+        };
+        if read_marker(&root)? != *id {
+            return Err(Error::Changed);
+        }
+        Ok(root)
+    }
+}
+
 pub(crate) fn info(path: &Path) -> Result<Option<Metadata>> {
     match fs::symlink_metadata(path) {
         Ok(meta) => {

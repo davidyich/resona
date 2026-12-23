@@ -1,12 +1,12 @@
 [package]
 name = "resona"
-version = "0.3.1"
+version = "0.3.2"
 edition = "2024"
 publish = false
 
 [features]
 dock-filter = []
-gpu-probe = ["gpui_platform/test-support"]
+gpu-probe = ["gpui_platform/test-support", "resona-platform/pixel-probe"]
 installed = ["resona-cli/installed"]
 test-channel = ["resona-cli/test-channel", "resona-library/test-channel", "resona-audio/test-channel"]
 

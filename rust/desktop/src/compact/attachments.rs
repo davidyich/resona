@@ -18,28 +18,161 @@ const MAX_COUNT: usize = 20;
 const MAX_THUMB: usize = 64 * 1024;
 const PREVIEW_SIZE: f32 = 38.;
 const PREVIEW_OVERLAP: f32 = 9.;
-const ATTACHMENT_ROW: f32 = PREVIEW_SIZE + 6.;
-const IMAGE_SIZE: f32 = 34.;
-const IMAGE_RADIUS: f32 = 5.;
+const ATTACHMENT_ROW: f32 = PREVIEW_SIZE + 22.;
+// Leave transparent room for rotation, not a solid contrasting rim.
+const TILTED_SIZE: f32 = PREVIEW_SIZE + 4.;
+const MIN_TILT: i16 = 175;
+const MAX_TILT: i16 = 800;
+const CARD_RADIUS: f32 = 9.;
+const EDGE: f32 = 1.5;
 
-fn preview_angle(key: &str) -> i16 {
-    // The file ID is random and survives changes in stack order.
-    let seed = BuildHasherDefault::<DefaultHasher>::default().hash_one(key);
-    let degrees = 160 + (seed % 391) as i16;
-    if seed & 1 == 0 { degrees } else { -degrees }
+// Keep stationary hit regions in file order while elevating the complete
+// hovered thumbnail. Visual stacking must never change pointer ownership:
+// otherwise the overlapping cards can repeatedly steal hover from each other.
+#[derive(IntoElement)]
+struct AttachmentPreview {
+    key: SharedString,
+    palette: crate::Palette,
+    shell: Stateful<Div>,
+    card: Div,
+    remove: Option<Stateful<Div>>,
+    grid: bool,
 }
 
-fn unused_angle(key: &str, occupied: impl Fn(i16) -> bool) -> i16 {
-    let first = preview_angle(key);
-    // At most 20 files. This stride visits all 391 angles on the same
-    // side, so even identical seeds have a free slot.
-    for step in 0..=MAX_COUNT as i16 {
-        let angle = first.signum() * (160 + (first.abs() - 160 + step * 137) % 391);
-        if !occupied(angle) {
-            return angle;
+impl RenderOnce for AttachmentPreview {
+    fn render(self, win: &mut Window, cx: &mut App) -> impl IntoElement {
+        let Some(remove) = self.remove else {
+            return self.shell.child(self.card);
+        };
+        let p = self.palette;
+        let cross = || icon(include_bytes!("../../art/X.svg"), 10.).text_color(p.bg);
+        if self.grid {
+            return self.shell.child(self.card).group(self.key.clone()).child(
+                remove
+                    .child(cross())
+                    .opacity(0.)
+                    .group_hover(self.key, |s| s.opacity(1.)),
+            );
+        }
+        let state = win.use_keyed_state(self.key, cx, |_, cx| {
+            ([false; 2], cx.focus_handle().tab_stop(true))
+        });
+        let (hovered, focus) = state.read(cx).clone();
+        let track = |index: usize| {
+            let state = state.clone();
+            move |over: &bool, _: &mut Window, cx: &mut App| {
+                state.update(cx, |(value, _), cx| {
+                    if value[index] != *over {
+                        value[index] = *over;
+                        cx.notify();
+                    }
+                });
+            }
+        };
+        // Keep inactive controls in file order for Tab navigation.
+        let shell = self.shell.on_hover(track(0));
+        let remove = remove.track_focus(&focus).on_hover(track(1));
+        if hovered.contains(&true) {
+            shell
+                .child(deferred(self.card).with_priority(3))
+                .child(deferred(remove.child(cross())).with_priority(4))
+        } else if focus.is_focused(win) {
+            // Keep the focused button in the stationary tab sequence. The
+            // complete thumbnail and its face are elevated together.
+            let face = div()
+                .size(px(16.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .bg(p.ink)
+                .child(cross());
+            shell
+                .child(deferred(self.card).with_priority(3))
+                .child(remove.child(deferred(face).with_priority(4)))
+        } else {
+            shell
+                .child(self.card)
+                .child(remove.child(cross()).opacity(0.))
         }
     }
-    first
+}
+
+fn preview_angle(recording: &str, key: &str, stack: &[i16], removed: Option<i16>) -> i16 {
+    // Both IDs are fresh UUIDs. Draw once on attachment, keeping a visible
+    // separation from the previous card and the one just removed.
+    let seed = BuildHasherDefault::<DefaultHasher>::default().hash_one((recording, key));
+    let mut choices = Vec::new();
+    for gap in [300, 175, 100, 50, 25] {
+        for angle in (-MAX_TILT..=MAX_TILT).step_by(25) {
+            if angle.abs() >= MIN_TILT
+                && stack.last().is_none_or(|last| (last - angle).abs() >= 500)
+                && removed.is_none_or(|old| (old - angle).abs() >= 225)
+                && stack.iter().all(|other| (other - angle).abs() >= gap)
+            {
+                choices.push(angle);
+            }
+        }
+        if !choices.is_empty() {
+            return choices[(seed % choices.len() as u64) as usize];
+        }
+    }
+    // A dense stack can exhaust the preferred gaps. Opposite-sign angles
+    // alone outnumber the maximum number of attachments.
+    let sign = -stack.last().copied().unwrap_or(MIN_TILT).signum();
+    (MIN_TILT..=MAX_TILT)
+        .step_by(25)
+        .map(|a| a * sign)
+        .find(|a| !stack.contains(a) && removed != Some(*a))
+        .unwrap_or(MAX_TILT * sign)
+}
+
+pub(super) fn rotated_point(x: f32, y: f32, angle: i16) -> Point<Pixels> {
+    let (sin, cos) = (f32::from(angle) / 100.).to_radians().sin_cos();
+    let mid = PREVIEW_SIZE / 2.;
+    point(
+        px(mid + cos * (x - mid) - sin * (y - mid)),
+        px(mid + sin * (x - mid) + cos * (y - mid)),
+    )
+}
+
+fn card_path(bounds: Bounds<Pixels>, angle: i16, stroke: bool) -> Option<gpui::Path> {
+    let mut path = if stroke {
+        PathBuilder::stroke(px(EDGE))
+    } else {
+        PathBuilder::fill()
+    };
+    // Trace the same rounded square before applying the image's rotation.
+    // Keep the complete subtle edge inside the card.
+    let inset = EDGE / 2.;
+    let radius = CARD_RADIUS - inset;
+    let edge = PREVIEW_SIZE - inset;
+    for (corner, (x, y)) in [
+        (edge - radius, inset + radius),
+        (edge - radius, edge - radius),
+        (inset + radius, edge - radius),
+        (inset + radius, inset + radius),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        for step in 0..=16 {
+            let radians = (-90. + corner as f32 * 90. + step as f32 * 90. / 16.).to_radians();
+            let p = bounds.origin
+                + rotated_point(
+                    x + radius * radians.cos(),
+                    y + radius * radians.sin(),
+                    angle,
+                );
+            if corner == 0 && step == 0 {
+                path.move_to(p);
+            } else {
+                path.line_to(p);
+            }
+        }
+    }
+    path.close();
+    path.build().ok()
 }
 
 struct TiltedPreview;
@@ -64,13 +197,13 @@ fn tilt_preview(source: &image::DynamicImage, angle: i16) -> image::RgbaImage {
     // GPUI's Img is axis-aligned. Rasterize the rounded image at 4x once
     // per asset so the card and the input bounds can keep their layout.
     const SCALE: f32 = 4.;
-    let side = (IMAGE_SIZE * SCALE) as u32;
-    let outer = (PREVIEW_SIZE * SCALE) as u32;
+    let side = (PREVIEW_SIZE * SCALE) as u32;
+    let outer = (TILTED_SIZE * SCALE) as u32;
     let source = source
         .resize_to_fill(side, side, image::imageops::FilterType::Lanczos3)
         .into_rgba8();
     let (sin, cos) = (f32::from(angle) / 100.).to_radians().sin_cos();
-    let radius = IMAGE_RADIUS * SCALE;
+    let radius = CARD_RADIUS * SCALE;
     let core = side as f32 / 2. - radius;
     image::RgbaImage::from_fn(outer, outer, |x, y| {
         let x = x as f32 + 0.5 - outer as f32 / 2.;
@@ -421,17 +554,15 @@ impl Resona {
                             failed = true;
                             break;
                         };
-                        if let Some(data) = item.preview.take() {
+                        let image = item.preview.take().map(|data| {
                             let format = if data.starts_with(b"\x89PNG") {
                                 ImageFormat::Png
                             } else {
                                 ImageFormat::Jpeg
                             };
-                            previews.push((
-                                object["id"].as_str().unwrap().to_owned(),
-                                Arc::new(Image::from_bytes(format, data)),
-                            ));
-                        }
+                            Arc::new(Image::from_bytes(format, data))
+                        });
+                        previews.push((object["id"].as_str().unwrap().to_owned(), image));
                         added.push(object);
                     }
                     (added, previews, failed)
@@ -460,10 +591,13 @@ impl Resona {
                             .into(),
                     );
                 } else {
+                    let mut angles: Vec<_> = prior_objects
+                        .iter()
+                        .filter_map(|obj| s.previews.get(obj["file"]["id"].as_str()?).map(|p| p.1))
+                        .collect();
                     for (key, image) in previews {
-                        let angle = unused_angle(&key, |candidate| {
-                            s.previews.values().any(|(_, used)| *used == candidate)
-                        });
+                        let angle = preview_angle(&id, &key, &angles, s.last_removed_angle.take());
+                        angles.push(angle);
                         s.previews.insert(key, (image, angle));
                     }
                 }
@@ -514,7 +648,7 @@ impl Resona {
         {
             s.error = Some(e.to_string());
         } else {
-            s.previews.remove(key);
+            s.last_removed_angle = s.previews.remove(key).map(|p| p.1);
             if self.profile.library.get(&s.id).is_none_or(|e| {
                 e.objects.iter().filter(|o| o["file"].is_object()).count() <= visible
             }) {
@@ -560,40 +694,81 @@ impl Resona {
             .to_uppercase();
         let remove = format!("{} · {name}", l.t("Убрать вложение", "Remove attachment"));
         let key = key.to_owned();
+        let angle = if grid {
+            0
+        } else {
+            preview
+                .as_ref()
+                .map_or_else(|| preview_angle("", &key, &[], None), |(_, angle)| *angle)
+        };
+        let corner = rotated_point(PREVIEW_SIZE, 0., angle);
         let card = div()
             .flex()
             .flex_none()
             .relative()
             .size(px(PREVIEW_SIZE))
-            .rounded(px(7.))
-            .bg(if p.glass {
-                p.popup_surface(14.)
-            } else {
-                p.secondary.into()
-            })
-            .shadow(vec![p.hairline()])
+            .child(
+                canvas(
+                    |_, _, _| (),
+                    move |bounds, _, win, _| {
+                        if let Some(path) = card_path(bounds, angle, false) {
+                            // A thumbnail is an opaque card over the blurred
+                            // recorder. Backdrop filter codes only apply to
+                            // GPUI quads and cannot be used for rotated paths.
+                            win.paint_path(
+                                path,
+                                p.bg.blend(p.ink.opacity(if p.ink.l > 0.5 {
+                                    0.055
+                                } else {
+                                    0.035
+                                })),
+                            );
+                        }
+                    },
+                )
+                .absolute()
+                .inset_0(),
+            )
             .items_center()
             .justify_center()
             .text_size(px(9.))
             .font_weight(FontWeight::SEMIBOLD);
-        let card = if let Some((image, angle)) = preview {
+        let card = if let Some((Some(image), angle)) = preview {
             let image = if grid {
                 img(image)
-                    .size(px(IMAGE_SIZE))
-                    .rounded(px(IMAGE_RADIUS))
+                    .size(px(PREVIEW_SIZE))
+                    .rounded(px(CARD_RADIUS))
                     .object_fit(ObjectFit::Cover)
             } else {
                 let source = (image, angle);
                 img(ImageSource::Custom(Arc::new(move |win, cx| {
                     win.use_asset::<TiltedPreview>(&source, cx)
                 })))
-                .size(px(PREVIEW_SIZE))
+                .size(px(TILTED_SIZE))
+                .flex_none()
             };
             card.child(image)
         } else {
             card.child(ext)
         };
-        let group = format!("recording-preview-{key}");
+        // Tint the inset frame with the image below it. An opaque black or
+        // white band loses the material and overpowers small thumbnails.
+        let card = card.child(
+            canvas(
+                |_, _, _| (),
+                move |bounds, _, win, _| {
+                    if let Some(path) = card_path(bounds, angle, true) {
+                        win.paint_path(
+                            path,
+                            p.ink.opacity(if p.ink.l > 0.5 { 0.52 } else { 0.36 }),
+                        );
+                    }
+                },
+            )
+            .absolute()
+            .inset_0(),
+        );
+        let group = SharedString::from(format!("recording-preview-{key}"));
         let shell = div().relative().flex_none().size(px(PREVIEW_SIZE));
         #[cfg(all(test, windows))]
         let shell = if grid && index == 0 {
@@ -610,35 +785,33 @@ impl Resona {
                 super::interaction::measure_strip_badge(&key, &bounds)
             })
         };
-        let preview = shell
-            .id(SharedString::from(group.clone()))
+        let shell = shell
+            .id(group.clone())
             .block_mouse_except_scroll()
-            .group(group.clone())
-            .tooltip(attachment_hint(name, p))
-            .child(card)
-            .when(enabled, |preview| {
-                preview.child(
-                    p.control("recording-file-remove", remove)
-                        .absolute()
-                        .top(px(2.))
-                        // Anchor to the upper-right of the exposed part of
-                        // each stack slot, including the last one.
-                        .right(px(if grid { 2. } else { PREVIEW_OVERLAP }))
-                        .size(px(16.))
-                        .rounded_full()
-                        .bg(p.muted)
-                        .opacity(0.)
-                        .group_hover(group, |style| style.opacity(1.))
-                        .block_mouse_except_scroll()
-                        .hover(|style| style.opacity(1.).bg(p.ink))
-                        .focus_visible(|style| style.opacity(1.).bg(p.ink))
-                        .tooltip(attachment_hint(name, p))
-                        .child(icon(include_bytes!("../../art/X.svg"), 10.).text_color(p.bg))
-                        .on_click(cx.listener(move |app, _, win, cx| {
-                            app.remove_recording_file(&key, visible, win, cx)
-                        })),
-                )
-            });
+            .tooltip(attachment_hint(name, p));
+        let preview = AttachmentPreview {
+            key: group,
+            shell,
+            card,
+            grid,
+            palette: p,
+            remove: enabled.then(|| {
+                p.control("recording-file-remove", remove.clone())
+                    .absolute()
+                    .top(corner.y - px(8.))
+                    .left(corner.x - px(8.))
+                    .size(px(16.))
+                    .rounded_full()
+                    .bg(p.muted)
+                    .block_mouse_except_scroll()
+                    .hover(|style| style.opacity(1.).bg(p.ink))
+                    .focus_visible(|style| style.opacity(1.).bg(p.ink))
+                    .tooltip(attachment_hint(&remove, p))
+                    .on_click(cx.listener(move |app, _, win, cx| {
+                        app.remove_recording_file(&key, visible, win, cx)
+                    }))
+            }),
+        };
         div()
             .flex()
             .flex_col()
@@ -687,6 +860,7 @@ impl Resona {
                 div().size_full(),
                 div()
                     .id("recording-files")
+                    .map(|d| crate::motion::popup(d, "recording-files-motion", 0.5, 1., 0.05))
                     .track_focus(&s.files_focus)
                     .role(Role::Dialog)
                     .aria_label(l.t("Все вложения", "All attachments"))
@@ -722,6 +896,7 @@ impl Resona {
             .flex()
             .flex_none()
             .h(px(ATTACHMENT_ROW))
+            .pt(px(4.))
             .items_center()
             .pl(px(8.))
             .pr(px(4.))
@@ -785,25 +960,28 @@ mod tests {
 
     #[test]
     fn recording_image_tilt_varies_by_file_and_keeps_the_image_center() {
-        let keys = ["first", "second", "third", "fourth", "fifth", "sixth"];
-        let angles = keys.map(preview_angle);
-        assert!(
-            angles
-                .iter()
-                .all(|angle| (160..=550).contains(&angle.abs()))
-        );
-        assert!(angles.iter().any(|angle| *angle > 0) && angles.iter().any(|angle| *angle < 0));
-        let mut reordered = keys;
-        reordered.reverse();
-        let mut recalculated = reordered.map(preview_angle);
-        recalculated.reverse();
-        assert_eq!(angles, recalculated);
-        let mut used = Vec::new();
-        for _ in 0..super::MAX_COUNT {
-            let next = super::unused_angle("same seed", |angle| used.contains(&angle));
-            assert!(!used.contains(&next));
-            used.push(next);
+        let mut stacks = std::collections::BTreeSet::new();
+        for recording in 0..128 {
+            let session = recording.to_string();
+            let mut used = Vec::new();
+            for index in 0..super::MAX_COUNT {
+                let next = preview_angle(&session, &index.to_string(), &used, None);
+                assert!((super::MIN_TILT..=super::MAX_TILT).contains(&next.abs()));
+                assert!(!used.contains(&next));
+                if index < 3 {
+                    assert!(used.iter().all(|other| (next - other).abs() >= 300));
+                }
+                if let Some(last) = used.last() {
+                    assert!((next - last).abs() >= 500);
+                }
+                used.push(next);
+            }
+            stacks.insert(used[..3].to_vec());
+            let replacement = preview_angle(&session, "re-added", &used[..2], Some(used[2]));
+            assert!((replacement - used[2]).abs() >= 225);
+            assert!((replacement - used[1]).abs() >= 500);
         }
+        assert!(stacks.len() > 110);
 
         let source = image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(
             136,
@@ -811,12 +989,43 @@ mod tests {
             image::Rgba([220, 30, 80, 255]),
         ));
         let flat = tilt_preview(&source, 0);
-        let tilted = tilt_preview(&source, 550);
+        let tilted = tilt_preview(&source, super::MAX_TILT);
         let mid = flat.width() / 2;
         assert_eq!(flat.get_pixel(mid, mid), tilted.get_pixel(mid, mid));
         assert_eq!(tilted.get_pixel(mid, mid).0, [80, 30, 220, 255]);
-        assert!(tilted.get_pixel(mid + 41, 9)[3] < flat.get_pixel(mid + 41, 9)[3]);
-        assert!(tilted.get_pixel(mid - 41, 5)[3] > flat.get_pixel(mid - 41, 5)[3]);
+        assert!(
+            flat.pixels()
+                .zip(tilted.pixels())
+                .any(|(flat, tilted)| i16::from(flat[3]) - i16::from(tilted[3]) > 32)
+        );
+        assert!(
+            flat.pixels()
+                .zip(tilted.pixels())
+                .any(|(flat, tilted)| i16::from(tilted[3]) - i16::from(flat[3]) > 32)
+        );
+    }
+
+    #[test]
+    fn attachment_remove_center_tracks_the_rotated_card_corner() {
+        for angle in [-800, -175, 0, 175, 800] {
+            let corner = super::rotated_point(super::PREVIEW_SIZE, 0., angle);
+            let mid = super::PREVIEW_SIZE / 2.;
+            let distance = (f32::from(corner.x) - mid).hypot(f32::from(corner.y) - mid);
+            assert!((distance - mid * 2_f32.sqrt()).abs() < 0.0001);
+            assert!(f32::from(corner.y) - 8. < 0.);
+            assert!(f32::from(corner.x) + 8. > super::PREVIEW_SIZE);
+            assert!(
+                super::card_path(
+                    gpui::Bounds::new(
+                        gpui::point(gpui::px(0.), gpui::px(0.)),
+                        gpui::size(gpui::px(38.), gpui::px(38.))
+                    ),
+                    angle,
+                    true
+                )
+                .is_some()
+            );
+        }
     }
 
     #[test]

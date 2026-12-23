@@ -4,14 +4,11 @@ use crate::{
     editor::{Editor, EditorEvent, References},
     style::{Language, Palette},
 };
-use gpui::{
-    App, AppContext, Context, Entity, Focusable, IntoElement, RenderOnce, TaskExt, WeakEntity,
-    Window,
-};
+use gpui::{prelude::*, *};
 use resona_audio::Kind;
 use resona_library::{Library, valid_recording_mentions};
 use serde_json::{Value, json};
-use std::time::Duration;
+use std::{cell::RefCell, rc::Rc, time::Duration};
 use uuid::Uuid;
 
 pub(super) fn prefix(text: &str, max: usize) -> &str {
@@ -53,6 +50,89 @@ impl ReferenceKey {
             dark: p.ink.l > 0.5,
             glass: p.glass,
         }
+    }
+}
+
+/// Text belongs to the session; each native window keeps its own viewport.
+/// Creating handles lazily also supports hidden hosts before they are active.
+#[derive(Clone, Default)]
+pub(super) struct DraftScroll(Rc<RefCell<Vec<(WindowId, ScrollHandle)>>>);
+
+impl DraftScroll {
+    pub(super) fn for_window(&self, win: &Window) -> ScrollHandle {
+        let id = win.window_handle().window_id();
+        let mut windows = self.0.borrow_mut();
+        if let Some((_, scroll)) = windows.iter().find(|(window, _)| *window == id) {
+            return scroll.clone();
+        }
+        let scroll = ScrollHandle::default();
+        windows.push((id, scroll.clone()));
+        scroll
+    }
+
+    fn editor(&self) -> impl Fn(&Window, &App) -> Option<(ScrollHandle, Pixels, Pixels)> + 'static {
+        let scroll = self.clone();
+        move |win, _| Some((scroll.for_window(win), px(14.), px(14.)))
+    }
+}
+
+#[derive(IntoElement)]
+pub(super) struct DraftViewport {
+    pub owner: WeakEntity<Resona>,
+    pub title: Entity<Editor>,
+    pub notes: Entity<Editor>,
+    pub scroll: DraftScroll,
+    pub floating: bool,
+    pub palette: Palette,
+}
+
+impl RenderOnce for DraftViewport {
+    fn render(self, win: &mut Window, _: &mut App) -> impl IntoElement {
+        let scroll = self.scroll.for_window(win);
+        let notes = self.notes.clone();
+        div()
+            .id("recording-draft-scroll")
+            .flex_1()
+            .min_h_0()
+            .min_w_0()
+            .overflow_hidden()
+            .overflow_y_scroll()
+            .track_scroll(&scroll)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .min_h_full()
+                    .child(
+                        div()
+                            .flex_none()
+                            .min_w_0()
+                            .min_h(super::recording::RECORDING_CONTROL)
+                            .px(px(8.))
+                            .py(px(5.))
+                            .mb(px(4.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_size(px(if self.floating { 18. } else { 16. }))
+                            .line_height(px(23.))
+                            .child(DraftField(self.owner.clone(), self.title, None)),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .px(px(8.))
+                            .py(px(5.))
+                            .text_size(px(13.))
+                            .line_height(px(22.))
+                            .on_mouse_down(MouseButton::Left, move |_, win, cx| {
+                                // The editor consumes text hits. Only the empty
+                                // area below its final row reaches this handler.
+                                notes.update(cx, |field, cx| field.focus_recording_end(win, cx));
+                                cx.stop_propagation();
+                            })
+                            .child(DraftField(self.owner, self.notes, Some(self.palette))),
+                    ),
+            )
     }
 }
 
@@ -164,11 +244,13 @@ impl Resona {
             .and_then(|e| e.extra.get("recordingMentions"))
             .unwrap_or(&Value::Null);
         let refs = References::new(lib, l, Some(id), None).with_palette(self.palette);
+        let scroll = DraftScroll::default();
         let title = cx.new(|cx| {
             Editor::new(name, l.t("Название", "Title").into(), false, cx)
                 .label(l.t("Название записи", "Recording title"))
                 .inline(false, Some(240))
-                .inline_max_rows(3)
+                .document_flow_in_window(scroll.editor())
+                .document_min_height(px(23.))
         });
         let notes = cx.new(|cx| {
             Editor::new(
@@ -179,6 +261,8 @@ impl Resona {
             )
             .label(l.t("Замечания и ссылки", "Notes and links"))
             .recording_notes(refs, mentions)
+            .document_flow_in_window(scroll.editor())
+            .document_min_height(px(22.))
         });
         cx.subscribe(&title, Resona::edit_recording).detach();
         cx.subscribe(&notes, Resona::edit_recording).detach();
@@ -190,6 +274,7 @@ impl Resona {
             system: [0.; super::METER_SAMPLES],
             title,
             notes,
+            scroll,
             dirty: Changes::default(),
             references: ReferenceKey::new(lib, l, self.palette),
             scheduled: false,
@@ -200,10 +285,11 @@ impl Resona {
             files_focus: cx.focus_handle(),
             attach_focus: cx.focus_handle(),
             more_focus: cx.focus_handle(),
-            close_focus: cx.focus_handle(),
+            close_focus: cx.focus_handle().tab_stop(true),
             keep_focus: cx.focus_handle(),
             error: None,
             previews: Default::default(),
+            last_removed_angle: None,
             done: None,
         });
     }
@@ -319,6 +405,10 @@ impl RenderOnce for DraftField {
         }
         win.use_keyed_state(("recording-blur", self.1.entity_id()), cx, |win, cx| {
             let other = owner.clone();
+            let field = self.1.clone();
+            let focus = cx.on_focus(&handle, win, move |_, win, cx| {
+                field.update(cx, |field, cx| field.reveal_recording_caret(win, cx));
+            });
             let blur = cx.on_blur(&handle, win, move |_, _, cx| {
                 let _ = owner.update(cx, Resona::flush_recording);
             });
@@ -327,7 +417,7 @@ impl RenderOnce for DraftField {
                     let _ = other.update(cx, Resona::leave_recording_window);
                 }
             });
-            (blur, activation)
+            (focus, blur, activation)
         });
         self.1
     }

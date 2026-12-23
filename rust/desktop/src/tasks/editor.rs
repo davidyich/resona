@@ -651,6 +651,12 @@ impl Resona {
             cx.notify();
             return;
         }
+        let change = form.id.as_ref().filter(|_| !form.remove).and_then(|id| {
+            let (entry, i) = lookup(&self.profile.library, id, l).ok()?;
+            let list = statuses(self.profile.library.settings(), l);
+            let from = &list[status(&entry.objects[i], &list)].id;
+            (from != &form.stage).then(|| (id.clone(), from.clone(), form.stage.clone()))
+        });
         let result = if let Some(id) = &form.assistant_id {
             let Some(task) = task else {
                 return;
@@ -720,6 +726,9 @@ impl Resona {
             }
         } else {
             self.tasks.editor = None;
+            if let Some((id, from, to)) = change {
+                self.animate_task_status(&id, &from, &to);
+            }
             self.focus.focus(win, cx);
             cx.notify();
         }
@@ -992,13 +1001,12 @@ impl Resona {
             })
             .when(form.id.is_some() && !form.remove, |d| {
                 d.child(
-                    p.button("delete-task", delete)
+                    p.danger_secondary(p.control("delete-task", delete), true)
                         .track_focus(&form.delete_button)
                         .h(px(ACTION_HEIGHT))
                         .w(px(ACTION_HEIGHT))
                         .flex_none()
                         .tooltip(crate::appearance::hint(delete, p))
-                        .text_color(rgb(if p.ink.l > 0.5 { 0xff767e } else { 0xce3844 }))
                         .child(icon(include_bytes!("../../art/Trash2.svg"), 16.))
                         .on_click(cx.listener(|app, _, win, cx| {
                             if let Some(form) = &mut app.tasks.editor {
@@ -1074,6 +1082,7 @@ impl Resona {
                 .justify_center()
                 .occlude()
                 .bg(self.palette.scrim())
+                .map(crate::motion::shade)
                 .p(px(18.))
                 .child(self.palette.enter("tasks-editor-dialog", modal, 200)),
         )
@@ -1132,14 +1141,7 @@ impl Resona {
         let p = self.palette;
         let face = match kind {
             Choice::Duration => crate::picker::SelectFace::Labeled(glyph),
-            Choice::Status => crate::picker::SelectFace::Icon(
-                glyph,
-                match form.stage.as_str() {
-                    "done" => super::done_color(p),
-                    "todo" => p.muted,
-                    _ => p.accent,
-                },
-            ),
+            Choice::Status => crate::picker::SelectFace::Icon(glyph, self.stage_tone(&form.stage)),
             Choice::Priority => crate::picker::SelectFace::Icon(
                 glyph,
                 match form.priority.as_str() {

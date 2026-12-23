@@ -168,6 +168,7 @@ impl Resona {
         let l = self.lang;
         let panel = div()
             .id("recording-menu")
+            .map(|d| crate::motion::popup(d, "recording-menu-motion", 0., 0., 0.05))
             .role(Role::Menu)
             .aria_label(l.t("Действия с записью", "Recording actions"))
             .w(px(224.))

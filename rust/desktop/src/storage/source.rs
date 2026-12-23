@@ -2,6 +2,89 @@ use crate::updates::regular;
 use resona_library::{Error, ImportSource, Result};
 use std::path::{Path, PathBuf};
 
+#[derive(Clone)]
+pub(super) struct Upgrade {
+    profile: PathBuf,
+    pub use_device: bool,
+    pub can_complete: bool,
+}
+
+/// Only an exact match to the installed Electron profile is a local upgrade.
+/// Standalone folders keep the credential-free import path.
+pub(super) fn upgrade(
+    source: &ImportSource,
+    electron: Option<PathBuf>,
+    destination: &Path,
+) -> Option<Upgrade> {
+    let profile = electron?;
+    if !regular(&profile).ok()??.is_dir() || !source.matches_profile(&profile).ok()? {
+        return None;
+    }
+    Some(Upgrade {
+        use_device: source.matches_device_profile(&profile).ok()?,
+        can_complete: resona_library::Library::is_imported_copy(destination).unwrap_or(false),
+        profile,
+    })
+}
+
+pub(super) fn import_local(
+    library: &mut resona_library::Library,
+    profile: &Path,
+    source: &ImportSource,
+    upgrade: &Upgrade,
+    defaults: Option<&serde_json::Value>,
+    password: Option<&str>,
+    complete: bool,
+) -> Result<()> {
+    let electron = &upgrade.profile;
+    let source = &source.clone().for_upgrade(electron)?;
+    if complete && !upgrade.can_complete {
+        return Err(Error::Changed);
+    }
+    // Models are independent of the encrypted library. Publish only verified
+    // weights in the new profile. A failed transfer never switches libraries.
+    let models = resona_audio::speech::ModelStore::new(profile.join("models"));
+    models
+        .import_verified_from(
+            &electron.join("models"),
+            &std::sync::atomic::AtomicBool::new(false),
+        )
+        .map_err(|_| Error::ModelImport)?;
+    if complete {
+        return library.complete_electron_import(profile, source);
+    }
+    if !upgrade.use_device {
+        return library.import_at_setup(
+            profile,
+            source,
+            password,
+            defaults.unwrap_or_else(|| library.settings()),
+        );
+    }
+    #[cfg(target_os = "macos")]
+    {
+        use resona_library::MacKeychain;
+        let safe = MacKeychain::for_electron_import(electron, source)?;
+        library.import_with_device_key(profile, source, defaults, &safe, |staged| {
+            Ok(Box::new(MacKeychain::for_imported_copy(
+                profile,
+                staged,
+                crate::profile::PRODUCT,
+            )?))
+        })
+    }
+    #[cfg(windows)]
+    {
+        use resona_library::WindowsKeychain;
+        let safe = WindowsKeychain::for_electron_import(electron, source)?;
+        library.import_with_device_key(profile, source, defaults, &safe, |_| {
+            Ok(Box::new(WindowsKeychain::for_profile(profile)?))
+        })
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    Err(Error::Locked)
+}
+
 pub(crate) fn discover(
     electron: &Path,
     profile: &Path,

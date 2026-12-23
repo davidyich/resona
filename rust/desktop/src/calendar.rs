@@ -539,7 +539,8 @@ impl Resona {
                 .w(px(292.))
                 .max_h((self.profile.size.height - px(68.)).max(px(0.)))
                 .rounded(px(17.))
-                .shadow(p.floating_shadow()),
+                .shadow(p.floating_shadow())
+                .map(|d| crate::motion::popup(d, "calendar-popup", 0., 0., 0.05)),
             picker,
             p.ink,
         )
