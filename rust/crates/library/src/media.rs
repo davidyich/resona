@@ -395,6 +395,12 @@ impl Library {
         }
         self.storage.write_media(id, name, data, true)?;
         self.digests.0.shift_remove(&format!("{id}/{name}"));
+        if self
+            .get(id)
+            .is_some_and(|entry| entry.status == "recording")
+        {
+            self.draft_edits += 1;
+        }
         self.revision += 1;
         Ok(())
     }

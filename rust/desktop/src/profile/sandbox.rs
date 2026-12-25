@@ -96,10 +96,16 @@ pub(super) fn vault(
 ) -> Result<PathBuf> {
     let standard = installed && !explicit && !test_channel;
     let documents = if standard { documents() } else { None };
-    Ok(resona_library::library_location(
-        profile,
-        documents.as_deref(),
-    )?)
+    let root = resona_library::library_location(profile, documents.as_deref())?;
+    // A missing Windows known folder must not silently create an AppData
+    // library. Existing pointers and nonempty legacy vaults remain usable.
+    if standard && cfg!(windows) && documents.is_none() && root == profile.join("vault") {
+        ensure!(
+            root.is_dir() && fs::read_dir(&root)?.next().transpose()?.is_some(),
+            "Windows Documents folder is unavailable"
+        );
+    }
+    Ok(root)
 }
 
 #[cfg(test)]
@@ -148,6 +154,13 @@ mod tests {
         let profile = tmp.path().join("Resona");
         let docs = tmp.path().join("Documents");
         fs::create_dir(&profile)?;
+        fs::create_dir_all(&docs)?;
+        #[cfg(windows)]
+        assert!(vault(&profile, true, false, false, || None).is_err());
+        assert_eq!(
+            vault(&profile, true, false, false, || Some(docs.clone()))?,
+            docs.join("Resona")
+        );
         fs::create_dir_all(docs.join("Resona"))?;
         fs::write(docs.join("Resona/personal"), "unmanaged")?;
         for (installed, explicit, test_channel) in [

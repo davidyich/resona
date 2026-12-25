@@ -99,6 +99,87 @@ mod native {
         Ok((profile, args))
     }
 
+    #[cfg(feature = "gpu-probe")]
+    #[gpui::test]
+    fn live_sync_preserves_draft_and_recovers_after_a_real_failure(cx: &mut gpui::TestAppContext) {
+        use std::sync::{
+            Arc,
+            atomic::{AtomicUsize, Ordering},
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let (mut profile, _) = fixture(dir.path()).unwrap();
+        profile.library.update_settings(json!({"repo":"synthetic/private","syncProvider":"github",
+            "encrypted":false,"audio":false,"autoSync":false,"keys":{"token":"SYNTHETIC_GITHUB_TOKEN"}})).unwrap();
+        let mut note = resona_library::Entry::new("note", "published");
+        note.status = "ready".into();
+        profile.library.put(note).unwrap();
+        cx.update(crate::editor::init);
+        let window = cx.open_window(size(px(560.), px(410.)), |win, cx| {
+            let mut app = Resona::new(profile, win, cx);
+            app.phase = Phase::Library;
+            app
+        });
+        let owner = cx.read(|cx| window.entity(cx)).unwrap();
+        let attempts = Arc::new(AtomicUsize::new(0));
+        let id = cx.update(|cx| {
+            owner.update(cx, |app, cx| {
+                let id = app.synthetic_recording(cx).unwrap();
+                app.pause_synthetic_recording();
+                assert_eq!(app.recording_state(), Some(true));
+                let counter = attempts.clone();
+                app.submit_sync_with(Action::Auto, cx, move |_, _, _| {
+                    counter.fetch_add(1, Ordering::SeqCst);
+                    Err(resona_library::Error::Connection)
+                });
+                assert!(app.archive.busy() && !app.archive.failed);
+                app.submit_sync_with(Action::Manual, cx, |_, _, _| panic!("duplicate transfer"));
+                id
+            })
+        });
+        cx.run_until_parked();
+        cx.update(|cx| {
+            owner.update(cx, |app, cx| {
+                assert!(!app.archive.busy() && app.archive.failed);
+                assert_eq!(attempts.load(Ordering::SeqCst), 1);
+                let counter = attempts.clone();
+                app.submit_sync_with(Action::Manual, cx, move |connection, snapshot, _| {
+                    counter.fetch_add(1, Ordering::SeqCst);
+                    let mut remote = Mock::default();
+                    let result = connection.send(&mut remote, snapshot)?;
+                    assert!(!String::from_utf8_lossy(&remote.0.unwrap()).contains("Meeting"));
+                    Ok(result)
+                });
+                assert!(app.archive.busy() && !app.archive.failed);
+                app.profile
+                    .library
+                    .update(&id, json!({"recordingNotes":"still here"}))
+                    .unwrap();
+                app.submit_sync_with(Action::Manual, cx, |_, _, _| panic!("duplicate retry"));
+            })
+        });
+        cx.run_until_parked();
+        cx.read(|cx| {
+            let app = owner.read(cx);
+            assert_eq!(attempts.load(Ordering::SeqCst), 2);
+            assert!(
+                !app.archive.busy() && !app.archive.failed,
+                "{:?}",
+                app.archive.message
+            );
+            assert_eq!(app.archive.last_sync.as_ref().unwrap().1.pushed, 1);
+            assert_eq!(
+                app.profile
+                    .library
+                    .get(&id)
+                    .unwrap()
+                    .recording_notes
+                    .as_deref(),
+                Some("still here")
+            );
+            assert!(app.recording_state().is_some());
+        });
+    }
+
     #[cfg(target_os = "macos")]
     #[gpui::test]
     fn hidden_archive(cx: &mut gpui::TestAppContext) {
@@ -380,14 +461,9 @@ mod native {
             app.archive.last_attempt=Some(previous);
             let capture=app.synthetic_recording(cx)?;
             ensure!(app.busy() && super::due(&simulated,app.archive.last_attempt,deadline));
-            app.submit_sync_with(Action::Auto,cx,|_,_,_|panic!("busy recording consumed an interval"));
-            ensure!(!app.archive.busy() && app.archive.last_attempt==Some(previous));
-            app.submit_sync_with(Action::Manual,cx,|_,_,_|panic!("manual sync interrupted recording"));
-            ensure!(app.archive.failed && app.archive.last_attempt==Some(previous));
-            app.media=Default::default();
-            app.compact=Default::default();
-            app.profile.library.update(&capture,json!({"status":"ready","notes":"offline"}))?;
-            ensure!(!app.busy() && super::due(&simulated,app.archive.last_attempt,deadline+Duration::from_secs(1)));
+            let mut ready=resona_library::Entry::new("note","offline");
+            ready.status="ready".into();
+            app.profile.library.put(ready)?;
             let failed = attempts.clone();
             app.submit_sync_with(Action::Auto, cx, move |_,_,_| {
                 failed.fetch_add(1, Ordering::SeqCst);
@@ -414,6 +490,10 @@ mod native {
             });
             ensure!(app.archive.busy());
             app.submit_sync_with(Action::Auto,cx,|_,_,_|panic!("concurrent duplicate sync"));
+            app.profile.library.update(&capture,json!({"recordingNotes":"edited during transfer"}))?;
+            app.profile.library.discard_draft(&capture)?;
+            app.media=Default::default();
+            app.compact=Default::default();
             Ok(())
         })?;
         win.draw(cx).clear(cx);

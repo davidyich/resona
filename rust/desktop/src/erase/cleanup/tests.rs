@@ -165,3 +165,99 @@ fn test_refuses_any_original_selection_even_before_relaunch() -> Result<()> {
     assert!(profile.models().join("model.bin").is_file());
     Ok(())
 }
+
+#[cfg(all(feature = "installed", not(feature = "test-channel")))]
+#[test]
+fn reset_after_electron_upgrade() -> Result<()> {
+    use crate::profile::{FirstFrame, Launch};
+    // Exercise installed routing only in a dedicated process with an empty home.
+    const CHILD: &str = "RESONA_RESET_FIXTURE";
+    let Some(home) = std::env::var_os(CHILD).map(PathBuf::from) else {
+        let temp = tempfile::tempdir()?;
+        let home = temp.path().canonicalize()?.join("synthetic-home");
+        let status = std::process::Command::new(std::env::current_exe()?)
+            .args([
+                "--exact",
+                "erase::cleanup::tests::reset_after_electron_upgrade",
+                "--nocapture",
+            ])
+            .env_remove("RESONA_PROFILE")
+            .env(CHILD, &home)
+            .env("HOME", &home)
+            .env("CFFIXED_USER_HOME", &home)
+            .env("APPDATA", &home)
+            .status()?;
+        ensure!(status.success() && home.join("reset-verified").is_file());
+        return Ok(());
+    };
+    ensure!(
+        home.is_absolute()
+            && home
+                .file_name()
+                .is_some_and(|name| name == "synthetic-home")
+    );
+    for key in ["APPDATA", "HOME", "CFFIXED_USER_HOME"] {
+        ensure!(std::env::var_os(key).as_deref() == Some(home.as_os_str()));
+    }
+    ensure!(std::env::var_os("RESONA_PROFILE").is_none());
+    fs::create_dir(&home)?;
+    let base = if cfg!(windows) {
+        home.clone()
+    } else {
+        home.join("Library/Application Support")
+    };
+    let old = base.join("Resona");
+    let native = base.join("Resona GPUI/Resona");
+    drop(initialized(&base)?);
+    let mut launch = Launch::parse([])?;
+    assert_eq!(launch.first_frame()?, FirstFrame::Opening);
+    let mut profile = Profile::open(launch, None)?;
+    assert_eq!(profile.path(), old);
+    assert_eq!(profile.phase, Phase::Library);
+    assert!(native.join("electron-active").is_file());
+    // Target::new only accepts explicit test fixtures in test binaries.
+    profile.explicit_profile = true;
+    let selector = native.join("electron-active");
+    let pointer = old.join("library-location.json");
+    let saved = fs::read(&pointer)?;
+    // Cancel before commit. A stale pointer during erase must roll back.
+    drop(Target::new(&profile, Action::All)?);
+    let stale = Target::new(&profile, Action::All)?;
+    fs::write(&pointer, b"{}")?;
+    let mut writer = profile.library.take_writer()?;
+    assert!(stale.erase(&mut writer).is_err());
+    assert!(writer.is_writable());
+    drop(writer);
+    drop(profile);
+    assert_eq!(fs::read(&selector)?, b"Resona");
+    assert!(Launch::parse([])?.first_frame().is_err());
+    fs::remove_file(&pointer)?;
+    assert!(Launch::parse([])?.first_frame().is_err());
+    assert!(!native.join("vault").exists());
+    fs::write(&pointer, saved)?;
+    fs::rename(old.join("vault"), old.join("offline"))?;
+    assert!(Launch::parse([])?.first_frame().is_err());
+    assert!(!old.join("vault").exists());
+    fs::rename(old.join("offline"), old.join("vault"))?;
+    let mut retry = Launch::parse([])?;
+    assert_eq!(retry.first_frame()?, FirstFrame::Opening);
+    let mut profile = Profile::open(retry, None)?;
+    assert_eq!(profile.library.entries().len(), 1);
+    assert!(profile.models().join("model.bin").exists());
+    profile.explicit_profile = true;
+    let target = Target::new(&profile, Action::All)?;
+    super::super::prepare_reset(&profile)?;
+    let mut writer = profile.library.take_writer()?;
+    target.erase(&mut writer)?;
+    drop(writer);
+    drop(profile);
+    assert!(!old.join("library-location.json").exists());
+    assert_eq!(fs::read(old.join("vault/import.wav"))?, b"not managed");
+    assert_eq!(fs::read(old.join("personal.txt"))?, b"not managed");
+    for _ in 0..2 {
+        assert_eq!(Launch::parse([])?.first_frame()?, FirstFrame::Welcome);
+    }
+    assert!(!old.join("library-location.json").exists());
+    fs::write(home.join("reset-verified"), b"ok")?;
+    Ok(())
+}

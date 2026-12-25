@@ -186,3 +186,75 @@ fn github_electron_025_roundtrip_plain_and_encrypted() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn github_live_draft_is_local_until_completion_while_other_entries_converge() -> Result<()> {
+    use crate::sync::SyncSnapshot;
+    let (a, b) = (tempfile::tempdir()?, tempfile::tempdir()?);
+    let mut here = Library::open_writable(a.path())?;
+    let mut other = Library::open_writable(b.path())?;
+    let git = LocalGit::default();
+    let mut github = git.connect()?;
+    let opts = || Options {
+        mode: Mode::Normal,
+        encrypted: false,
+        passphrase: "",
+        audio: true,
+    };
+    let mut ready = Entry::new("note", "from device B");
+    ready.status = "ready".into();
+    let remote = ready.id.clone();
+    other.put(ready)?;
+    synchronize(&mut other, &mut github, opts())?;
+    let mut outgoing = Entry::new("note", "from device A");
+    outgoing.status = "ready".into();
+    let local = outgoing.id.clone();
+    here.put(outgoing)?;
+    let snapshot = SyncSnapshot::capture(&here)?;
+    let meeting = Entry::new("meeting", "unpublished meeting");
+    let id = meeting.id.clone();
+    here.put(meeting)?;
+    let pending = snapshot.transfer(&mut github, opts())?;
+    here.update(&id, json!({"recordingNotes":"unpublished notes"}))?;
+    here.write_audio(&id, "mic-000000.flac", b"unpublished media")?;
+    // A concurrent dictation can finish and be transcribed before GitHub replies.
+    let voice = Entry::new("dictation", "dictation");
+    let voice_id = voice.id.clone();
+    here.put(voice)?;
+    for status in ["pending", "processing", "ready"] {
+        here.update(&voice_id, json!({"status":status}))?;
+    }
+    let report = pending.commit(&mut here)?;
+    assert_eq!((report.pushed, report.pulled), (1, 1));
+    assert_eq!(here.get(&remote).unwrap().title, "from device B");
+    synchronize(&mut other, &mut github, opts())?;
+    assert!(other.get(&voice_id).is_none());
+    assert_eq!(synchronize(&mut here, &mut github, opts())?.pushed, 1);
+    let writes = git.0.lock().unwrap().writes;
+    synchronize(&mut other, &mut github, opts())?;
+    assert_eq!(other.get(&voice_id).unwrap().status, "ready");
+    assert!(other.get(&local).is_some() && other.get(&id).is_none());
+    assert_eq!(synchronize(&mut here, &mut github, opts())?.pushed, 0);
+    {
+        let saved = git.0.lock().unwrap();
+        assert_eq!(saved.writes, writes);
+        assert!(
+            saved
+                .blobs
+                .values()
+                .all(|data| !String::from_utf8_lossy(data).contains("unpublished"))
+        );
+    }
+    here.update(&id, json!({"status":"pending"}))?;
+    assert_eq!(synchronize(&mut here, &mut github, opts())?.pushed, 1);
+    assert_eq!(synchronize(&mut other, &mut github, opts())?.pulled, 1);
+    assert_eq!(
+        other.get(&id).unwrap().recording_notes.as_deref(),
+        Some("unpublished notes")
+    );
+    assert_eq!(
+        other.read_audio(&id, "mic-000000.flac")?,
+        b"unpublished media"
+    );
+    Ok(())
+}

@@ -100,6 +100,47 @@ fn locked(err: &anyhow::Error) -> bool {
     )
 }
 
+#[cfg(target_os = "macos")]
+fn watch_reopens(request: &Launch, cx: &mut App) {
+    let Some(reopens) = request.reopen_requests() else {
+        return;
+    };
+    cx.spawn(async move |cx| {
+        while reopens.recv().await.is_ok() {
+            cx.update(|cx| {
+                for handle in cx.windows() {
+                    if handle
+                        .update(cx, |root, win, cx| {
+                            if let Ok(owner) = root.clone().downcast::<Resona>() {
+                                owner.update(cx, |app, cx| app.show_library(win, cx));
+                            } else if root.downcast::<Unlock>().is_ok() {
+                                let _ = resona_platform::present(win, true);
+                                win.activate_window();
+                                cx.activate(true);
+                            } else {
+                                return false;
+                            }
+                            true
+                        })
+                        .unwrap_or(false)
+                    {
+                        break;
+                    }
+                }
+            });
+        }
+    })
+    .detach();
+}
+
+fn profile_busy(error: &anyhow::Error) -> bool {
+    cfg!(target_os = "macos")
+        && matches!(
+            error.downcast_ref::<std::fs::TryLockError>(),
+            Some(std::fs::TryLockError::WouldBlock)
+        )
+}
+
 // The profile lease and first-frame decision precede all library access.
 // Only an existing plain library can load while the renderer starts. Welcome,
 // preview and protected profiles still wait for the UI before any keychain call.
@@ -121,6 +162,8 @@ fn launch(
     mut loading: Option<Task<anyhow::Result<Profile>>>,
     cx: &mut App,
 ) {
+    #[cfg(target_os = "macos")]
+    watch_reopens(&request, cx);
     let bounds = Bounds::centered(None, request.bounds, cx);
     // A ready library goes straight to the list. If the disk is slow,
     // the same task continues in a responsive window, without a second open.
@@ -140,7 +183,9 @@ fn launch(
             any(feature = "installed", feature = "test-channel"),
             not(test)
         ))]
-        crate::updates::mac::confirm_launch(win);
+        if first.is_ok() {
+            crate::updates::mac::confirm_launch(win);
+        }
         cx.new(|cx| {
             let mut view = Unlock::new(request, first, win, cx);
             if let Some(task) = loading {
@@ -153,6 +198,7 @@ fn launch(
 }
 
 struct Unlock {
+    profile_busy: bool,
     request: Launch,
     previous_library: Option<std::path::PathBuf>,
     palette: Palette,
@@ -329,6 +375,10 @@ impl Unlock {
         win: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        #[cfg(all(windows, feature = "dock-filter"))]
+        if let Some(path) = request.owned_profile() {
+            crate::density::restore(path, win, cx);
+        }
         let lang = request.language();
         let focus = cx.focus_handle();
         focus.focus(win, cx);
@@ -355,6 +405,7 @@ impl Unlock {
             .detach();
         }
         let mut view = Self {
+            profile_busy: first.as_ref().is_err_and(profile_busy),
             offer_import: false,
             palette: Palette::new(false),
             appearance: Appearance::default(),
@@ -506,6 +557,7 @@ impl Unlock {
         // Retry lock acquisition before deciding whether the library can be
         // opened. A failed launch must not bypass the welcome screen.
         if self.choice.is_none() && !self.recover {
+            self.profile_busy = false;
             match self.request.first_frame() {
                 Ok(FirstFrame::Welcome) => {
                     self.welcome = true;
@@ -516,6 +568,7 @@ impl Unlock {
                 }
                 Ok(frame) => self.opening = frame == FirstFrame::Opening,
                 Err(error) => {
+                    self.profile_busy = profile_busy(&error);
                     self.error = Some(error.to_string());
                     self.opening = false;
                     cx.notify();
@@ -614,8 +667,14 @@ impl Render for Unlock {
         let l = self.lang;
         self.palette = p;
         let size = win.viewport_size();
-        let screen = div()
-            .track_focus(&self.focus)
+        let screen = div().track_focus(&self.focus);
+        #[cfg(all(windows, feature = "dock-filter"))]
+        let screen = screen.capture_key_down(cx.listener(|view, event, win, cx| {
+            if let Some(path) = view.request.owned_profile() {
+                crate::density::handle(path, event, win, cx, view.lang, &mut view.error);
+            }
+        }));
+        let screen = screen
             .child(crate::picker::Panel::exits())
             .relative()
             .size_full()
@@ -698,12 +757,19 @@ impl Render for Unlock {
         }
         let manual = self.password.is_some();
         let switched = self.previous_library.is_some();
-        let title = if self.recover {
+        let title = if self.profile_busy {
+            l.t("Resona уже открыта", "Resona is already open")
+        } else if self.recover {
             l.t("Открыть библиотеку", "Unlock library")
         } else {
             l.t("Не удалось открыть библиотеку", "Could not open library")
         };
-        let hint = if manual && switched {
+        let hint = if self.profile_busy {
+            l.t(
+                "Перейдите в уже открытое окно или завершите другую копию Resona и повторите попытку.",
+                "Switch to the open window or quit the other copy of Resona and try again.",
+            )
+        } else if manual && switched {
             l.t(
                 "Для импортированной копии подойдёт пароль исходной библиотеки.",
                 "For an imported copy, use the password from the original library.",
@@ -913,19 +979,26 @@ impl Render for Unlock {
                     .flex_col()
                     .gap(px(6.))
                     .child(self.appearance.observe("unlock-form", form))
-                    .when_some(self.error.as_ref(), |group, error| {
-                        group.child(crate::scrollbar::vertical(
-                            "unlock-status-scroll",
-                            div().w_full(),
-                            div()
-                                .id("unlock-error")
-                                .role(Role::Alert)
-                                .max_h(px(66.))
-                                .text_color(rgb(if p.ink.l > 0.5 { 0xff767e } else { 0xce3844 }))
-                                .child(error.clone()),
-                            p.ink,
-                        ))
-                    }),
+                    .when_some(
+                        self.error.as_ref().filter(|_| !self.profile_busy),
+                        |group, error| {
+                            group.child(crate::scrollbar::vertical(
+                                "unlock-status-scroll",
+                                div().w_full(),
+                                div()
+                                    .id("unlock-error")
+                                    .role(Role::Alert)
+                                    .max_h(px(66.))
+                                    .text_color(rgb(if p.ink.l > 0.5 {
+                                        0xff767e
+                                    } else {
+                                        0xce3844
+                                    }))
+                                    .child(error.clone()),
+                                p.ink,
+                            ))
+                        },
+                    ),
             )
             .when_some(alternatives, |body, actions| {
                 body.child(self.appearance.observe("unlock-alternatives", actions))

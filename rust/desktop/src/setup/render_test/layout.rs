@@ -14,6 +14,7 @@ pub(super) fn microphone(root: &Entity<Resona>, win: &mut Window, cx: &mut App) 
         app.guide.microphones.push(Microphone {
             id: id.into(),
             name: "Длинное имя микрофона для проверки границ поля ".repeat(12),
+            ..Default::default()
         });
         cx.notify();
     });
@@ -123,6 +124,7 @@ pub(super) fn microphone_keyboard(
                         "Synthetic microphone {i} {}",
                         "with a long name ".repeat(12)
                     ),
+                    ..Default::default()
                 })
                 .collect(),
         )

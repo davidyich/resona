@@ -52,6 +52,23 @@ pub fn visible(window: &impl HasWindowHandle) -> bool {
     native(window).is_ok_and(|hwnd| unsafe { IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0 })
 }
 
+/// Use Windows' restoration bounds, including the correct monitor and work
+/// area. GPUI 0.3's zoom() always maximizes an already visible HWND.
+#[cfg(windows)]
+pub fn toggle_maximize(window: &impl HasWindowHandle) {
+    let Ok(hwnd) = native(window) else { return };
+    // SAFETY: The live GPUI window owns this HWND. Queue the system command
+    // so synchronous WM_SIZE callbacks cannot re-enter the click handler.
+    unsafe {
+        let command = if IsZoomed(hwnd) != 0 {
+            SC_RESTORE
+        } else {
+            SC_MAXIMIZE
+        };
+        PostMessageW(hwnd, WM_SYSCOMMAND, command as usize, 0);
+    }
+}
+
 #[cfg(windows)]
 pub fn present_inactive(window: &impl HasWindowHandle) -> io::Result<()> {
     let hwnd = native(window)?;

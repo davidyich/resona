@@ -16,10 +16,48 @@ pub struct Application {
     pub name: String,
 }
 
-#[derive(Debug, Deserialize, Clone, PartialEq, Eq)]
+/// Output format reported for the paired Windows communications endpoint.
+/// This is a capability hint, never a request to change the recording device.
+#[derive(Debug, Default, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Playback {
+    #[default]
+    Separate,
+    Stereo,
+    Limited,
+    Unknown,
+}
+
+#[derive(Debug, Default, Deserialize, Clone, PartialEq, Eq)]
 pub struct Microphone {
     pub id: String,
     pub name: String,
+    #[serde(default, rename = "isDefault")]
+    pub is_default: bool,
+    #[serde(default)]
+    pub playback: Playback,
+}
+
+impl Microphone {
+    pub fn has_alternative(devices: &[Self]) -> bool {
+        devices
+            .iter()
+            .any(|m| m.playback == Playback::Separate && !m.id.is_empty())
+    }
+
+    pub fn playback_risk(devices: &[Self], id: &str) -> Option<Playback> {
+        let input = devices.iter().find(|m| {
+            if id.is_empty() {
+                m.is_default
+            } else {
+                m.id == id
+            }
+        })?;
+        match input.playback {
+            Playback::Limited | Playback::Unknown => Some(input.playback),
+            Playback::Separate | Playback::Stereo => None,
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -160,5 +198,52 @@ mod tests {
         assert!(result.system && !result.system_signal && !result.mic);
         let err = parse::<Access>(text, "access").unwrap_err();
         assert_eq!(err.to_string(), "Unavailable microphone");
+    }
+
+    #[test]
+    fn playback_advice_never_substitutes_an_input_or_infers_capability_from_a_name() {
+        let mut devices: Vec<Microphone> = serde_json::from_str(
+            r#"[
+            {"id":"az","name":"Technics EAH-AZ100","isDefault":true,"playback":"limited"},
+            {"id":"usb","name":"USB","playback":"separate"},
+            {"id":"le","name":"Technics EAH-AZ100","playback":"stereo"},
+            {"id":"old","name":"Legacy"}
+        ]"#,
+        )
+        .unwrap();
+        for (id, risk) in [
+            ("", Some(Playback::Limited)),
+            ("az", Some(Playback::Limited)),
+            ("le", None),
+            ("old", None),
+            ("usb", None),
+            ("missing", None),
+        ] {
+            assert_eq!(Microphone::playback_risk(&devices, id), risk);
+            let mut input = super::super::Input {
+                mic: true,
+                mic_id: id.into(),
+                pids: vec![87],
+            };
+            for meeting in [true, false] {
+                let args = input.args(meeting);
+                assert_eq!(
+                    args.get(3).map(String::as_str),
+                    (!id.is_empty()).then_some(id)
+                );
+                assert_eq!(args[1], if meeting { "both" } else { "mic" });
+            }
+            input.mic = false;
+            assert_eq!(input.args(true), ["record", "system", "87"]);
+        }
+        devices.truncate(1);
+        devices[0].playback = Playback::Unknown;
+        assert_eq!(
+            Microphone::playback_risk(&devices, "az"),
+            Some(Playback::Unknown)
+        );
+        devices[0].is_default = false;
+        assert_eq!(Microphone::playback_risk(&devices, ""), None);
+        assert_eq!(Microphone::playback_risk(&[], "az"), None);
     }
 }

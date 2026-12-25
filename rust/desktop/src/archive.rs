@@ -258,18 +258,27 @@ impl Resona {
             return;
         }
         if action != Action::Test
-            && (self.busy()
+            && ((action == Action::Apply && self.busy())
+                || self.imports_busy()
+                || self.media.speech.busy()
                 || self.asr.is_some()
                 || self.analysis_busy()
                 || self.calendar.summary_busy()
                 || self.schedule.busy())
         {
             if action != Action::Auto {
-                self.archive.error(self.lang.t(
-                    "Дождитесь окончания записи и обработки",
-                    "Wait for recording and processing to finish",
-                ));
-                cx.notify()
+                let message = if action == Action::Apply && self.recording_state().is_some() {
+                    self.lang.t(
+                        "Завершите запись, чтобы изменить подключение.",
+                        "Finish recording before changing the connection.",
+                    )
+                } else {
+                    self.lang.t(
+                        "Дождитесь окончания обработки.",
+                        "Wait for processing to finish.",
+                    )
+                };
+                self.notify_user(message, cx);
             }
             return;
         }

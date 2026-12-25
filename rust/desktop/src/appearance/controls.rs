@@ -304,28 +304,59 @@ pub(crate) fn hint(
 }
 
 impl Palette {
+    fn switch_colors(self, enabled: bool) -> (Hsla, Hsla, Hsla) {
+        if self.glass && self.ink.l > 0.5 {
+            // Light thumb, with the selected accent in the track. Keep the
+            // track dense enough to separate the thumb from bright content.
+            let (tone, rest, over) = if enabled {
+                (self.accent, 0.56, 0.61)
+            } else {
+                (self.muted, 0.49, 0.56)
+            };
+            let fill = |alpha| self.bg.blend(tone.opacity(alpha)).opacity(0.95);
+            return (fill(rest), fill(over), self.ink);
+        }
+        if enabled {
+            let (rest, hover) = self.accent_fills();
+            (rest, hover, self.bg)
+        } else {
+            (
+                self.bg.blend(self.muted.opacity(0.69)),
+                self.bg.blend(self.muted.opacity(0.82)),
+                white(),
+            )
+        }
+    }
+
     pub(crate) fn switch_face(
         &self,
         key: &'static str,
         label: &'static str,
         enabled: bool,
+        available: bool,
+    ) -> Stateful<Div> {
+        self.switch_with_motion(
+            key,
+            label,
+            enabled,
+            available,
+            resona_platform::preferences::current().reduce_motion,
+        )
+    }
+
+    pub(super) fn switch_with_motion(
+        &self,
+        key: &'static str,
+        label: &'static str,
+        enabled: bool,
+        available: bool,
+        reduce_motion: bool,
     ) -> Stateful<Div> {
         let p = *self;
-        let (background, hover) = if enabled {
-            p.accent_fills()
-        } else {
-            (
-                p.bg.blend(p.muted.opacity(0.69)),
-                p.bg.blend(p.muted.opacity(0.82)),
-            )
-        };
-        let thumb = div()
-            .rounded_full()
-            .size(px(20.))
-            .flex_none()
-            .bg(if enabled { p.bg } else { white() });
+        let (background, hover, knob) = p.switch_colors(enabled);
+        let thumb = div().rounded_full().size(px(20.)).flex_none().bg(knob);
         let offset = px(if enabled { 18. } else { 0. });
-        let thumb = if resona_platform::preferences::current().reduce_motion {
+        let thumb = if reduce_motion {
             thumb.ml(offset).into_any_element()
         } else {
             thumb
@@ -344,11 +375,25 @@ impl Palette {
             .h(px(ACTION_HEIGHT))
             .rounded(px(12.))
             .group("switch")
+            .when(!available, |el| {
+                el.opacity(0.55).cursor_default().tab_stop(false)
+            })
+            .when(available, |el| {
+                el.focus_visible(move |s| {
+                    s.shadow(vec![
+                        BoxShadow::new(px(0.), px(0.), p.ink.opacity(0.8))
+                            .spread_radius(px(1.5))
+                            .inset(),
+                    ])
+                })
+            })
             .child(
                 div()
                     .rounded_full()
                     .bg(background)
-                    .group_hover("switch", |s| s.bg(hover))
+                    .when(available, |track| {
+                        track.group_hover("switch", |s| s.bg(hover))
+                    })
                     .w(px(42.))
                     .h(px(crate::settings::SWITCH_HEIGHT))
                     .p(px(2.))
@@ -366,7 +411,7 @@ impl Resona {
         label: &'static str,
         enabled: bool,
     ) -> Stateful<Div> {
-        self.palette.switch_face(key, label, enabled)
+        self.palette.switch_face(key, label, enabled, true)
     }
 
     pub(super) fn display_switch(

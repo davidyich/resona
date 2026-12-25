@@ -1,6 +1,7 @@
 use crate::{
     Resona,
     detail::is_summary,
+    scrollbar::MainScroll,
     style::{Language, icon},
     workspace::{Filter, Page},
 };
@@ -479,18 +480,64 @@ impl Resona {
         catalog.key = Some(key);
     }
 
-    pub fn recordings(&mut self, width: Pixels, cx: &Context<Self>) -> Div {
+    pub(crate) fn recordings(&mut self, width: Pixels, cx: &Context<Self>) -> (Div, MainScroll) {
         self.prepare_catalog();
+        // An empty collection has no virtual rows. Lay out against the live
+        // content viewport so the group follows resizing, zoom and the dock.
+        if self.page == Page::Library && self.catalog.rows.is_empty() {
+            let l = self.lang;
+            let button = self.import_button(true, cx);
+            let empty = self
+                .appearance
+                .observe("empty-recordings", crate::workspace::empty_state())
+                .child(
+                    div()
+                        .max_w_full()
+                        .text_size(px(18.))
+                        .line_height(px(24.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(l.t(
+                            "Здесь появятся ваши записи",
+                            "Your recordings will appear here",
+                        )),
+                )
+                .when(button.is_some(), |el| {
+                    el.child(
+                        div()
+                            .text_color(self.palette.muted)
+                            .text_size(px(13.))
+                            .w(px(250.))
+                            .max_w_full()
+                            .child(l.t(
+                                "Начните запись в боковом меню или перетащите сюда аудиофайл.",
+                                "Record from the sidebar or drop an audio file here.",
+                            )),
+                    )
+                })
+                .children(button);
+            let body = div()
+                .flex()
+                .flex_col()
+                .min_h_full()
+                .px(px(10.) + (width - px(20.)) * 0.039)
+                .pb(self.dock_end_inset())
+                .when_some(self.import_button(false, cx), |d, import| {
+                    d.child(div().flex().flex_none().pt(px(12.)).child(import))
+                })
+                .child(empty);
+            return (body, MainScroll::Document(None));
+        }
         let state = self.catalog.state.clone().expect("prepared catalog");
         let app = cx.weak_entity();
-        div().size_full().child(
-            list(state, move |ix, _, cx| {
+        let body = div().size_full().child(
+            list(state.clone(), move |ix, _, cx| {
                 app.update(cx, |app, cx| app.catalog_item(ix, width, cx))
                     .unwrap_or_else(|_| div())
                     .into_any_element()
             })
             .size_full(),
-        )
+        );
+        (body, MainScroll::Virtual(Some(state)))
     }
 
     fn catalog_item(&self, ix: usize, width: Pixels, cx: &Context<Self>) -> Div {
@@ -508,42 +555,7 @@ impl Resona {
                 // The first row retains only the shared toolbar clearance.
                 return body;
             }
-            body = body.child(self.filters(width < px(640.), cx));
-            if !self.catalog.rows.is_empty() {
-                return body;
-            }
-
-            return body.child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .pt(px(120.))
-                    .gap(px(10.))
-                    .child(
-                        div()
-                            .text_size(px(18.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(l.t(
-                                "Здесь появятся ваши записи",
-                                "Your recordings will appear here",
-                            )),
-                    )
-                    .when_some(self.import_button(true, cx), |el, button| {
-                        el.child(
-                            div()
-                                .text_color(p.muted)
-                                .text_size(px(13.))
-                                .text_center()
-                                .w(px(250.))
-                                .child(l.t(
-                                    "Начните запись в боковом меню или перетащите сюда аудиофайл.",
-                                    "Record from the sidebar or drop an audio file here.",
-                                )),
-                        )
-                        .child(button)
-                    }),
-            );
+            return body.child(self.filters(width < px(640.), cx));
         }
         let entry_at = |i| {
             self.catalog

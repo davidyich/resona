@@ -212,11 +212,6 @@ impl Worker {
             if ready {
                 for at in self.control.take_pauses() {
                     recorder.toggle_pause(device.elapsed_at(at));
-                    if recorder.state().paused {
-                        self.control.mic.close();
-                    } else if kind != Kind::Dictation && recorder.state().has_mic {
-                        self.control.mic.ready(recorder.elapsed(device.elapsed()));
-                    }
                     self.tick(&mut recorder, device.elapsed());
                 }
             }
@@ -226,8 +221,8 @@ impl Worker {
                 Ok(Some(Event::Ready { has_mic })) => {
                     ready = true;
                     recorder.switched(has_mic);
-                    if has_mic && kind != Kind::Dictation && !recorder.state().paused {
-                        self.control.mic.ready(recorder.elapsed(device.elapsed()));
+                    if has_mic && kind != Kind::Dictation {
+                        self.control.mic.ready(device.elapsed());
                     } else {
                         self.control.mic.close();
                     }
@@ -242,12 +237,15 @@ impl Worker {
                     self.finish_switch(Err(audio::Error::Device(reason)))?;
                 }
                 Ok(Some(Event::Audio(packet))) => {
-                    for chunk in recorder.push_with_mic(
-                        packet.channel,
-                        packet.at,
-                        &packet.pcm,
-                        |at, samples| self.control.mic.push(at, samples),
-                    )? {
+                    // Dictation has its own key-down, key-up and pause window on the
+                    // helper clock. Only the main recorder removes its paused time.
+                    if packet.channel == audio::Channel::Mic
+                        && kind != Kind::Dictation
+                        && recorder.state().has_mic
+                    {
+                        self.control.mic.push(packet.at, &packet.pcm);
+                    }
+                    for chunk in recorder.push(packet.channel, packet.at, &packet.pcm)? {
                         writer.push(chunk)?;
                     }
                 }
@@ -321,8 +319,13 @@ mod tests {
         assert_eq!(tick(120_100.), Some(2));
         control.keep.store(true, Ordering::Release);
         assert_eq!(tick(120_200.), None);
+        assert_eq!(tick(240_500.), Some(2));
+        control.quiet_minutes.store(0, Ordering::Release);
+        assert_eq!(tick(240_600.), None);
+        control.quiet_minutes.store(2, Ordering::Release);
+        assert_eq!(tick(240_700.), Some(2));
         control.stop_at(Instant::now());
-        assert_eq!(tick(240_500.), None);
+        assert_eq!(tick(240_800.), None);
     }
 
     struct Stream {

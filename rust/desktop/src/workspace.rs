@@ -15,6 +15,22 @@ const SIDEBAR_WIDTH: f32 = 216.;
 const ISLAND_INSET: f32 = 6.;
 pub(crate) const SIDEBAR_CONTROL_RADIUS: f32 = 11.;
 
+/// A flex column gives spare space to the two auto margins. When the
+/// viewport is too short, the group can scroll from its first line.
+pub(crate) fn empty_state() -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .flex_none()
+        .items_center()
+        .min_w_0()
+        .mt_auto()
+        .mb_auto()
+        .py(px(12.))
+        .gap(px(10.))
+        .text_center()
+}
+
 pub enum PanelRestore {
     CloseDrawer,
     Collapse,
@@ -273,6 +289,49 @@ impl Resona {
             )
     }
 
+    // A manually collapsed recorder stays collapsed until the user asks for it.
+    fn hidden_meeting_reminder(&self, narrow: bool, cx: &Context<Self>) -> Option<Div> {
+        let (id, minutes) = self.quiet_prompt()?;
+        if (if narrow { self.drawer } else { !self.collapsed }) || self.notification.is_some() {
+            return None;
+        }
+        let id = id.to_owned();
+        let p = self.palette;
+        let label = match self.lang {
+            Language::Ru => format!("Нет речи {minutes} мин · Показать запись"),
+            Language::En => format!("No speech for {minutes} min · Show recorder"),
+        };
+        let button = p
+            .button("show-quiet-meeting", label.clone())
+            .occlude()
+            .rounded(px(15.))
+            .px(px(14.))
+            .h(px(42.))
+            .text_color(p.ink)
+            .child(label)
+            .on_click(cx.listener(move |app, _, win, cx| {
+                if app.quiet_prompt().is_some_and(|(current, _)| current == id) {
+                    app.set_sidebar(true, narrow, win, cx);
+                    app.focus_quiet_action(win, cx);
+                }
+            }));
+        let button = div()
+            .rounded(px(15.))
+            .bg(p.card)
+            .shadow(p.floating_shadow())
+            .child(button);
+        Some(
+            div()
+                .absolute()
+                .top(px(58.))
+                .left_0()
+                .right_0()
+                .flex()
+                .justify_center()
+                .child(crate::motion::enter_anchored("quiet-in", button, -6.)),
+        )
+    }
+
     fn toolbar(&self, opener: f32, narrow: bool, cx: &Context<Self>) -> Div {
         let p = self.palette;
         let l = self.lang;
@@ -500,10 +559,7 @@ impl Resona {
                 MainScroll::Virtual(self.search_scroll()),
             )
         } else {
-            (
-                self.recordings(main_width, cx),
-                MainScroll::Virtual(self.catalog.state.clone()),
-            )
+            self.recordings(main_width, cx)
         };
         let virtualized = matches!(&scroll, MainScroll::Virtual(_));
         let embedded = matches!(&scroll, MainScroll::Embedded(_));
@@ -649,7 +705,8 @@ impl Resona {
                     .occlude(),
             )
             .child(self.status_footer(cx))
-            .when(dock, |el| el.child(self.dock(main_width, cx)));
+            .when(dock, |el| el.child(self.dock(main_width, cx)))
+            .children(self.hidden_meeting_reminder(narrow, cx));
         let root = div()
             .flex()
             .size_full()

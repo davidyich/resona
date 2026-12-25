@@ -47,6 +47,8 @@ pub enum Error {
     LegacyImport,
     #[error("The selected source does not match the current imported copy")]
     UnrelatedImport,
+    #[error("Could not create an import folder in Documents")]
+    ImportDestination,
     #[error("Could not import the installed speech models")]
     ModelImport,
     #[error("Invalid entry")]
@@ -97,6 +99,12 @@ pub struct Library {
     // Local preference writes that did not touch entries or media. Sync may
     // rebase these per field, without weakening the guard on content changes.
     preference_edits: u64,
+    // Capturing and finalizing an unpublished recording never changes a
+    // version in the outgoing snapshot. Keep the public UI revision advancing.
+    draft_edits: u64,
+    // Single-record edits can be checked against the exact shared entries
+    // seen by a transfer. Batch changes, deletions and published media cannot.
+    entry_edits: u64,
 }
 
 impl Library {
@@ -188,6 +196,8 @@ impl Library {
             markdown_error: false,
             revision: 0,
             preference_edits: 0,
+            draft_edits: 0,
+            entry_edits: 0,
         };
         if library.storage.writable {
             // Validate the entire library before writing any recovery changes.
@@ -259,6 +269,8 @@ impl Library {
             markdown_error: self.markdown_error,
             revision: self.revision,
             preference_edits: self.preference_edits,
+            draft_edits: self.draft_edits,
+            entry_edits: self.entry_edits,
         }
     }
 
@@ -276,7 +288,7 @@ impl Library {
     }
 
     fn content_revision(&self) -> u64 {
-        self.revision - self.preference_edits
+        self.revision - self.preference_edits - self.draft_edits - self.entry_edits
     }
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
@@ -352,11 +364,19 @@ impl Library {
         let id = entry.id.clone();
         self.write_entry(&entry)?;
         let old = self.entries.insert(id.clone(), Arc::new(entry));
-        if self.deleted.remove(&id).is_none() && old.is_none() {
+        let inserted = self.deleted.remove(&id).is_none() && old.is_none();
+        if inserted {
             self.appended.insert(id.clone());
         }
         self.revision += 1;
         let new = &self.entries[&id];
+        if (inserted && new.status == "recording")
+            || old.as_ref().is_some_and(|e| e.status == "recording")
+        {
+            self.draft_edits += 1;
+        } else if old.is_some() {
+            self.entry_edits += 1;
+        }
         let refresh = self.settings["markdownObjects"] == true
             && new.status != "recording"
             && (!new.objects.is_empty() || old.as_ref().is_some_and(|e| !e.objects.is_empty()))
@@ -568,9 +588,13 @@ impl Library {
         if !matches!(old.status.as_str(), "recording" | "importing") {
             return Err(Error::InvalidEntry);
         }
+        let recording = old.status == "recording";
         self.storage.remove_recording(id)?;
         self.digests.remove_recording(id);
         self.storage.remove_json(id)?;
+        if recording {
+            self.draft_edits += 1;
+        }
         self.entries.remove(id);
         self.appended.shift_remove(id);
         self.revision += 1;

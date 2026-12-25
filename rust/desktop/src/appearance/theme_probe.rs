@@ -22,7 +22,47 @@ const ROLES: [&str; 10] = [
     "switch",
 ];
 
-struct Controls(Palette);
+struct Controls(Palette, Option<bool>);
+
+impl Controls {
+    // Exercise the real reduced-motion path without changing OS preferences.
+    fn switches(&self, on: bool) -> Div {
+        let mut root = div().size_full().relative();
+        for row in 0..2 {
+            let surface = if row == 0 { black() } else { white() };
+            let mut strip = div()
+                .absolute()
+                .left_0()
+                .top(px(row as f32 * 60.))
+                .w_full()
+                .h(px(60.))
+                .bg(surface);
+            for (i, color) in ACCENTS.iter().enumerate() {
+                let mut palette = self.0;
+                palette.accent = rgb(if palette.ink.l > 0.5 {
+                    color.dark
+                } else {
+                    color.light
+                })
+                .into();
+                let x = px(i as f32 * 120.);
+                let cell = div()
+                    .id(("switch-pair", row * 6 + i))
+                    .absolute()
+                    .left(x)
+                    .top(px(13.))
+                    .flex()
+                    .gap(px(12.))
+                    .px(px(12.))
+                    .child(palette.switch_with_motion("live", "Enabled", on, true, true))
+                    .child(palette.switch_with_motion("locked", "Disabled", on, false, true));
+                strip = strip.child(cell);
+            }
+            root = root.child(strip);
+        }
+        root
+    }
+}
 
 fn origin(i: usize) -> (f32, f32) {
     (12. + (i % 5) as f32 * 141., 16. + (i / 5) as f32 * 54.)
@@ -30,6 +70,9 @@ fn origin(i: usize) -> (f32, f32) {
 
 impl Render for Controls {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        if let Some(on) = self.1 {
+            return self.switches(on);
+        }
         let p = self.0;
         let mut root = div()
             .relative()
@@ -73,7 +116,7 @@ impl Render for Controls {
                     let (fill, hover) = p.object_toolbar_fills(i == 8);
                     button.bg(fill).hover(|s| s.bg(hover))
                 }
-                _ => p.switch_face("switch", label, true),
+                _ => p.switch_face("switch", label, true, true),
             };
             root = root.child(
                 button
@@ -146,6 +189,60 @@ fn check(win: &mut Window, cx: &mut App, output: &std::path::Path) -> Result<()>
         .root::<Controls>()
         .flatten()
         .context("missing controls")?;
+    if std::env::var_os("RESONA_PROBE_SWITCHES_ONLY").is_some() {
+        for dark in [false, true] {
+            for glass in [false, true] {
+                for on in [false, true] {
+                    let mut palette = Palette::new(dark);
+                    if glass {
+                        palette = palette.with_glass();
+                    }
+                    controls.update(cx, |v, cx| {
+                        v.0 = palette;
+                        v.1 = Some(on);
+                        cx.notify();
+                    });
+                    win.dispatch_event(
+                        PlatformInput::MouseMove(MouseMoveEvent {
+                            position: point(px(2.), px(2.)),
+                            ..Default::default()
+                        }),
+                        cx,
+                    );
+                    win.draw(cx).clear(cx);
+                    let frame = win.render_to_image()?;
+                    let scale = frame.width() as f32 / WIDTH;
+                    let prefix = format!("dark-{dark}-glass-{glass}-on-{on}");
+                    frame.save(output.join(format!("{prefix}.png")))?;
+                    let hover = capture(win, cx, 86., 30.)?;
+                    let mut minimum = f64::INFINITY;
+                    for row in [30., 90.] {
+                        for i in 0..6 {
+                            let x = 12. + 120. * i as f32;
+                            let pixel = |frame: &RgbaImage, dx: f32| {
+                                frame
+                                    .get_pixel(((x + dx) * scale) as u32, (row * scale) as u32)
+                                    .0
+                            };
+                            let (knob, track) = if on { (30., 10.) } else { (12., 32.) };
+                            let a = luminance(pixel(&frame, knob)) + 0.05;
+                            let b = luminance(pixel(&frame, track)) + 0.05;
+                            minimum = minimum.min(a.max(b) / a.min(b));
+                            ensure!(
+                                pixel(&frame, 54. + track) == pixel(&hover, 54. + track),
+                                "disabled hover changed"
+                            );
+                        }
+                    }
+                    eprintln!(
+                        "{prefix} first frame min contrast {minimum:.3}, disabled hover stable"
+                    );
+                    ensure!(minimum >= 3., "switch contrast too low");
+                }
+            }
+        }
+        return Ok(());
+    }
     let mut report = std::fs::File::create(output.join("matrix.csv"))?;
     writeln!(
         report,
@@ -263,7 +360,7 @@ pub(crate) fn run() -> Result<()> {
                 kind: WindowKind::PopUp,
                 ..Default::default()
             },
-            |_, cx| cx.new(|_| Controls(Palette::new(false))),
+            |_, cx| cx.new(|_| Controls(Palette::new(false), None)),
         );
         cx.spawn(async move |cx| {
             let outcome = async {

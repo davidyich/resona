@@ -1,3 +1,4 @@
+mod manager;
 mod operation;
 pub(crate) mod source;
 #[cfg(test)]
@@ -42,6 +43,7 @@ pub struct StoragePanel {
     scroll: ScrollHandle,
     scrollbar: crate::scrollbar::Scrollbar,
     dialog: Option<Operation>,
+    manager: Option<manager::Manager>,
     active: bool,
     copied: bool,
     error: Option<String>,
@@ -66,6 +68,7 @@ impl StoragePanel {
             scroll: ScrollHandle::new(),
             scrollbar: Default::default(),
             dialog: None,
+            manager: None,
             active: false,
             copied: false,
             error: None,
@@ -77,7 +80,7 @@ impl StoragePanel {
     }
 
     pub fn open(&self) -> bool {
-        self.dialog.is_some()
+        self.dialog.is_some() || self.manager.is_some()
     }
 
     pub fn editing_password(&self, win: &Window, cx: &App) -> bool {
@@ -102,7 +105,11 @@ impl StoragePanel {
         if self.busy() {
             self.root.focus(win, cx);
         } else if entering || self.root.is_focused(win) || !self.root.contains_focused(win, cx) {
-            if let Some(field) = &self.password {
+            if self.dialog.is_none()
+                && let Some(manager) = &self.manager
+            {
+                manager.focus.focus(win, cx);
+            } else if let Some(field) = &self.password {
                 field.focus_handle(cx).focus(win, cx);
             } else if matches!(
                 self.dialog,
@@ -126,7 +133,12 @@ impl StoragePanel {
         self.password = None;
         self.upgrade = None;
         self.import_task = None;
-        self.dialog.take().is_some()
+        if self.dialog.take().is_some() {
+            self.refocus = self.manager.is_some();
+            true
+        } else {
+            self.manager.take().is_some()
+        }
     }
 }
 
@@ -184,8 +196,54 @@ mod password_test {
 
 /// The profile lease must already be held. Do not initialize a key before a
 /// password has authenticated the source, including for a relocated library.
-pub fn open(root: &Path, profile: &Path, password: Option<&str>) -> Result<Library> {
-    Library::open_exclusive(root, || open_writer(root, profile, password))
+pub fn open(
+    root: &Path,
+    profile: &Path,
+    password: Option<&str>,
+    _installed_profile: bool,
+) -> Result<Library> {
+    Library::open_exclusive(root, || {
+        // Before Electron 0.1.20 a vault had no marker. Use the existing
+        // device binding before remember_location creates one, and keep the
+        // same binding after restart. Never create a key during discovery.
+        #[cfg(all(
+            feature = "installed",
+            not(feature = "test-channel"),
+            any(windows, target_os = "macos")
+        ))]
+        if _installed_profile
+            && password.is_none()
+            && crate::profile::electron_import_profile(false).as_deref() == Some(profile)
+            && root.join("master.key").try_exists()?
+            && !Library::is_imported_copy(profile)?
+        {
+            let source = ImportSource::from_folder(profile)?;
+            if source.root() != root.canonicalize()? {
+                return Err(Error::Changed);
+            }
+            #[cfg(windows)]
+            let safe = resona_library::WindowsKeychain::for_electron_import(profile, &source)?;
+            #[cfg(target_os = "macos")]
+            let safe = resona_library::MacKeychain::for_electron_import(profile, &source)?;
+            return Library::open_with_keychain(root, &safe, true);
+        }
+        let opened = open_writer(root, profile, password);
+        #[cfg(all(
+            target_os = "macos",
+            feature = "installed",
+            not(feature = "test-channel")
+        ))]
+        if _installed_profile
+            && password.is_none()
+            && matches!(opened, Err(Error::Locked))
+            && let Some(electron) = crate::profile::electron_import_profile(false)
+        {
+            // Copies made before the Keychain account fix can still contain
+            // the original device envelope. Keep the same writer lease.
+            return resona_library::MacKeychain::open_electron_copy(profile, root, &electron);
+        }
+        opened
+    })
 }
 
 fn open_writer(root: &Path, profile: &Path, password: Option<&str>) -> Result<Library> {

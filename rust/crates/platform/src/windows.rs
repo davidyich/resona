@@ -308,7 +308,7 @@ pub(super) fn place_indicator(id: isize, display: Option<u64>) -> io::Result<()>
     Ok(())
 }
 
-mod taskbar {
+pub(crate) mod taskbar {
     use crate::Surface;
     use std::{
         cell::{Cell, RefCell},
@@ -549,7 +549,28 @@ mod taskbar {
             let mut store = null_mut();
             SHGetPropertyStoreForWindow(hwnd, &PROPERTY_STORE, &mut store).ok()?;
             let store = IUnknown::from_raw(store);
-            let api = &**store.as_raw().cast::<*const PropertyStore>();
+            write_properties(store.as_raw(), values, clear)
+        }
+    }
+
+    pub(crate) fn identify_link(
+        link: &windows::Win32::UI::Shell::IShellLinkW,
+        id: &str,
+    ) -> windows::core::Result<()> {
+        let store: windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore = link.cast()?;
+        // SAFETY: QueryInterface supplied a live IPropertyStore for this link.
+        unsafe { write_properties(store.as_raw(), &[(APP_ID, HSTRING::from(id))], false) }
+    }
+
+    unsafe fn write_properties(
+        store: *mut c_void,
+        values: &[(u32, HSTRING)],
+        clear: bool,
+    ) -> windows::core::Result<()> {
+        // SAFETY: The caller owns an IPropertyStore and the UTF-16 values
+        // live until SetValue has copied them.
+        unsafe {
+            let api = &**store.cast::<*const PropertyStore>();
             for (id, value) in values {
                 let key = PropertyKey {
                     format: APP_MODEL,
@@ -560,7 +581,7 @@ mod taskbar {
                     reserved: [0; 3],
                     data: [value.as_ptr() as usize, 0],
                 };
-                (api.set_value)(store.as_raw(), &key, &value).ok()?;
+                (api.set_value)(store, &key, &value).ok()?;
             }
             Ok(())
         }

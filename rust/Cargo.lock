@@ -5055,7 +5055,7 @@ checksum = "19b30a45b0cd0bcca8037f3d0dc3421eaf95327a17cad11964fb8179b4fc4832"
 
 [[package]]
 name = "resona"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -5091,6 +5091,7 @@ dependencies = [
  "ureq",
  "url",
  "uuid",
+ "windows-registry",
 ]
 
 [[package]]
@@ -5134,7 +5135,7 @@ dependencies = [
 
 [[package]]
 name = "resona-cli"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "getrandom 0.3.4",
  "indexmap",
@@ -5212,6 +5213,7 @@ dependencies = [
  "objc2-user-notifications",
  "raw-window-handle",
  "windows 0.62.2",
+ "windows-registry",
  "windows-sys 0.59.0",
 ]
 

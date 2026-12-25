@@ -67,27 +67,29 @@
  
 --- a/src/window.rs
 +++ b/src/window.rs
-@@ -57,7 +57,8 @@
+@@ -57,7 +57,9 @@
      pub restore_from_minimized: Cell<Option<Box<dyn FnMut(RequestFrameOptions)>>>,
  
      pub callbacks: Callbacks,
 -    pub frame_signal: Arc<PlatformFrameSignal>,
 +    pub frame_signal: Arc<PlatformFrameSignal>,
 +    pub(crate) clock: Arc<FrameClock>,
++    pub(crate) last_maximized: Cell<bool>,
      pub input_handler: Cell<Option<PlatformInputHandler>>,
      pub ime_enabled: Cell<bool>,
      pub pending_surrogate: Cell<Option<u16>>,
-@@ -173,7 +174,8 @@
+@@ -173,7 +175,9 @@
              restore_from_minimized: Cell::new(restore_from_minimized),
              min_size,
              callbacks,
 -            frame_signal: Arc::new(PlatformFrameSignal::new()),
 +            frame_signal: Arc::new(PlatformFrameSignal::new()),
 +            clock: Arc::default(),
++            last_maximized: Cell::new(false),
              input_handler: Cell::new(input_handler),
              ime_enabled: Cell::new(true),
              pending_surrogate: Cell::new(pending_surrogate),
-@@ -594,6 +596,17 @@
+@@ -594,6 +598,17 @@
              }
              unsafe { SetWindowPlacement(hwnd, &placement)? };
 +        } else if params.kind == WindowKind::PopUp {
@@ -105,7 +107,18 @@
              this.state.initial_placement.set(Some(WindowOpenStatus {
                  placement,
                  state: WindowOpenState::Windowed,
-@@ -989,7 +1002,17 @@
+@@ -950,3 +965,9 @@
+             WindowBackgroundAppearance::Blurred => {
+-                set_window_composition_attribute(hwnd, build_number, Some((0, 0, 0, 0)), 4);
++                // The library owns its DWM backdrop. Keep alpha in the swap
++                // chain without layering legacy acrylic over system acrylic.
++                if self.inner.hide_title_bar && self.inner.is_resizable && build_number >= 22621 {
++                    set_window_composition_attribute(hwnd, build_number, None, 0);
++                } else {
++                    set_window_composition_attribute(hwnd, build_number, Some((0, 0, 0, 0)), 4);
++                }
+             }
+@@ -989,7 +1004,17 @@
          self.state.is_fullscreen()
      }
  
@@ -126,7 +139,51 @@
  
 --- a/src/events.rs
 +++ b/src/events.rs
-@@ -1366,7 +1366,9 @@
+@@ -100,3 +100,24 @@
+             WM_MOVE => self.handle_move_msg(handle, lparam),
+-            WM_SIZE => self.handle_size_msg(wparam, lparam),
++            WM_SIZE => self.handle_size_msg(handle, wparam, lparam),
++            // During a glass resize DWM otherwise fades a stale snapshot over
++            // the new acrylic surface. Suppress only that system transition,
++            // never minimize, restore from the taskbar, or solid windows.
++            WM_SYSCOMMAND if self.hide_title_bar && self.is_resizable
++                && matches!(wparam.0 as u32 & 0xfff0, SC_MAXIMIZE | SC_RESTORE)
++                && self.state.background_appearance.get() == WindowBackgroundAppearance::Blurred
++                && !unsafe { IsIconic(handle) }.as_bool() => {
++                use windows::Win32::Graphics::Dwm::{
++                    DwmSetWindowAttribute, DWMWA_TRANSITIONS_FORCEDISABLED,
++                };
++                let suppress = |flag: i32| unsafe {
++                    DwmSetWindowAttribute(handle, DWMWA_TRANSITIONS_FORCEDISABLED,
++                        std::ptr::from_ref(&flag).cast(), std::mem::size_of::<i32>() as u32)
++                };
++                let changed = suppress(1).is_ok();
++                let result = unsafe { DefWindowProcW(handle, msg, wparam, lparam) };
++                if changed {
++                    suppress(0).log_err();
++                }
++                return result;
++            }
+             WM_GETMINMAXINFO => self.handle_get_min_max_info_msg(lparam),
+@@ -226,2 +247,2 @@
+-    fn handle_size_msg(self: &Rc<Self>, wparam: WPARAM, lparam: LPARAM) -> Option<isize> {
++    fn handle_size_msg(self: &Rc<Self>, handle: HWND, wparam: WPARAM, lparam: LPARAM) -> Option<isize> {
+         // Minimizing and restoring both arrive as `WM_SIZE`; the deferred report
+@@ -255,3 +276,13 @@
+         self.handle_size_change(new_size, scale_factor, should_resize_renderer);
++        // Avoid exposing bare DWM material between ResizeBuffers and the
++        // first frame at the new size. Only a native maximize/restore edge
++        // needs a synchronous presentation. Leave continuous drags on vsync.
++        if self.hide_title_bar && self.is_resizable {
++            self.state.clock.request();
++            let maximized = wparam.0 == SIZE_MAXIMIZED as usize;
++            if self.state.last_maximized.replace(maximized) != maximized && should_resize_renderer {
++                self.draw_window(handle, false);
++            }
++        }
+         Some(0)
+     }
+@@ -1366,7 +1397,9 @@
      }
  
      fn handle_dm_pointer_hit_test(&self, wparam: WPARAM) -> Option<isize> {
@@ -137,7 +194,7 @@
          None
      }
  
-@@ -1380,10 +1382,11 @@
+@@ -1380,10 +1413,11 @@
              // Validate the region so a nested message pump doesn't keep
              // re-dispatching WM_PAINT for the still-invalid region in a busy
              // loop until the in-progress draw unwinds. The vsync thread
@@ -151,7 +208,7 @@
              return Some(0);
          };
          let mut request_frame = self.state.callbacks.request_frame.take()?;
-@@ -1391,7 +1394,8 @@
+@@ -1391,7 +1425,8 @@
          self.state.direct_manipulation.update();
  
          let events = self.state.direct_manipulation.drain_events();

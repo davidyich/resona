@@ -36,8 +36,12 @@ pub struct Support {
     opened: Option<String>,
 }
 
-#[cfg(all(test, feature = "gpu-probe", feature = "test-channel"))]
+#[cfg(all(test, feature = "gpu-probe"))]
 impl Support {
+    pub(crate) fn notes_indicator(&self) -> bool {
+        self.scrollbar.painted_geometry().is_some()
+    }
+
     pub(crate) fn notes_scroll(&self) -> &ScrollHandle {
         &self.scroll
     }

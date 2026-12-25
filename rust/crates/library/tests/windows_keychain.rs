@@ -46,7 +46,9 @@ fn local_import_reopens_under_the_rust_profile() -> resona_library::Result<()> {
     current.remember_location(&profile)?;
     drop(current);
     let current = Library::open_exclusive(&previous, || Library::open_writable(&previous))?;
-    let selected = ImportSource::from_folder(&electron)?;
+    let docs = dir.path().join("Redirected Documents");
+    fs::create_dir(&docs)?;
+    let selected = ImportSource::from_folder(&electron)?.into_documents(docs.clone());
     let original = WindowsKeychain::for_electron_import(&electron, &selected)?;
     assert!(matches!(
         original.encrypt_string("test"),
@@ -57,6 +59,7 @@ fn local_import_reopens_under_the_rust_profile() -> resona_library::Result<()> {
     })?;
     drop(current);
     let root = library_location(&profile, None)?;
+    assert_eq!(root, docs.join("Resona"));
     let copy = Library::open_with_keychain(&root, &WindowsKeychain::for_profile(&profile)?, false)?;
     assert!(copy.encrypted() && !copy.recovered());
     assert_eq!(copy.library_password()?.as_str(), recovery.as_str());

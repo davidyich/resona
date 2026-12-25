@@ -14,30 +14,98 @@ pub struct CaptureState {
     pub quiet: Option<u32>,
 }
 
+// Fixed 40 ms frames at 16 kHz, independent of the capture helper's packet size.
+// This only controls the prompt. Never filter the PCM supplied to storage.
 #[derive(Default)]
-struct SilenceReminder {
-    last_sound: f64,
-    window: Option<f64>,
-    loud: usize,
+struct Activity {
+    frame: Vec<i16>,
+    next_ms: Option<f64>,
+    voiced: u16,
+    energy: [f32; 16],
 }
 
-impl SilenceReminder {
-    fn observe(&mut self, elapsed: f64, pcm: &[i16], amplitude: u16) {
-        if amplitude < 340 {
-            return;
+impl Activity {
+    fn observe(&mut self, at: f64, mut pcm: &[i16]) -> Option<f64> {
+        // Match Timeline's jitter allowance. Don't join sparse packets into
+        // a syllable, or count duplicate packets twice.
+        let mut start = self.next_ms.unwrap_or(at);
+        if at >= start + 10. {
+            self.frame.clear();
+            self.voiced = 0;
+            self.energy.fill(0.);
+            start = at;
+        } else if at <= start - 10. {
+            let skip = ((start - at) * 16.).round() as usize;
+            pcm = pcm.get(skip..)?;
         }
-        if self.window.is_none_or(|start| elapsed - start >= 1000.0) {
-            self.window = Some(elapsed);
-            self.loud = 0;
+        let mut speech = None;
+        while !pcm.is_empty() {
+            let n = pcm.len().min(640 - self.frame.len());
+            self.frame.extend_from_slice(&pcm[..n]);
+            pcm = &pcm[n..];
+            start += n as f64 / 16.;
+            if self.frame.len() != 640 {
+                continue;
+            }
+            let energy = voiced_energy(&self.frame);
+            self.frame.clear();
+            self.voiced = (self.voiced << 1) | u16::from(energy > 0.);
+            self.energy.rotate_left(1);
+            self.energy[15] = energy;
+            // Require multiple voiced frames spanning more than one short
+            // attack, with a changing envelope. A steady tone is not a turn.
+            if energy > 0. && self.voiced.count_ones() >= 5 && self.voiced >> 5 != 0 {
+                let mut low = energy;
+                let mut high = energy;
+                for &e in &self.energy {
+                    if e > 0. {
+                        low = low.min(e);
+                        high = high.max(e);
+                    }
+                }
+                if high > low * 1.6 {
+                    speech = Some(start);
+                }
+            }
         }
-        let energy: i64 = pcm.iter().step_by(8).map(|&x| i64::from(x).pow(2)).sum();
-        if energy > (145 * 145) * pcm.len().div_ceil(8) as i64 {
-            self.loud += pcm.len();
+        self.next_ms = Some(start);
+        speech
+    }
+}
+
+// Average down to 4 kHz and remove DC. Voiced speech repeats a waveform
+// near its fundamental period. Normalize by both subframe energies so a
+// quiet voice can qualify and a loud broadband transient alone cannot.
+fn voiced_energy(frame: &[i16]) -> f32 {
+    let mean = frame.iter().map(|&x| x as i32).sum::<i32>() as f32 / 640.;
+    let mut x = [0f32; 160];
+    let mut power = 0.;
+    for (out, group) in x.iter_mut().zip(frame.chunks_exact(4)) {
+        *out = group.iter().map(|&v| v as i32).sum::<i32>() as f32 * 0.25 - mean;
+        power += *out * *out;
+    }
+    if power < 160. * 18. * 18. {
+        return 0.;
+    }
+    // Approximately 70–400 Hz. At most 48 short dot products per frame.
+    for lag in 10..=57 {
+        let (mut cross, mut a, mut b) = (0., 0., 0.);
+        for (&u, &v) in x[lag..].iter().zip(&x) {
+            cross += u * v;
+            a += u * u;
+            b += v * v;
         }
-        if self.loud >= 1600 {
-            self.last_sound = elapsed;
+        if cross > 0. && cross * cross > 0.55 * 0.55 * a * b && a.min(b) > power * 0.2 {
+            return power;
         }
     }
+    0.
+}
+
+#[derive(Default)]
+struct SilenceReminder {
+    last_speech: f64,
+    tracks: [Activity; 2],
 }
 
 /// Starts at the helper's ready event. All times are milliseconds from that
@@ -92,7 +160,7 @@ impl Recorder {
     pub fn keep(&mut self) {
         self.state.quiet = None;
         self.reminder = SilenceReminder {
-            last_sound: self.state.elapsed,
+            last_speech: self.state.elapsed,
             ..Default::default()
         };
     }
@@ -100,11 +168,19 @@ impl Recorder {
     /// Call every 100 ms. The displayed peak decays after publishing the tick.
     pub fn tick(&mut self, now: f64, quiet_minutes: u32) -> CaptureState {
         self.state.elapsed = self.elapsed(now);
+        if quiet_minutes == 0
+            || self
+                .state
+                .quiet
+                .is_some_and(|minutes| minutes != quiet_minutes)
+        {
+            self.state.quiet = None;
+        }
         if self.state.kind == Kind::Meeting
             && !self.state.paused
             && quiet_minutes != 0
             && self.state.quiet.is_none()
-            && self.state.elapsed - self.reminder.last_sound >= f64::from(quiet_minutes) * 60_000.0
+            && self.state.elapsed - self.reminder.last_speech >= f64::from(quiet_minutes) * 60_000.0
         {
             self.state.quiet = Some(quiet_minutes);
         }
@@ -115,6 +191,7 @@ impl Recorder {
     }
 
     pub fn toggle_pause(&mut self, now: f64) {
+        self.state.elapsed = self.elapsed(now);
         self.keep();
         if let Some(start) = self.paused_at.take() {
             self.removed += now - start;
@@ -165,8 +242,12 @@ impl Recorder {
             Channel::System => &mut self.state.system,
         };
         *meter = meter.max((f64::from(amplitude) / 15500.0).min(1.0));
-        if self.state.kind == Kind::Meeting && self.state.quiet.is_none() {
-            self.reminder.observe(self.state.elapsed, pcm, amplitude);
+        if self.state.kind == Kind::Meeting
+            && self.state.quiet.is_none()
+            && (channel == Channel::System || self.state.has_mic)
+            && let Some(speech) = self.reminder.tracks[channel as usize].observe(elapsed, pcm)
+        {
+            self.reminder.last_speech = self.reminder.last_speech.max(speech);
         }
         if channel == Channel::Mic {
             tap(elapsed, pcm);

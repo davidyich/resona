@@ -2,6 +2,7 @@
 #define NOMINMAX
 #include <windows.h>
 #include <tlhelp32.h>
+#include <initguid.h>
 #include <mmdeviceapi.h>
 #include <audioclient.h>
 #if __has_include(<audioclientactivationparams.h>)
@@ -28,7 +29,6 @@ constexpr wchar_t VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK[] = L"VAD\\Process_Loopb
 static_assert(sizeof(AUDIOCLIENT_ACTIVATION_PARAMS) == 12);
 #endif
 #include <wrl/client.h>
-#include <initguid.h>
 #include <functiondiscoverykeys_devpkey.h>
 
 #include <algorithm>
@@ -297,12 +297,56 @@ struct ScopedPropVariant {
     ~ScopedPropVariant() { PropVariantClear(&value); }
 };
 
+// Pair endpoints by Windows device identity, never by model or localized name.
+// Query the playback format only. Do not initialize a stream, open the input,
+// or set the category of the actual recorder to Communications.
+bool containerId(IPropertyStore* properties, GUID& id) {
+    ScopedPropVariant value;
+    if (!properties || FAILED(properties->GetValue(PKEY_Device_ContainerId, &value.value)) ||
+        value.value.vt != VT_CLSID || !value.value.puuid) return false;
+    id = *value.value.puuid;
+    return !IsEqualGUID(id, GUID{});
+}
+
+bool headphones(IPropertyStore* properties) {
+    ScopedPropVariant value;
+    return properties && SUCCEEDED(properties->GetValue(PKEY_AudioEndpoint_FormFactor, &value.value)) &&
+        value.value.vt == VT_UI4 && (value.value.ulVal == Headphones || value.value.ulVal == Headset);
+}
+
+const char* playbackWithMic(IMMDevice* output) {
+    ComPtr<IAudioClient2> client;
+    if (FAILED(output->Activate(__uuidof(IAudioClient2), CLSCTX_ALL, nullptr,
+                               reinterpret_cast<void**>(client.GetAddressOf())))) return "unknown";
+    AudioClientProperties props{};
+    props.cbSize = sizeof(props);
+    props.eCategory = AudioCategory_Communications;
+    WAVEFORMATEX* format = nullptr;
+    if (FAILED(client->SetClientProperties(&props)) ||
+        FAILED(client->GetMixFormat(&format)) || !format) return "unknown";
+    const bool stereo = format->nChannels >= 2 && format->nSamplesPerSec >= 32000;
+    CoTaskMemFree(format);
+    return stereo ? "stereo" : "limited";
+}
+
 void listMicrophones() {
     const auto enumerator = createEnumerator();
     ComPtr<IMMDeviceCollection> devices;
     check(enumerator->EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE, &devices), "Enumerating microphones");
     UINT count = 0;
     check(devices->GetCount(&count), "Counting microphones");
+
+    ComPtr<IMMDevice> input, output;
+    LPWSTR rawDefault = nullptr;
+    if (SUCCEEDED(enumerator->GetDefaultAudioEndpoint(eCapture, eConsole, &input))) {
+        input->GetId(&rawDefault);
+    }
+    const std::unique_ptr<wchar_t, FreeTaskMemory> defaultId(rawDefault);
+    ComPtr<IPropertyStore> render;
+    GUID outputId{};
+    const bool paired = SUCCEEDED(enumerator->GetDefaultAudioEndpoint(eRender, eConsole, &output)) &&
+        SUCCEEDED(output->OpenPropertyStore(STGM_READ, &render)) && containerId(render.Get(), outputId);
+    const char* playback = nullptr;
 
     std::string result = "{\"type\":\"microphones\",\"devices\":[";
     bool first = true;
@@ -319,10 +363,17 @@ void listMicrophones() {
         const bool hasName = SUCCEEDED(device->OpenPropertyStore(STGM_READ, &properties)) &&
             SUCCEEDED(properties->GetValue(PKEY_Device_FriendlyName, &name.value)) &&
             name.value.vt == VT_LPWSTR && name.value.pwszVal && *name.value.pwszVal;
+        GUID inputId{};
+        const bool shared = paired && containerId(properties.Get(), inputId) &&
+            IsEqualGUID(outputId, inputId) && (headphones(render.Get()) || headphones(properties.Get()));
+        if (shared && !playback) playback = playbackWithMic(output.Get());
+        const bool selected = defaultId && _wcsicmp(id.get(), defaultId.get()) == 0;
         if (!first) result += ',';
         first = false;
         result += "{\"id\":" + jsonString(utf8(id.get())) +
-            ",\"name\":" + jsonString(utf8(hasName ? name.value.pwszVal : id.get())) + "}";
+            ",\"name\":" + jsonString(utf8(hasName ? name.value.pwszVal : id.get())) +
+            ",\"isDefault\":" + (selected ? "true" : "false") +
+            ",\"playback\":" + jsonString(shared ? playback : "separate") + "}";
     }
     emit(result + "]}");
 }

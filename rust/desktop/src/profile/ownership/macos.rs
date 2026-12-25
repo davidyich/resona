@@ -119,6 +119,7 @@ fn recover(profile: &Path, host: &str) -> Result<()> {
 }
 
 pub(in crate::profile) struct Lease {
+    pub(in crate::profile) reopens: async_channel::Receiver<()>,
     _socket: Link,
     _cookie: Link,
     _lock: Link,
@@ -128,6 +129,31 @@ pub(in crate::profile) struct Lease {
 }
 
 impl Lease {
+    /// Ask the verified local owner to show its own window. Never relay
+    /// arguments, a working directory, a profile path or any user data.
+    pub(in crate::profile) fn reopen(profile: &Path) -> bool {
+        let send = || -> Option<()> {
+            let socket = target(&profile.join("SingletonSocket")).ok()??;
+            let dir = socket.parent()?;
+            let cookie = target(&profile.join("SingletonCookie")).ok()??;
+            if dir.parent()? != Path::new("/tmp")
+                || !dir.file_name()?.to_str()?.starts_with("resona-")
+                || socket.file_name()? != "SingletonSocket"
+                || cookie.to_str()?.len() != 32
+                || target(&dir.join("SingletonCookie")).ok()?? != cookie
+            {
+                return None;
+            }
+            let mut peer = UnixStream::connect(&socket).ok()?;
+            peer.set_read_timeout(Some(Duration::from_secs(1))).ok()?;
+            peer.write_all(b"RAISE\0").ok()?;
+            let mut reply = [0; 3];
+            peer.read_exact(&mut reply).ok()?;
+            (reply == *b"ACK").then_some(())
+        };
+        send().is_some()
+    }
+
     pub(in crate::profile) fn acquire(profile: &Path) -> Result<Self> {
         let hostname = Command::new("/bin/hostname").output()?;
         let name = std::str::from_utf8(&hostname.stdout)?.trim();
@@ -151,6 +177,7 @@ impl Lease {
         let socket = Link::new(profile, "SingletonSocket", socket)?;
         let stop = Arc::new(AtomicBool::new(false));
         let stopping = stop.clone();
+        let (raise, reopens) = async_channel::bounded(1);
         let worker = thread::Builder::new()
             .name("profile-launch".into())
             .spawn(move || {
@@ -160,7 +187,7 @@ impl Lease {
                     }
                     match stream {
                         Ok(mut stream) => {
-                            let _ = acknowledge(&mut stream);
+                            let _ = acknowledge(&mut stream, &raise);
                         }
                         Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
                         Err(_) => break,
@@ -168,6 +195,7 @@ impl Lease {
                 }
             })?;
         let lease = Self {
+            reopens,
             _socket: socket,
             _cookie: cookie,
             _lock: lock,
@@ -183,12 +211,19 @@ impl Lease {
     }
 }
 
-fn acknowledge(stream: &mut UnixStream) -> io::Result<()> {
+fn acknowledge(stream: &mut UnixStream, raise: &async_channel::Sender<()>) -> io::Result<()> {
     stream.set_read_timeout(Some(Duration::from_secs(1)))?;
     stream.set_write_timeout(Some(Duration::from_secs(1)))?;
     let mut prefix = [0; 6];
     stream.read_exact(&mut prefix)?;
-    if prefix == *b"START\0" {
+    if prefix == *b"RAISE\0" {
+        if !matches!(
+            raise.try_send(()),
+            Err(async_channel::TrySendError::Closed(_))
+        ) {
+            stream.write_all(b"ACK")?;
+        }
+    } else if prefix == *b"START\0" {
         // Drain the bounded launch request without interpreting command lines.
         io::copy(&mut stream.take(1024 * 1024), &mut io::sink())?;
         stream.write_all(b"ACK")?;
@@ -210,6 +245,22 @@ impl Drop for Lease {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn duplicate_launch_requests_only_the_matching_window() -> Result<()> {
+        let a = tempfile::tempdir()?;
+        let b = tempfile::tempdir()?;
+        let first = Lease::acquire(a.path())?;
+        let other = Lease::acquire(b.path())?;
+        assert!(Lease::reopen(a.path()));
+        assert!(Lease::reopen(a.path()));
+        assert!(first.reopens.try_recv().is_ok());
+        assert!(first.reopens.try_recv().is_err());
+        assert!(other.reopens.try_recv().is_err());
+        drop(first);
+        assert!(!Lease::reopen(a.path()));
+        Ok(())
+    }
 
     fn exited_pid() -> Result<u32> {
         let mut child = Command::new("/usr/bin/true").spawn()?;

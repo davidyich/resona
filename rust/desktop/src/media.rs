@@ -187,6 +187,18 @@ impl Resona {
         Ok(id)
     }
 
+    #[cfg(all(test, feature = "gpu-probe", not(feature = "test-channel")))]
+    pub(crate) fn pause_synthetic_recording(&self) {
+        self.media
+            .active
+            .as_ref()
+            .unwrap()
+            .control
+            .ready
+            .store(true, Ordering::Release);
+        self.tray_pause();
+    }
+
     pub(crate) fn recording_state(&self) -> Option<bool> {
         self.current_recording()
             .map(|a| a.control.pause.load(Ordering::Acquire))
@@ -225,9 +237,18 @@ impl Resona {
         }
     }
 
-    pub(crate) fn keep_recording(&self) {
-        if let Some(active) = self.current_recording() {
+    pub(crate) fn keep_recording(&mut self, id: &str, cx: &mut Context<Self>) {
+        if let Some(active) = self.media.active.as_ref()
+            && active.id == id
+            && active.live
+            && active.kind == Kind::Meeting
+            && !active.control.stop.load(Ordering::Acquire)
+            && self
+                .quiet_prompt()
+                .is_some_and(|(current, _)| current == id)
+        {
             active.control.keep.store(true, Ordering::Release);
+            self.dismiss_quiet(cx);
         }
     }
 
@@ -455,8 +476,8 @@ impl Resona {
         let mic_id = settings["micId"].as_str().unwrap_or_default();
         let Ok(source) = self.media.dictation_source(mic_id, start) else {
             self.error = Some(l.t(
-                "Микрофон записи пока недоступен. Возобновите запись или дождитесь переключения источника.",
-                "The recording microphone is unavailable. Resume recording or wait for the input to switch.",
+                "Микрофон пока недоступен. Дождитесь подключения и повторите диктовку.",
+                "The microphone is unavailable. Wait for it to connect and try dictating again.",
             ).into());
             cx.notify();
             return;
@@ -558,6 +579,11 @@ impl Resona {
             return;
         }
         if !dictating && live {
+            #[cfg(windows)]
+            {
+                self.media.sources.check_playback = true;
+                self.media.sources.playback_query = None;
+            }
             self.media.sources.dismiss();
             self.page = Page::Library;
             self.current = None;
@@ -627,6 +653,11 @@ impl Resona {
             Update::InputChanged(result) => {
                 match result {
                     Ok(next) => {
+                        #[cfg(windows)]
+                        {
+                            self.media.sources.playback_query = None;
+                            self.media.sources.check_playback = next.mic;
+                        }
                         active.input = Some(next);
                         self.media.sources.dismiss_for(id);
                     }
@@ -646,7 +677,10 @@ impl Resona {
                     self.dictation.tick(id, &state);
                 } else {
                     self.compact.tick(id, &state);
-                    if previous_warning != state.quiet {
+                    // The first capture tick follows the helper's Ready event.
+                    #[cfg(windows)]
+                    self.check_headset(cx);
+                    if previous_warning != self.quiet_prompt().map(|(_, minutes)| minutes) {
                         self.quiet_changed(cx);
                     }
                 }
@@ -934,5 +968,187 @@ mod tests {
             fs::remove_file(&path)?;
         }
         Ok(())
+    }
+}
+
+#[cfg(all(test, feature = "gpu-probe", not(feature = "test-channel")))]
+mod reminder_tests {
+    use super::{Kind, Ordering, Resona, Update, audio, json};
+    use gpui::{App, Window, px, size};
+    #[gpui::test]
+    fn reminder_collapsed_recorder_keyboard(cx: &mut gpui::TestAppContext) {
+        use crate::{Language, Phase, Profile};
+        use gpui::{AnyWindowHandle, KeyUpEvent, Keystroke, PlatformInput, VisualTestContext};
+        fn press(key: &str, win: &mut Window, cx: &mut App) {
+            let keystroke = Keystroke::parse_with_os(key, cx.platform_info().os).unwrap();
+            win.dispatch_keystroke(keystroke.clone(), cx);
+            win.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke }), cx);
+            win.draw(cx).clear(cx);
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let mut profile =
+            Profile::load_with_args([format!("--user-data-dir={}", dir.path().display())]).unwrap();
+        profile.library.update_settings(json!({"onboarded":true,"modelsReviewed":true,"meetingsEnabled":true,"listen":false,"autoSync":false,"autoTranscribe":false,"cliEnabled":false,"meetingKeys":{}})).unwrap();
+        cx.update(crate::editor::init);
+        let handle = cx.open_window(size(px(560.), px(410.)), |win, cx| {
+            let mut app = Resona::new(profile, win, cx);
+            app.phase = Phase::Library;
+            app.synthetic_recording(cx).unwrap();
+            app
+        });
+        let entity = cx.read(|cx| handle.entity(cx)).unwrap();
+        let window: AnyWindowHandle = handle.into();
+        VisualTestContext::from_window(window, cx).simulate_accessibility_activation();
+        cx.update(|cx| {
+            window
+                .update(cx, |_, win, cx| {
+                    win.draw(cx).clear(cx);
+                    let id = entity.read(cx).media.active.as_ref().unwrap().id.clone();
+                    let control = entity
+                        .read(cx)
+                        .media
+                        .active
+                        .as_ref()
+                        .unwrap()
+                        .control
+                        .clone();
+                    for lang in [Language::En, Language::Ru] {
+                        for dark in [false, true] {
+                            entity.update(cx, |app, cx| {
+                                app.drawer = false;
+                                app.lang = lang;
+                                app.palette = crate::Palette::new(dark);
+                                app.focus.focus(win, cx);
+                                for quiet in [None, Some(5)] {
+                                    app.receive(
+                                        &id,
+                                        false,
+                                        Update::Tick(audio::CaptureState {
+                                            kind: Kind::Meeting,
+                                            has_mic: false,
+                                            paused: false,
+                                            elapsed: 300000.,
+                                            system: 0.,
+                                            mic: 0.,
+                                            quiet,
+                                        }),
+                                        cx,
+                                    );
+                                }
+                            });
+                            win.draw(cx).clear(cx);
+                            let label = lang.t(
+                                "Нет речи 5 мин · Показать запись",
+                                "No speech for 5 min · Show recorder",
+                            );
+                            assert!(!entity.read(cx).drawer);
+                            let mut found = false;
+                            for _ in 0..64 {
+                                let tree: serde_json::Value =
+                                    serde_json::from_str(&win.debug_a11y_tree_json().unwrap())
+                                        .unwrap();
+                                let focused = tree["gpui_focus"].as_str().unwrap_or("");
+                                if tree["nodes"][focused]["aria"]["label"] == label {
+                                    found = true;
+                                    break;
+                                }
+                                press("tab", win, cx);
+                            }
+                            assert!(found, "missing {label}");
+                            press("enter", win, cx);
+                            assert!(entity.read(cx).drawer);
+                            press("enter", win, cx);
+                            assert!(entity.read(cx).quiet_prompt().is_none());
+                            assert!(control.keep.swap(false, Ordering::AcqRel));
+                            entity.update(cx, |app, cx| app.keep_recording(&id, cx));
+                            assert!(!control.keep.load(Ordering::Acquire));
+                            assert!(control.stopped_at().is_none());
+                        }
+                    }
+                    entity.update(cx, |app, _| app.tray_stop());
+                    let stopped = control.stopped_at().unwrap();
+                    entity.update(cx, |app, _| app.tray_stop());
+                    assert_eq!(control.stopped_at(), Some(stopped));
+                })
+                .unwrap()
+        });
+    }
+
+    #[gpui::test]
+    fn parallel_dictation_saves_text_without_resuming_the_main_recording(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        use super::{Arc, Instant};
+        use crate::{Phase, Profile};
+        use resona_dictation::{Action, Event};
+        use std::time::Duration;
+        for paused in [true, false] {
+            let tmp = tempfile::tempdir().unwrap();
+            let mut profile =
+                Profile::load_with_args([format!("--user-data-dir={}", tmp.path().display())])
+                    .unwrap();
+            profile.library.update_settings(json!({"onboarded":true,"modelsReviewed":true,"listen":false,"autoSync":false,"autoTranscribe":false,"dictationCleanup":false,"cliEnabled":false,"meetingKeys":{}})).unwrap();
+            cx.update(crate::editor::init);
+            let handle = cx.open_window(size(px(560.), px(410.)), |win, cx| {
+                let mut app = Resona::new(profile, win, cx);
+                app.phase = Phase::Library;
+                app
+            });
+            let app = cx.read(|cx| handle.entity(cx)).unwrap();
+            let (id, voice) = cx.update(|cx| {
+                app.update(cx, |app, cx| {
+                    let id = app.synthetic_recording(cx).unwrap();
+                    let control = app.media.active.as_ref().unwrap().control.clone();
+                    control.mic.ready(0.);
+                    control.ready.store(true, Ordering::Release);
+                    if paused {
+                        app.tray_pause();
+                    }
+                    app.media.speech.fixture_decoder = Some(Arc::new(|_, input| {
+                        let track = &input.tracks()[0];
+                        let data = input.read_audio(&track.name)?;
+                        assert_eq!(audio::decode(&data, track.samples)?, vec![12; 1600]);
+                        Ok(vec![audio::speech::Segment {
+                            channel: audio::Channel::Mic,
+                            start: 0.,
+                            end: 100.,
+                            turn_start: false,
+                            text: "Synthetic note.".into(),
+                        }])
+                    }));
+                    // Simulate key-down at source readiness, then release the shortcut.
+                    let source = app
+                        .media
+                        .dictation_source("", Instant::now() - Duration::from_secs(1))
+                        .unwrap();
+                    assert!(matches!(source, super::Source::Follow(_)));
+                    app.start_audio(Kind::Dictation, source, None, false, cx);
+                    let voice = app.media.dictation.as_ref().unwrap().id.clone();
+                    control.mic.push(0., &[12; 1600]);
+                    assert_eq!(Event::Up.action(Some(false)), Action::Stop);
+                    app.stop_dictation();
+                    (id, voice)
+                })
+            });
+            cx.run_until_parked();
+            cx.read(|cx| {
+                let app = app.read(cx);
+                let saved = app.profile.library.get(&voice).unwrap();
+                assert_eq!(saved.status, "ready", "{:?}", app.error);
+                assert_eq!(saved.segments[0].text, "Synthetic note.");
+                assert_eq!(app.profile.library.get(&id).unwrap().status, "recording");
+                assert_eq!(app.recording_state(), Some(paused));
+                assert!(
+                    app.media
+                        .active
+                        .as_ref()
+                        .unwrap()
+                        .control
+                        .stopped_at()
+                        .is_none()
+                );
+                assert!(!app.is_dictating());
+            });
+        }
     }
 }

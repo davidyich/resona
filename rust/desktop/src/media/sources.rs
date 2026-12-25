@@ -48,6 +48,36 @@ mod tests {
     }
 
     #[test]
+    fn late_headset_advice_cannot_follow_another_input_or_recording() {
+        let mut active = super::Active {
+            id: "original".into(),
+            control: Default::default(),
+            live: true,
+            elapsed: 0.,
+            submit: None,
+            input: Some(Selection {
+                mic_id: "headset".into(),
+                ..Default::default()
+            }),
+            kind: Kind::Meeting,
+        };
+        assert!(!active.matches_input("original", "headset"));
+        active.control.ready.store(true, super::Ordering::Release);
+        assert!(active.matches_input("original", "headset"));
+        assert!(!active.matches_input("old", "headset"));
+        assert!(!active.matches_input("original", "external"));
+        active.input.as_mut().unwrap().mic = false;
+        assert!(!active.matches_input("original", "headset"));
+        active.input.as_mut().unwrap().mic = true;
+        active.control.request(Selection::default()).unwrap();
+        assert!(!active.matches_input("original", "headset"));
+        active.control.acknowledge_switch();
+        assert!(active.matches_input("original", "headset"));
+        active.control.stop_at(std::time::Instant::now());
+        assert!(!active.matches_input("original", "headset"));
+    }
+
+    #[test]
     fn notes_and_active_dictation_require_a_microphone() {
         let mut s = Selection {
             mic: false,
@@ -134,6 +164,10 @@ pub(super) struct Sources {
     default: Selection,
     serial: u64,
     starting: bool,
+    #[cfg(windows)]
+    pub(super) check_playback: bool,
+    #[cfg(windows)]
+    pub(super) playback_query: Option<Task<()>>,
     picker: Option<Picker>,
     #[cfg(test)]
     applications: Option<Vec<Application>>,
@@ -232,6 +266,18 @@ impl Picker {
 }
 
 impl Active {
+    // An inventory reply may arrive after Stop, a device change or another recording.
+    #[cfg(any(windows, test))]
+    fn matches_input(&self, recording: &str, mic: &str) -> bool {
+        self.live
+            && self.id == recording
+            && self.switchable()
+            && self
+                .input
+                .as_ref()
+                .is_some_and(|s| s.mic && s.mic_id == mic)
+    }
+
     fn switchable(&self) -> bool {
         self.input.is_some()
             && self.control.ready.load(Ordering::Acquire)
@@ -288,6 +334,7 @@ impl Resona {
                 devices: Some(vec![Microphone {
                     id: "USB".into(),
                     name: "USB microphone".into(),
+                    ..Default::default()
                 }]),
                 loading: false,
                 loading_apps: false,
@@ -332,6 +379,46 @@ impl Resona {
             .into();
         selected
     }
+    #[cfg(windows)]
+    pub(super) fn check_headset(&mut self, cx: &mut Context<Self>) {
+        if cfg!(test) || !std::mem::take(&mut self.media.sources.check_playback) {
+            return;
+        }
+        let Some(active) = self.media.active.as_ref().filter(|a| a.switchable()) else {
+            return;
+        };
+        let Some(input) = active.input.as_ref().filter(|s| s.mic) else {
+            return;
+        };
+        let id = active.id.clone();
+        let requested = input.mic_id.clone();
+        let devices = cx.background_spawn(async { microphones().ok() });
+        let task = cx.spawn(async move |owner, cx| {
+            let Some(devices) = devices.await else { return };
+            if Microphone::playback_risk(&devices, &requested).is_none() {
+                return;
+            }
+            let _ = owner.update(cx, |app, cx| {
+                if !app.media.active.as_ref().is_some_and(|active| active.matches_input(&id, &requested)) {
+                    return;
+                }
+                let message = if Microphone::has_alternative(&devices) {
+                    app.lang.t(
+                        "Если звук в наушниках ухудшился, выберите другой микрофон в источниках записи.",
+                        "If headphone audio quality dropped, choose another microphone in the recording’s audio sources.",
+                    )
+                } else {
+                    app.lang.t(
+                        "Если звук в наушниках ухудшился, подключите отдельный микрофон или проверьте поддержку LE Audio в Windows.",
+                        "If headphone audio quality dropped, connect a separate microphone or check LE Audio support in Windows.",
+                    )
+                };
+                app.notify_user(message, cx);
+            });
+        });
+        self.media.sources.playback_query = Some(task);
+    }
+
     pub(crate) fn record(&mut self, cx: &mut Context<Self>) {
         if self.erase.busy()
             || self.imports_busy()

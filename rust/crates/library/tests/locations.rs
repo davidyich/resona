@@ -188,6 +188,7 @@ fn electron_library_copy_reopens_and_keeps_both_original_folders() -> Result<()>
             Library::open_writable(&copied_root)?
         };
         assert_eq!(reopened.encrypted(), protected);
+        reopened.verify_electron_continuity(&profile, &original)?;
         assert_eq!(
             reopened.read_audio(meeting, "mic-000000.flac")?,
             b"mic fixture"
@@ -266,6 +267,18 @@ fn electron_library_copy_reopens_and_keeps_both_original_folders() -> Result<()>
             Library::previous_library(&profile)?.as_deref(),
             Some(first.as_path())
         );
+        // The old Electron library already occupies Documents/Resona. The
+        // profile copy, not Electron, contains the more recent edit.
+        drop(reopened);
+        let mut reopened = Library::open_exclusive(&copied_root, || match &password {
+            Some(password) => Library::open_writable_with_password(&copied_root, password),
+            None => Library::open_writable(&copied_root),
+        })?;
+        reopened.upgrade_profile_import(&profile, || Some(temp.path().join("Documents")))?;
+        assert_eq!(reopened.root(), temp.path().join("Documents/Resona (2)"));
+        assert_eq!(reopened.get(dictation).unwrap().notes, "Only in GPUI copy");
+        assert!(copied_root.join(".resona-library").is_file());
+        let copied_root = reopened.root().to_owned();
         reopened.activate_previous_library(&profile, &first)?;
         assert_eq!(library_location(&profile, None)?, first);
         assert_eq!(
@@ -731,5 +744,35 @@ fn b3_original_archive_is_display_only_and_never_saved() -> Result<()> {
         assert!(full.original_archive().is_none());
         assert_eq!(full.settings()["keys"]["token"], "TEST-SECRET");
     }
+    Ok(())
+}
+
+#[test]
+fn upgrade_requires_the_previous_records_and_keeps_new_native_edits() -> Result<()> {
+    let dir = tempdir()?;
+    let old = dir.path().join("old");
+    let native = dir.path().join("native");
+    fs::create_dir_all(&native)?;
+    let mut source = Library::open_writable(&old)?;
+    let note = Entry::new("note", "before");
+    let id = note.id.clone();
+    source.put(note)?;
+    source.update_settings(json!({"onboarded":true}))?;
+    let mut blank = Library::open_writable(native.join("vault"))?;
+    blank.remember_location(&native)?;
+    assert!(blank.verify_electron_continuity(&native, &source).is_err());
+    blank.import_library_copy(&native, &ImportSource::from_folder(&old)?, None)?;
+    let mut current = Library::open_writable(library_location(&native, None)?)?;
+    current.update(&id, json!({"title":"after"}))?;
+    current.verify_electron_continuity(&native, &source)?;
+    source.put(Entry::new("note", "only in Electron"))?;
+    assert!(
+        current
+            .verify_electron_continuity(&native, &source)
+            .is_err()
+    );
+    drop(current);
+    let reopened = Library::open(library_location(&native, None)?)?;
+    assert_eq!(reopened.get(&id).unwrap().title, "after");
     Ok(())
 }

@@ -97,10 +97,28 @@ Set-Content -LiteralPath "$occupied\sentinel" -Value fixture -Encoding ascii
 $proc=Start-Process -FilePath $installer -ArgumentList @('/S',"/D=$occupied") -PassThru -Wait -WindowStyle Hidden
 if(!$proc.ExitCode -or @(Get-ChildItem -LiteralPath $occupied -Force).Count -ne 1 -or
     (Get-Content -LiteralPath "$occupied\sentinel") -ne 'fixture'){throw 'Unrelated directory accepted or modified'}
+if ($Channel -eq 'Stable') {
+    # A stray native marker in another application's directory proves nothing.
+    Set-Content -LiteralPath "$occupied\.gpui-Stable" -Value '0.3.2' -NoNewline
+    $proc=Start-Process -FilePath $installer -ArgumentList @('/S','/UPDATE',"/D=$occupied") -PassThru -Wait -WindowStyle Hidden
+    if (!$proc.ExitCode -or (Test-Path "$occupied\resona.exe")) {throw 'Accepted an unverified update target'}
+    if (Test-Path "$dir\portable\.resona-installed") {throw 'Portable archive contains registration marker'}
+}
 foreach($cycle in 1,2) {
-    $proc=Start-Process -FilePath $installer -ArgumentList @('/S',"/D=$target") -PassThru -Wait -WindowStyle Hidden
+    $options = @('/S',"/D=$target")
+    if ($Channel -eq 'Stable' -and $cycle -eq 2) {
+        $options = @('/S','/UPDATE',"/D=$target")
+        $lock = [IO.File]::Open("$target\resona.exe",'Open','Read','None')
+        try {
+            $locked=Start-Process -FilePath $installer -ArgumentList $options -PassThru -Wait -WindowStyle Hidden
+            if (!$locked.ExitCode) {throw 'Accepted a locked program'}
+        } finally { $lock.Dispose() }
+        Test-Payload $target
+    }
+    $proc=Start-Process -FilePath $installer -ArgumentList $options -PassThru -Wait -WindowStyle Hidden
     if($proc.ExitCode -ne 0){throw "Installation $cycle failed"}
     Test-Payload $target
+    if (Test-Path "$target\.resona-installed") {throw 'Isolated installer registered the application'}
     if ($cycle -eq 1){Set-Content -LiteralPath "$target\preserved.txt" -Value 'fixture' -Encoding ascii}
 }
 if(!(Test-Path -LiteralPath "$target\.gpui-$Channel")){throw 'Wrong channel marker'}

@@ -16,6 +16,7 @@ use serde_json::Value;
 use std::{
     collections::{BTreeMap, HashMap, VecDeque},
     io::Write,
+    sync::Arc,
 };
 use tempfile::{NamedTempFile, TempPath};
 
@@ -147,7 +148,10 @@ fn check_orphans(
         if local.contains_key(id) {
             continue;
         }
-        if lib.get(id).is_some() {
+        if let Some(entry) = lib.get(id) {
+            if entry.status == "recording" {
+                continue;
+            }
             return Err(Error::Changed);
         }
         if !include_audio || version.item["deleted"] == true {
@@ -263,6 +267,10 @@ fn pull(
     let mut pulled = 0;
     let mut changes = VecDeque::new();
     for (id, version) in entries {
+        // Preserve the remote version but never download into a live draft.
+        if lib.get(id).is_some_and(|entry| entry.status == "recording") {
+            continue;
+        }
         let before = local.get(id);
         let mut changed = false;
         if version.item["deleted"] != true {
@@ -335,6 +343,10 @@ pub struct PendingSync {
     storage: Storage,
     content_revision: u64,
     changes: VecDeque<Change>,
+    entry_edits: u64,
+    // Reuse the background snapshot without cloning entry bodies. Records
+    // omitted from it may finish transcription while a transfer is in flight.
+    published: BTreeMap<String, Arc<Entry>>,
     base: Option<State>,
     state_key: String,
     state: State,
@@ -355,14 +367,13 @@ impl SyncSnapshot {
         transport: &mut impl Transport,
         options: Options<'_>,
     ) -> Result<PendingSync> {
-        let mut snapshot = self.0;
-        transfer(&mut snapshot, transport, options)
+        transfer(self, transport, options)
     }
 }
 
 impl PendingSync {
     /// Limit foreground work when several hundred files are received at once.
-    /// A concurrent entry or media edit stops the transfer before the next file.
+    /// Concurrent edits to published entries or media stop before the next file.
     pub fn advance(&mut self, lib: &mut Library) -> Result<Option<Report>> {
         if self.finished {
             return Err(Error::Changed);
@@ -381,6 +392,18 @@ impl PendingSync {
         {
             return Err(Error::Changed);
         }
+        if self.entry_edits != lib.entry_edits {
+            // Normal capture ticks and draft edits never scan the library.
+            // A changed published entry must still invalidate the old pull.
+            if self.published.iter().any(|(id, prior)| {
+                lib.entries
+                    .get(id)
+                    .is_none_or(|now| !Arc::ptr_eq(prior, now))
+            }) {
+                return Err(Error::Changed);
+            }
+            self.entry_edits = lib.entry_edits;
+        }
         self.storage.assert_current()?;
         lib.storage.assert_writable()?;
         if !self.started {
@@ -392,6 +415,10 @@ impl PendingSync {
         }
         let start = std::time::Instant::now();
         while let Some(change) = self.changes.pop_front() {
+            let (Change::Audio { id, .. } | Change::Record { id, .. }) = &change;
+            if !self.published.contains_key(id) && lib.get(id).is_some() {
+                return Err(Error::Changed);
+            }
             match change {
                 Change::Audio { id, name, path } => {
                     let filename = lib.storage.media_name(&id, &name, true)?;
@@ -403,10 +430,15 @@ impl PendingSync {
                     lib.revision += 1;
                 }
                 Change::Record { id, item } if item["deleted"] == true => {
-                    lib.commit_deletion(&id, item)?
+                    lib.commit_deletion(&id, item)?;
+                    self.published.remove(&id);
                 }
-                Change::Record { item, .. } => lib.put(serde_json::from_value(item)?)?,
+                Change::Record { id, item } => {
+                    lib.put(serde_json::from_value(item)?)?;
+                    self.published.insert(id.clone(), lib.entries[&id].clone());
+                }
             }
+            self.entry_edits = lib.entry_edits;
             self.content_revision = lib.content_revision();
             if start.elapsed().as_millis() >= 6 {
                 return Ok(None);
@@ -470,7 +502,7 @@ pub fn synchronize(
 }
 
 fn transfer(
-    lib: &mut Library,
+    SyncSnapshot(mut lib): SyncSnapshot,
     transport: &mut impl Transport,
     options: Options<'_>,
 ) -> Result<PendingSync> {
@@ -486,7 +518,7 @@ fn transfer(
     let default = State::default();
     let base = previous.as_ref().unwrap_or(&default);
     for _ in 0..5 {
-        let local = local_versions(lib, options.audio)?;
+        let local = local_versions(&mut lib, options.audio)?;
         let local_settings = portable_settings(lib.settings());
         let mut head = transport.head(options.mode == Mode::Normal && base.revisions.is_empty())?;
         if options.mode == Mode::New && head.is_none() {
@@ -521,7 +553,7 @@ fn transfer(
             options.mode == Mode::Existing,
         );
         let remote = remote_versions(source.items)?;
-        check_orphans(lib, &remote, &local, options.audio)?;
+        check_orphans(&lib, &remote, &local, options.audio)?;
         let (mut merged, archive) =
             merge(&local, &remote, &base.revisions, &source.object_archive)?;
         let pushed = merged
@@ -533,22 +565,35 @@ fn transfer(
             || settings != remote_settings
             || options.mode == Mode::New
         {
-            let objects = upload(lib, transport, &envelope, &mut merged)?;
+            let objects = upload(&lib, transport, &envelope, &mut merged)?;
             let bytes = manifest(&merged, archive, settings.clone())?.encode(&envelope)?;
             let sha = transport.write_blob(&bytes)?;
             if !transport.publish(&head, &sha, &objects)? {
                 continue;
             }
         }
-        let (pulled, changes) = pull(lib, transport, &envelope, &local, &merged, options.audio)?;
+        let (pulled, changes) = pull(&lib, transport, &envelope, &local, &merged, options.audio)?;
         let next = settings
             .as_ref()
             .map(|v| apply(lib.settings(), v, &local_settings))
             .transpose()?
             .flatten();
+        let mut revisions: BTreeMap<_, _> =
+            merged.into_iter().map(|(id, v)| (id, v.revision)).collect();
+        // An excluded entry has not observed the remote head. Retain its
+        // previous ancestor so finalization cannot silently win a conflict.
+        for (id, entry) in &lib.entries {
+            if entry.status == "recording" {
+                if let Some(before) = base.revisions.get(id) {
+                    revisions.insert(id.clone(), before.clone());
+                } else {
+                    revisions.remove(id);
+                }
+            }
+        }
         let state = State {
             extra: base.extra.clone(),
-            revisions: merged.into_iter().map(|(id, v)| (id, v.revision)).collect(),
+            revisions,
             settings: settings
                 .as_ref()
                 .and_then(Value::as_object)
@@ -573,10 +618,13 @@ fn transfer(
         } else {
             None
         };
+        lib.entries.retain(|_, entry| entry.status != "recording");
         return Ok(PendingSync {
             storage: lib.storage.reader(),
             content_revision: lib.content_revision(),
             changes,
+            entry_edits: lib.entry_edits,
+            published: lib.entries,
             base: previous,
             state_key,
             state,
@@ -587,7 +635,7 @@ fn transfer(
                 next,
             }),
             recovery,
-            digests: std::mem::take(&mut lib.digests),
+            digests: lib.digests,
             report: Report { pushed, pulled },
             started: false,
             finished: false,

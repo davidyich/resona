@@ -75,6 +75,10 @@ impl Operation {
 
 fn explain_import(error: Error, l: Language) -> String {
     match error {
+        Error::ImportDestination => l.t(
+            "Не удалось создать папку в «Документах». Проверьте доступ и свободное место, затем повторите импорт.",
+            "Couldn’t create a folder in Documents. Check permissions and free space, then retry the import.",
+        ),
         Error::ModelImport => l.t(
             "Не удалось перенести модели. Проверьте свободное место и доступ к папкам моделей. Исходная библиотека не изменилась.",
             "Couldn’t transfer speech models. Check free space and access to both model folders. The original library is unchanged.",
@@ -88,16 +92,16 @@ fn explain_import(error: Error, l: Language) -> String {
             "That password didn’t work. Try again.",
         ),
         Error::Changed => l.t(
-            "Исходная библиотека изменилась. Закройте Resona 0.2.5 и выберите папку заново.",
-            "The source library changed. Quit Resona 0.2.5 and select its folder again.",
+            "Исходная библиотека изменилась. Закройте прежнюю Resona и выберите папку заново.",
+            "The source library changed. Quit the previous Resona app and select its folder again.",
         ),
         Error::LegacyImport => l.t(
             "Откройте библиотеку в Resona 0.2.5, чтобы обновить её формат. Затем закройте приложение и повторите импорт.",
             "Open the library in Resona 0.2.5 to update its format. Then quit the app and import again.",
         ),
         Error::Inconsistent | Error::InvalidEntry | Error::Json(_) => l.t(
-            "Не удалось проверить файлы библиотеки. Убедитесь, что она открывается в Resona 0.2.5.",
-            "Some library files could not be verified. Check that the library opens in Resona 0.2.5.",
+            "Не удалось проверить файлы библиотеки. Убедитесь, что она открывается в прежней Resona.",
+            "Some library files could not be verified. Check that the library opens in the previous Resona app.",
         ),
         _ => l.t(
             "Не удалось скопировать библиотеку. Проверьте права на папки и свободное место.",
@@ -148,7 +152,7 @@ impl Resona {
             && self.asr.is_none()
     }
     pub(crate) fn begin_library_import(&mut self, cx: &mut Context<Self>) {
-        if !self.storage_available() || self.storage.open() {
+        if !self.storage_available() || self.storage.dialog.is_some() {
             return;
         }
         let Some(electron) = crate::profile::electron_import_profile(self.profile.explicit_profile)
@@ -185,8 +189,8 @@ impl Resona {
                         app.present_storage(Operation::ChooseImport, cx);
                         app.storage.error = result.err().map(|error| match error {
                             Error::Changed => app.lang.t(
-                                "Папка из настроек Resona 0.2.5 недоступна. Подключите диск или выберите другую папку.",
-                                "The folder saved by Resona 0.2.5 is unavailable. Reconnect the drive or choose another folder.",
+                                "Папка из настроек прежней Resona недоступна. Подключите диск или выберите другую папку.",
+                                "The folder saved by the previous Resona app is unavailable. Reconnect the drive or choose another folder.",
                             ).into(),
                             _ => explain_import(error, app.lang),
                         });
@@ -218,8 +222,8 @@ impl Resona {
             prompt: Some(
                 self.lang
                     .t(
-                        "Выбрать библиотеку Resona 0.2.5",
-                        "Choose Resona 0.2.5 library",
+                        "Выбрать библиотеку Resona",
+                        "Choose a Resona library",
                     )
                     .into(),
             ),
@@ -254,8 +258,8 @@ impl Resona {
                             app.present_storage(Operation::ChooseImport, cx);
                             app.storage.error = Some(match error {
                                 Error::Inconsistent => app.lang.t(
-                                    "Выберите папку библиотеки Resona 0.2.5 или папку её профиля.",
-                                    "Select your Resona 0.2.5 library folder or its profile folder.",
+                                    "Выберите папку библиотеки или профиля Resona.",
+                                    "Select your Resona library or profile folder.",
                                 ).into(),
                                 _ => explain_import(error, app.lang),
                             });
@@ -328,8 +332,8 @@ impl Resona {
                     && !self.storage.upgrade.as_ref().is_some_and(|u| u.use_device) =>
             {
                 let name = self.lang.t(
-                    "Пароль из настроек Resona 0.2.5",
-                    "Password from Resona 0.2.5 settings",
+                    "Пароль библиотеки",
+                    "Library password",
                 );
                 let field = cx.new(|cx| {
                     Editor::new(String::new(), name.into(), false, cx)
@@ -423,6 +427,21 @@ impl Resona {
         } else {
             None
         };
+        #[cfg(all(windows, feature = "installed", not(feature = "test-channel")))]
+        let op = match op {
+            Operation::Import(source) if !complete && !self.profile.explicit_profile => {
+                let Some(documents) = dirs::document_dir() else {
+                    self.storage.error = Some(self.lang.t(
+                        "Папка «Документы» недоступна. Проверьте подключение к диску и повторите импорт.",
+                        "Documents is unavailable. Reconnect the drive and retry the import.",
+                    ).into());
+                    cx.notify();
+                    return;
+                };
+                Operation::Import(source.into_documents(documents))
+            }
+            other => other,
+        };
         let mut writer = match self.profile.library.take_writer() {
             Ok(writer) => writer,
             Err(error) => {
@@ -512,6 +531,7 @@ impl Resona {
                             return;
                         }
                         if matches!(op, Operation::Move { .. }) {
+                            app.storage.manager = None;
                             app.chat.drafts.moved(app.profile.library.root());
                             let message = if cleaned {
                                 l.t("Библиотека перенесена", "Library moved")

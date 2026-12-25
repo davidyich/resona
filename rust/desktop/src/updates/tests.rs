@@ -258,11 +258,7 @@ impl Feed for Synthetic {
 #[test]
 fn ignores_releases_from_the_other_update_channel() {
     let mut feed = channel()["feed"].take();
-    let tag = if TEST {
-        "v99.0.0-beta.1"
-    } else {
-        "v99.0.0"
-    };
+    let tag = if TEST { "v99.0.0-beta.1" } else { "v99.0.0" };
     feed.as_array_mut().unwrap().push(json!({
         "tag_name": tag, "prerelease": TEST, "draft": false
     }));
@@ -555,7 +551,7 @@ fn whats_new_after_upgrade_only_once_and_never_during_setup() {
     assert!(!load().consume_whats_new());
 }
 
-#[cfg(all(feature = "gpu-probe", feature = "test-channel"))]
+#[cfg(feature = "gpu-probe")]
 #[gpui::test]
 fn long_update_notes_scroll_independently(cx: &mut gpui::TestAppContext) {
     use gpui::{AnyWindowHandle, Keystroke, px, size};
@@ -600,6 +596,7 @@ fn long_update_notes_scroll_independently(cx: &mut gpui::TestAppContext) {
                     let before=geometry(cx);
                     let [status,notes,hint,actions]=before;
                     let scroll=entity.read(cx).support.notes_scroll().clone();
+                    assert!(entity.read(cx).support.notes_indicator());
                     assert!(scroll.max_offset().y>px(400.) && notes.size.height<=px(164.));
                     assert!(status.bottom()<=notes.top() && notes.bottom()<=hint.top());
                     assert!(hint.bottom()<=actions.top() && actions.bottom()<=px(height-16.));
@@ -610,6 +607,17 @@ fn long_update_notes_scroll_independently(cx: &mut gpui::TestAppContext) {
                     assert!(win.dispatch_keystroke(Keystroke::parse("home").unwrap(),cx));
                     win.draw(cx).clear(cx);
                     assert_eq!(scroll.offset().y,px(0.));
+                    entity.update(cx, |app,cx|{
+                        let Some(Offer::Ready(entry)) = &mut app.updates.offer else { unreachable!() };
+                        entry.release.notes = "- Short".into();
+                        cx.notify();
+                    });
+                    win.draw(cx).clear(cx);
+                    assert_eq!(scroll.max_offset().y,px(0.));
+                    assert!(!entity.read(cx).support.notes_indicator());
+                    let short=geometry(cx);
+                    assert!(short[1].size.height<notes.size.height);
+                    assert!(short[2].bottom()<=short[3].top() && short[3].bottom()<=px(height-16.));
                 }
             }
         })).unwrap();

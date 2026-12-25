@@ -1,6 +1,6 @@
 [package]
 name = "resona"
-version = "0.3.2"
+version = "0.3.3"
 edition = "2024"
 publish = false
 
@@ -19,6 +19,9 @@ embed-resource = "=3.0.12"
 [target.'cfg(target_os = "macos")'.dependencies]
 # GPUI otherwise selects NoopTextSystem even after add_fonts succeeds.
 gpui_platform = { version = "=0.3.0", default-features = false, features = ["font-kit"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-registry = "0.6.1"
 
 [dependencies]
 anyhow = "1"

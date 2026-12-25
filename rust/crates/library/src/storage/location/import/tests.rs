@@ -790,3 +790,138 @@ fn importing_again_from_test_keeps_edits_to_the_first_copy_reachable() -> Result
     );
     Ok(())
 }
+
+#[test]
+fn redirected_documents_import_checks_copy_before_switch_and_keeps_history() -> Result<()> {
+    for protected in [false, true] {
+        let f = Fixture::new(protected)?;
+        let docs = f._temp.path().join("Redirected Documents");
+        fs::create_dir(&docs)?;
+        let source = ImportSource::from_folder(&f.source)?.into_documents(docs.clone());
+        let original = snapshot(&f.source)?;
+        let writer = f.prior_writer()?;
+        let failed = writer.import_library_copy_using(
+            &f.profile,
+            &source,
+            ImportAccess::Manual(f.password()),
+            writer.settings(),
+            |input, output| {
+                if input.metadata()?.len() < AUDIO.len() as u64 {
+                    return copy_digest(input, output);
+                }
+                write_partial_track(input, output)?;
+                Err(std::io::Error::from(ErrorKind::StorageFull).into())
+            },
+        );
+        assert!(matches!(failed, Err(Error::Io(_))));
+        assert_eq!(library_location(&f.profile, None)?, f.previous);
+        assert!(super::super::empty(&docs)?);
+        if protected {
+            assert!(
+                writer
+                    .import_library_copy(&f.profile, &source, Some("wrong"))
+                    .is_err()
+            );
+            assert!(super::super::empty(&docs)?);
+        }
+        writer.import_at_setup(&f.profile, &source, f.password(), &json!({}))?;
+        let first = docs.join("Resona");
+        assert_eq!(library_location(&f.profile, None)?, first);
+        assert!(
+            writer
+                .import_library_copy(&f.profile, &source, f.password())
+                .is_err()
+        );
+        assert_eq!(fs::read_dir(&docs)?.count(), 1);
+        drop(writer);
+        let mut copy = f.copy_writer(&first)?;
+        assert_eq!(copy.read_audio(&f.recording, TRACK)?, AUDIO);
+        assert_eq!(copy.encrypted(), protected);
+        copy.upgrade_profile_import(&f.profile, || panic!("already in Documents"))?;
+        copy.activate_previous_library(&f.profile, &f.previous)?;
+        drop(copy);
+        let second = f.retry_and_return(&source)?;
+        assert_eq!(second, docs.join("Resona (2)"));
+        assert_eq!(
+            Library::library_history(&f.profile)?,
+            [second, first.clone()]
+        );
+        assert_eq!(snapshot(&f.source)?, original);
+        Library::restore_previous_library(&f.profile, &first)?;
+        assert_eq!(library_location(&f.profile, None)?, first);
+    }
+    Ok(())
+}
+
+#[test]
+fn upgrade_existing_profile_import_after_unlock_is_idempotent() -> Result<()> {
+    for protected in [false, true] {
+        let f = Fixture::new(protected)?;
+        let docs = f._temp.path().join("OneDrive/Документы");
+        fs::create_dir_all(docs.join("Resona"))?;
+        fs::write(docs.join("Resona/user.txt"), b"keep")?;
+        let source = ImportSource::from_folder(&f.source)?;
+        f.prior_writer()?
+            .import_library_copy(&f.profile, &source, f.password())?;
+        let legacy = library_location(&f.profile, Some(&docs))?;
+        assert_eq!(legacy.parent(), Some(f.profile.as_path()));
+        let mut current = f.copy_writer(&legacy)?;
+        current.update(&f.recording, json!({"notes":"Newer local edit"}))?;
+        let before = snapshot(&legacy)?;
+        let pointer = f.profile.join(super::super::POINTER);
+        if !protected {
+            let mut location: Value = serde_json::from_slice(&fs::read(&pointer)?)?;
+            location.as_object_mut().unwrap().remove("imported");
+            fs::write(&pointer, serde_json::to_vec(&location)?)?;
+        }
+        let saved = fs::read(&pointer)?;
+        assert!(current.upgrade_profile_import(&f.profile, || None).is_err());
+        assert!(
+            current
+                .upgrade_profile_import(&f.profile, || Some(legacy.clone()))
+                .is_err()
+        );
+        assert_eq!(fs::read(&pointer)?, saved);
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            let blocked = fs::File::options()
+                .read(true)
+                .share_mode(1)
+                .open(&pointer)?;
+            assert!(
+                current
+                    .upgrade_profile_import(&f.profile, || Some(docs.clone()))
+                    .is_err()
+            );
+            assert_eq!(fs::read(&pointer)?, saved);
+            assert!(!docs.join("Resona (2)").exists());
+            drop(blocked);
+        }
+        current.upgrade_profile_import(&f.profile, || Some(docs.clone()))?;
+        let path = docs.join("Resona (2)");
+        assert_eq!(current.root(), path);
+        assert_eq!(snapshot(&legacy)?, before);
+        assert_eq!(snapshot(&path)?, before);
+        assert_eq!(fs::read(docs.join("Resona/user.txt"))?, b"keep");
+        assert!(Library::is_imported_copy(&f.profile)?);
+        assert_eq!(Library::library_history(&f.profile)?, [f.previous.clone()]);
+        drop(current);
+        let mut restarted = f.copy_writer(&library_location(&f.profile, Some(&docs))?)?;
+        restarted.upgrade_profile_import(&f.profile, || panic!("must not copy twice"))?;
+        assert_eq!(
+            restarted.get(&f.recording).unwrap().notes,
+            "Newer local edit"
+        );
+        assert_eq!(restarted.read_audio(&f.recording, TRACK)?, AUDIO);
+        assert_eq!(fs::read_dir(&docs)?.count(), 2);
+        let custom = f._temp.path().join("Custom");
+        let app = f._temp.path().join("App");
+        fs::create_dir(&custom)?;
+        fs::create_dir(&app)?;
+        restarted.relocate(&f.profile, &custom, &app)?;
+        restarted.upgrade_profile_import(&f.profile, || panic!("manual location"))?;
+        assert_eq!(library_location(&f.profile, Some(&docs))?, custom);
+    }
+    Ok(())
+}

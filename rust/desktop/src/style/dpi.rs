@@ -516,6 +516,27 @@ impl Probe<'_> {
         )
     }
 
+    fn check_empty_group(&self, name: &'static str, count: usize) -> Result<()> {
+        let layout = &self.root.read(self.cx).appearance;
+        let bounds = |i| layout.observed_bounds(name, i).context(name);
+        let top = bounds(0)?.top();
+        let bottom = bounds(count - 1)?.bottom();
+        // 560 × 410 fixture, with a 52 px header, 12 px gap, one 34 px
+        // toolbar and the 30 px status bar. No dock on an empty library.
+        ensure!(
+            ((top + bottom) / 2. - px(239.)).abs() <= px(1.),
+            "{name} vertical bounds {top:?}..{bottom:?}"
+        );
+        for i in 0..count {
+            let item = bounds(i)?;
+            ensure!(
+                (item.center().x - px(280.)).abs() <= px(1.),
+                "{name} item {i} off center: {item:?}"
+            );
+        }
+        Ok(())
+    }
+
     fn exercise(&mut self, l: Language) -> Result<Value> {
         let (tree, before) = self.capture("welcome")?;
         let lang = l.t("Язык интерфейса", "Interface language");
@@ -524,10 +545,7 @@ impl Probe<'_> {
             &[
                 language,
                 button(&tree, l.t("Свернуть", "Minimize"))?,
-                button(
-                    &tree,
-                    l.t("Развернуть или восстановить", "Maximize or restore"),
-                )?,
+                button(&tree, l.t("Развернуть", "Maximize"))?,
                 button(&tree, l.t("Выйти из Resona", "Quit Resona"))?,
             ],
             32.,
@@ -649,6 +667,28 @@ impl Probe<'_> {
         self.click(button_open)?;
         ensure!(self.root.read(self.cx).help == Help::Topics(Some(0)));
         self.key("escape")?;
+        // Do not capture the closing Help layer over the empty library.
+        std::thread::sleep(Duration::from_millis(320));
+        self.tree()?;
+        for (page, name, count) in [
+            (Page::Library, "empty-recordings", 3),
+            (Page::Objects, "empty-objects", 4),
+        ] {
+            self.root.update(self.cx, |app, cx| {
+                app.page = page;
+                app.motion = Default::default();
+                app.focus.focus(self.win, cx);
+                cx.notify();
+            });
+            let (page_tree, _) = self.capture(name)?;
+            self.check_empty_group(name, count)?;
+            if page == Page::Objects {
+                let graph = self.click(button(&page_tree, l.t("Граф", "Graph"))?)?;
+                ensure!(self.root.read(self.cx).graph_active());
+                self.check_empty_group(name, count)?;
+                self.click(button(&graph, l.t("Лента", "Timeline"))?)?;
+            }
+        }
         self.root.update(self.cx, |app, cx| {
             app.page = Page::Tasks;
             app.motion = Default::default();
@@ -656,6 +696,7 @@ impl Probe<'_> {
             cx.notify();
         });
         let (tasks, _) = self.capture("tasks")?;
+        self.check_empty_group("empty-tasks", 3)?;
         let list = l.t("Список", "List");
         let board = l.t("Доска", "Board");
         row(
@@ -677,7 +718,7 @@ impl Probe<'_> {
         self.click(button(&tasks, list)?)?;
         self.click(add)?;
         let (edit, _) = self.capture("task-form")?;
-        let title = l.t("Название", "Title");
+        let title = l.t("Название задачи", "Task name");
         let description = l.t("Описание", "Description");
         ensure!(
             focused(&edit) == title,
@@ -686,13 +727,12 @@ impl Probe<'_> {
         );
         let title_rect = bounds(node(&edit, title, "TextInput")?)?;
         node(&edit, description, "MultilineTextInput")?;
-        ensure!(
-            focused(&self.key("tab")?) == description,
-            "description not reached via Tab"
-        );
+        // The status and priority controls now follow the title on the same row.
+        self.tab_to(description)?;
         let title_focus = self.click(title_rect)?;
         ensure!(focused(&title_focus) == title && !self.win.last_input_was_keyboard());
-        let save = l.t("Сохранить", "Save");
+        self.key("x")?;
+        let save = l.t("Добавить", "Add");
         let mut stops = Vec::new();
         for _ in 0..45 {
             let stop = self.task_stop("tab")?;
@@ -704,10 +744,14 @@ impl Probe<'_> {
         }
         let (end, _) = self.capture("task-keyboard")?;
         ensure!(focused(&end) == save, "save not focused {stops:?}");
-        let end_row = [button(&end, l.t("Отмена", "Cancel"))?, button(&end, save)?];
-        row(&end_row, 36., self.scale)?;
+        let end_row = [
+            button(&end, l.t("Отмена", "Cancel"))?,
+            button(&end, l.t("Добавить ещё", "Add another"))?,
+            button(&end, save)?,
+        ];
+        row(&end_row, crate::settings::ACTION_HEIGHT, self.scale)?;
         ensure!(
-            end_row[1][3] <= (410. - 20.) * self.scale + 1.,
+            end_row[2][3] <= (410. - 20.) * self.scale + 1.,
             "save not visible {end_row:?}"
         );
         ensure!(
@@ -727,6 +771,7 @@ impl Probe<'_> {
             self.task_stop("shift-tab")?["label"] == title,
             "escaped task modal backwards"
         );
+        self.key("backspace")?;
         self.key("escape")?;
         Ok(
             json!({"case":self.key,"tabStops":tree["frame"]["tab_stop_count"],
@@ -845,6 +890,11 @@ impl Probe<'_> {
             self.root.read(self.cx).source_menu_kind().is_none(),
             "could not close compact menu"
         );
+        // The audio menu is no longer interactive, but its closing layer is
+        // still composited over this same offscreen surface. Let it settle
+        // before sampling the alpha of the controls in the next scene.
+        std::thread::sleep(Duration::from_millis(320));
+        self.tree()?;
         case["compactFocusPixels"] = json!(compact_focus);
         Ok(())
     }

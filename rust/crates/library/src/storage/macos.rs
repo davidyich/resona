@@ -62,6 +62,8 @@ mod native {
         profile: PathBuf,
         binding: KeychainRoot,
         account: String,
+        service: String,
+        legacy_account: Option<&'static str>,
         recovered: bool,
         #[cfg(test)]
         keychain: Option<SecKeychain>,
@@ -80,7 +82,9 @@ mod native {
                     .join("Library/Application Support")
                     .join(product)
             });
-            let account = if installed.as_deref() == Some(profile) {
+            let original =
+                installed.as_deref() == Some(profile) && !Library::is_imported_copy(profile)?;
+            let account = if original {
                 product.to_owned()
             } else {
                 format!("{product} {library_id}")
@@ -88,7 +92,13 @@ mod native {
             Ok(Self {
                 profile: profile.to_owned(),
                 binding: KeychainRoot::Active(library_id),
-                account,
+                service: format!("{account} Safe Storage"),
+                account: if original && product == "Resona" {
+                    "Resona Key".into()
+                } else {
+                    account
+                },
+                legacy_account: (original && product == "Resona").then_some("Resona"),
                 recovered: false,
                 #[cfg(test)]
                 keychain: None,
@@ -97,13 +107,22 @@ mod native {
         pub fn for_electron_import(profile: &Path, source: &crate::ImportSource) -> Result<Self> {
             let installed = PathBuf::from(std::env::var_os("HOME").ok_or(Error::Locked)?)
                 .join("Library/Application Support/Resona");
+            Self::for_electron_at(profile, source, &installed)
+        }
+        fn for_electron_at(
+            profile: &Path,
+            source: &crate::ImportSource,
+            installed: &Path,
+        ) -> Result<Self> {
             if installed != profile || !source.matches_device_profile(profile)? {
                 return Err(Error::Changed);
             }
             Ok(Self {
                 profile: profile.to_owned(),
                 binding: KeychainRoot::Original(source.clone()),
-                account: "Resona".into(),
+                account: "Resona Key".into(),
+                service: "Resona Safe Storage".into(),
+                legacy_account: Some("Resona"),
                 recovered: false,
                 #[cfg(test)]
                 keychain: None,
@@ -119,10 +138,77 @@ mod native {
             Ok(Self {
                 profile: profile.to_owned(),
                 account: format!("{product} {library_id}"),
+                service: format!("{product} {library_id} Safe Storage"),
+                legacy_account: None,
                 binding: KeychainRoot::Staged(root.to_owned(), library_id),
                 recovered: false,
                 #[cfg(test)]
                 keychain: None,
+            })
+        }
+        /// Recover only an earlier local copy that still carries Electron's
+        /// exact system envelope after the native UUID item returned `Locked`.
+        /// The caller already owns `open_exclusive`.
+        /// No key file or Keychain item is rewritten; saving is an explicit action.
+        pub fn open_electron_copy(profile: &Path, root: &Path, electron: &Path) -> Result<Library> {
+            let installed = PathBuf::from(std::env::var_os("HOME").ok_or(Error::Locked)?)
+                .join("Library/Application Support/Resona");
+            Self::open_electron_copy_using(profile, root, electron, &installed, |safe| safe)
+        }
+        fn open_electron_copy_using(
+            profile: &Path,
+            root: &Path,
+            electron: &Path,
+            installed: &Path,
+            configure: impl FnOnce(Self) -> Self,
+        ) -> Result<Library> {
+            let open = || {
+                if electron != installed
+                    || library_location(profile, None).map_err(|_| Error::Locked)? != root
+                    || !Library::is_imported_copy(profile).map_err(|_| Error::Locked)?
+                    || Library::library_history(profile)
+                        .map_err(|_| Error::Locked)?
+                        .is_empty()
+                {
+                    return Err(Error::Locked);
+                }
+                let id = read_marker(root).map_err(|_| Error::Locked)?;
+                // A missing former installation is not a changed active copy.
+                // Preserve password recovery when its old pointer is unusable.
+                let source =
+                    crate::ImportSource::from_folder(electron).map_err(|_| Error::Locked)?;
+                if root.canonicalize()? == source.root() {
+                    return Err(Error::Locked);
+                }
+                let envelope = crate::storage::optional(&root.join("master.key"), 32768)?
+                    .filter(|bytes| !bytes.is_empty())
+                    .ok_or(Error::Locked)?;
+                if crate::storage::optional(&source.root().join("master.key"), 32768)?.as_ref()
+                    != Some(&envelope)
+                {
+                    return Err(Error::Locked);
+                }
+                let safe = configure(Self::for_electron_at(electron, &source, installed)?);
+                let mut library = Library::open_with_keychain(root, &safe, true)?;
+                // Keychain can wait for user input. Do not retain access if a
+                // selected library, source identity or either envelope changed.
+                if library_location(profile, None)? != root
+                    || read_marker(root)? != id
+                    || !Library::is_imported_copy(profile)?
+                    || !source.matches_device_profile(electron)?
+                    || crate::storage::optional(&root.join("master.key"), 32768)?.as_ref()
+                        != Some(&envelope)
+                    || crate::storage::optional(&source.root().join("master.key"), 32768)?.as_ref()
+                        != Some(&envelope)
+                {
+                    return Err(Error::Changed);
+                }
+                library.storage.recovered = true;
+                Ok(library)
+            };
+            open().map_err(|error| match error {
+                Error::Changed => Error::Changed,
+                _ => Error::Locked,
             })
         }
         pub fn remember_unlocked(profile: &Path, product: &str, lib: &mut Library) -> Result<()> {
@@ -148,11 +234,20 @@ mod native {
         }
         fn password(&self, create: bool) -> Result<Zeroizing<Vec<u8>>> {
             let root = self.binding.verify(&self.profile, create)?;
-            let service = format!("{} Safe Storage", self.account);
             let explicit = self.explicit_keychain();
-            let lookup = || {
-                find_generic_password(explicit.map(std::slice::from_ref), &service, &self.account)
+            let lookup_account = |account: &str| {
+                find_generic_password(explicit.map(std::slice::from_ref), &self.service, account)
                     .map(|(bytes, _)| Zeroizing::new(bytes.to_vec()))
+            };
+            let lookup = || match lookup_account(&self.account) {
+                Err(error) if error.code() == errSecItemNotFound => {
+                    if let Some(account) = self.legacy_account {
+                        lookup_account(account)
+                    } else {
+                        Err(error)
+                    }
+                }
+                result => result,
             };
             match lookup() {
                 Ok(secret) => return Ok(secret),
@@ -168,7 +263,7 @@ mod native {
                 Some(keychain) => keychain.clone(),
                 None => SecKeychain::default().map_err(|_| Error::Locked)?,
             };
-            match keychain.add_generic_password(&service, &self.account, stored.as_bytes()) {
+            match keychain.add_generic_password(&self.service, &self.account, stored.as_bytes()) {
                 Ok(()) => {}
                 Err(e) if e.code() == errSecDuplicateItem => {}
                 Err(_) => return Err(Error::Locked),

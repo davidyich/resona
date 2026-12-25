@@ -29,14 +29,38 @@ pub(crate) fn request_relaunch() {
         RELAUNCH.store(true, Ordering::Release);
     }
 }
+#[cfg(target_os = "macos")]
+const RESTART_PARENT: &str = "RESONA_RELAUNCH_PARENT";
+
+#[cfg(target_os = "macos")]
+pub(crate) fn wait_for_relaunch_parent() {
+    let Some(pid) = std::env::var(RESTART_PARENT)
+        .ok()
+        .and_then(|v| v.parse::<u32>().ok())
+    else {
+        return;
+    };
+    // The old instance can still be releasing the profile and library leases.
+    // A restart must not be forwarded to the process that is quitting.
+    for _ in 0..100 {
+        if resona_platform::owner_exited(pid) {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+}
 pub(crate) fn relaunch_if_requested() -> Result<()> {
     if !cfg!(test) && RELAUNCH.swap(false, Ordering::AcqRel) {
         let args = std::env::args_os()
             .skip(1)
             .filter(|v| v != "--onboarding" && v != "--setup-access");
-        std::process::Command::new(std::env::current_exe()?)
-            .args(args)
-            .spawn()?;
+        let mut command = std::process::Command::new(std::env::current_exe()?);
+        #[cfg(target_os = "macos")]
+        command
+            .env(RESTART_PARENT, std::process::id().to_string())
+            .env_remove("RESONA_STABLE_UPDATE_RECEIPT")
+            .env_remove("RESONA_TEST_UPDATE_RECEIPT");
+        command.args(args).spawn()?;
     }
     Ok(())
 }

@@ -10,6 +10,10 @@ mod feed;
 ))]
 pub(crate) mod mac;
 mod panel;
+#[cfg(any(test, all(windows, feature = "installed", not(feature = "test-channel"))))]
+mod payload;
+#[cfg(all(windows, feature = "installed", not(feature = "test-channel")))]
+pub(crate) mod stable;
 mod release;
 #[cfg(test)]
 mod tests;

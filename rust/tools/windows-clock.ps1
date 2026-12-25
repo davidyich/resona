@@ -4,13 +4,19 @@ function Get-ResonaWindowsBackend([string]$root, [switch]$StockClock) {
     $metadata = cargo metadata --format-version 1 --manifest-path "$root/rust/Cargo.toml" --locked --filter-platform x86_64-pc-windows-msvc --features resona/test-channel,resona/dock-filter
     if ($LASTEXITCODE) {throw 'Failed to locate the pinned GPUI Windows backend'}
     $packages = ($metadata | ConvertFrom-Json -AsHashtable -Depth 100).packages
-    $parts = [ordered]@{'gpui_renderer_d3d11'='gpui-composition'; 'gpui'='gpui-core'}
-    if (!$StockClock) { $parts['gpui_platform_windows']='gpui-windows' }
+    $parts = [ordered]@{'gpui_renderer_d3d11'='gpui-composition'; 'gpui'='gpui-core'; 'gpui_platform_windows'='gpui-windows'}
     $paths = foreach ($name in $parts.Keys) {
         $gpui = $packages | Where-Object { $_.name -eq $name -and $_.version -eq '0.3.0' }
         if ($gpui.source -ne 'registry+https://github.com/rust-lang/crates.io-index') {throw "Expected $name 0.3.0 from the registry"}
         $patch = "$root/rust/tools/$($parts[$name]).patch"
         $revision = (Get-FileHash $patch).Hash.Substring(0,12)
+        $density = switch ($name) {
+            'gpui' { "$root/rust/tools/gpui-density-core.patch" }
+            'gpui_platform_windows' { "$root/rust/tools/gpui-density-windows.patch" }
+            default { $null }
+        }
+        if ($density) { $revision += (Get-FileHash $density).Hash.Substring(0,12) }
+        if ($name -eq 'gpui_platform_windows' -and $StockClock) { $revision += '-stock' }
         if ($name -eq 'gpui') {
             $scroll = "$root/rust/tools/scroll-effects.rs"
             $popup = "$root/rust/tools/popup-motion.rs"
@@ -36,8 +42,15 @@ function Get-ResonaWindowsBackend([string]$root, [switch]$StockClock) {
             # The registry has LF sources even when Git checks out patches with CRLF.
             $diff = "$root/$folder/resona.patch"
             [IO.File]::WriteAllText($diff, [IO.File]::ReadAllText($patch).Replace([string][char]13, ''))
-            git -C $root apply --no-index --directory=$folder $diff
-            if ($LASTEXITCODE) {throw 'The GPUI backend has changed. Check the patches.'}
+            if ($name -ne 'gpui_platform_windows' -or !$StockClock) {
+                git -C $root apply --no-index --directory=$folder $diff
+                if ($LASTEXITCODE) {throw 'The GPUI backend has changed. Check the patches.'}
+            }
+            if ($density) {
+                [IO.File]::WriteAllText($diff, [IO.File]::ReadAllText($density).Replace([string][char]13, ''))
+                git -C $root apply --no-index --directory=$folder $diff
+                if ($LASTEXITCODE) {throw 'The GPUI density backend has changed. Check the patches.'}
+            }
             if ($name -eq 'gpui') {
                 Copy-Item -LiteralPath "$source/README.md","$source/resources" -Destination "$root/$folder" -Force -Recurse
                 Copy-Item -LiteralPath $popup -Destination "$root/$folder/src/resona_popup.rs" -Force

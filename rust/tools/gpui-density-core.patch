@@ -1,0 +1,33 @@
+--- a/src/platform.rs
++++ b/src/platform.rs
+@@ -1314,6 +1314,9 @@
+     }
+     fn resize(&mut self, size: Size<Pixels>);
+     fn scale_factor(&self) -> f32;
++    /// User interface density, independent of the display DPI and native bounds.
++    fn resona_ui_scale(&self) -> f32 { 1.0 }
++    fn resona_set_ui_scale(&mut self, _scale: f32) {}
+     fn appearance(&self) -> WindowAppearance;
+     fn display(&self) -> Option<Rc<dyn PlatformDisplay>>;
+     fn mouse_position(&self) -> Point<Pixels>;
+--- a/src/window.rs
++++ b/src/window.rs
+@@ -3812,6 +3812,18 @@
+         self.platform_window.show_character_palette();
+     }
+
++    /// Change UI density without resizing the native window or its display DPI.
++    pub fn resona_set_ui_scale(&mut self, scale: f32, cx: &mut App) {
++        if !scale.is_finite() || self.resona_ui_scale() == scale { return; }
++        self.platform_window.resona_set_ui_scale(scale.clamp(0.5, 2.0));
++        self.bounds_changed(cx);
++    }
++
++    /// The app zoom multiplier, excluding the monitor DPI.
++    pub fn resona_ui_scale(&self) -> f32 {
++        self.platform_window.resona_ui_scale()
++    }
++
+     /// The scale factor of the display associated with the window. For example, it could
+     /// return 2.0 for a "retina" display, indicating that each logical pixel should actually
+     /// be rendered as two pixels on screen.

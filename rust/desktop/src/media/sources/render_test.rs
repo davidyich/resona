@@ -60,6 +60,7 @@ fn exercise(root: &Entity<Resona>, win: &mut Window, cx: &mut App) -> Result<()>
     let usb = Microphone {
         id: "USB".into(),
         name: "Conference microphone".into(),
+        ..Default::default()
     };
     let expected = Selection {
         apps: calls.to_vec(),

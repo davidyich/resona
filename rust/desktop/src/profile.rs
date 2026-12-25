@@ -1,4 +1,8 @@
 use crate::{setup::Phase, style::Language};
+#[cfg(any(test, all(feature = "installed", not(feature = "test-channel"))))]
+mod continuity;
+#[cfg(all(feature = "installed", not(feature = "test-channel")))]
+pub(crate) use continuity::ResetRoute;
 mod ownership;
 mod preferences;
 mod sandbox;
@@ -42,6 +46,11 @@ pub struct Profile {
     fresh: bool,
     path: PathBuf,
     history: Vec<PathBuf>,
+    pub(crate) import_move_pending: bool,
+    #[cfg(all(windows, feature = "installed", not(feature = "test-channel")))]
+    pub(crate) repair_pending: bool,
+    #[cfg(target_os = "macos")]
+    copy_dates: std::collections::BTreeMap<PathBuf, jiff::Timestamp>,
     cli: Option<resona_cli::CliServer>,
     cli_revision: Option<u64>,
     _claim: Arc<Claim>,
@@ -176,6 +185,10 @@ impl OriginalWriter {
 }
 
 struct Claim {
+    // Keep the native single-instance and CLI endpoint even while using
+    // Electron's profile. An older Rust process must not open another vault.
+    #[cfg(all(feature = "installed", not(feature = "test-channel")))]
+    route: Option<(PathBuf, Arc<Claim>)>,
     #[cfg(not(feature = "test-channel"))]
     _marker: ownership::Marker,
     #[cfg(any(windows, target_os = "macos"))]
@@ -202,6 +215,8 @@ impl Claim {
         // finishes. The primary instance lock above announces this launch.
         writer.lock()?;
         Ok(Arc::new(Self {
+            #[cfg(all(feature = "installed", not(feature = "test-channel")))]
+            route: None,
             _lease: lease,
             _writer: ProfileLock(writer),
             #[cfg(not(feature = "test-channel"))]
@@ -256,6 +271,26 @@ pub struct Launch {
 }
 
 impl Launch {
+    #[cfg(all(windows, feature = "dock-filter"))]
+    pub(crate) fn owned_profile(&self) -> Option<&Path> {
+        self.claim.as_ref().map(|_| self.path.as_path())
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn reopen_owner(&self) -> bool {
+        self.claim.is_none() && native_owner(&self.path) && ownership::Lease::reopen(&self.path)
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn reopen_requests(&self) -> Option<async_channel::Receiver<()>> {
+        self.claim.as_ref().map(|claim| {
+            // A second native launch contacts the native profile first.
+            #[cfg(all(feature = "installed", not(feature = "test-channel")))]
+            let claim = claim.route.as_ref().map_or(claim, |(_, native)| native);
+            claim._electron.reopens.clone()
+        })
+    }
+
     pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Self> {
         let mut selected = None;
         let mut welcome = false;
@@ -372,7 +407,19 @@ impl Launch {
     // recovery, and system keychain until the user actually opens it.
     pub(crate) fn first_frame(&mut self) -> Result<FirstFrame> {
         if self.claim.is_none() {
-            self.claim = Some(Claim::acquire(&self.path)?);
+            let claim = Claim::acquire(&self.path)?;
+            #[cfg(all(feature = "installed", not(feature = "test-channel")))]
+            if !self.explicit_profile
+                && let Some(old) = electron_import_profile(false)
+                && continuity::route(&self.path, &old)?
+            {
+                let mut owner = Claim::acquire(&old)?;
+                anyhow::ensure!(continuity::route(&self.path, &old)?);
+                Arc::get_mut(&mut owner).unwrap().route = Some((self.path.clone(), claim.clone()));
+                self.path = old;
+                self.claim = Some(owner);
+            }
+            self.claim.get_or_insert(claim);
         }
         #[cfg(feature = "test-channel")]
         if self.selected_original() {
@@ -381,6 +428,15 @@ impl Launch {
         let marker = fs::read(self.path.join("installation.json"))
             .ok()
             .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok());
+        #[cfg(all(feature = "installed", not(feature = "test-channel")))]
+        if let Some((native, _)) = self.claim.as_ref().and_then(|c| c.route.as_ref())
+            && !self.welcome
+        {
+            // Profile resolution and recovery errors stay in the retryable
+            // opening window. Never create an empty Documents replacement.
+            anyhow::ensure!(continuity::select(native, &self.path)?);
+            return Ok(FirstFrame::Opening);
+        }
         if !self.access
             && !marker.as_ref().is_some_and(|m| m["pendingAccess"] == true)
             && (self.welcome || marker.is_none())
@@ -474,6 +530,18 @@ impl Profile {
     pub(crate) fn library_history(&self) -> &[PathBuf] {
         &self.history
     }
+
+    pub(crate) fn copy_date(&self, _folder: &Path) -> Option<String> {
+        #[cfg(target_os = "macos")]
+        if let Some(time) = self.copy_dates.get(_folder) {
+            return Some(
+                time.to_zoned(jiff::tz::TimeZone::system())
+                    .strftime("%d.%m.%Y · %H:%M")
+                    .to_string(),
+            );
+        }
+        None
+    }
     #[cfg(test)]
     pub(crate) fn load_with_args(args: impl IntoIterator<Item = String>) -> Result<Self> {
         Self::open(Launch::parse(args)?, None)
@@ -500,9 +568,25 @@ impl Profile {
             cfg!(feature = "test-channel"),
             dirs::document_dir,
         )?;
+        #[cfg(all(feature = "installed", not(feature = "test-channel")))]
+        if let Some((native, _)) = &claim.route {
+            anyhow::ensure!(
+                continuity::select(native, &path)?
+                    && resona_library::library_location(&path, None)? == root,
+                "The previous library changed"
+            );
+        }
         let fresh = !root.try_exists()? || fs::read_dir(&root)?.next().is_none();
         #[cfg(not(feature = "test-channel"))]
-        let (mut library, using_original) = (crate::storage::open(&root, &path, password)?, false);
+        let (mut library, using_original) = (
+            crate::storage::open(
+                &root,
+                &path,
+                password,
+                cfg!(feature = "installed") && !explicit_profile,
+            )?,
+            false,
+        );
         #[cfg(feature = "test-channel")]
         let (mut library, using_original, original_writer, original_path) = {
             let selected = crate::updates::regular(&path.join("preview-library"))?.is_some();
@@ -528,17 +612,35 @@ impl Profile {
                 )
             } else {
                 (
-                    crate::storage::open(&root, &path, password)?,
+                    crate::storage::open(&root, &path, password, false)?,
                     false,
                     None,
                     None,
                 )
             }
         };
+        let import_move_pending = cfg!(all(
+            windows,
+            feature = "installed",
+            not(feature = "test-channel")
+        )) && !explicit_profile
+            && library
+                .upgrade_profile_import(&path, dirs::document_dir)
+                .is_err();
+        if import_move_pending {
+            // An offline drive must not lock users out of their current copy.
+            // Never repair a changed or missing pointer by remembering a stale writer.
+            anyhow::ensure!(
+                resona_library::library_location(&path, None)? == library.root(),
+                "The current library changed during migration"
+            );
+        }
         let marker = if using_original {
             None
         } else {
-            library.remember_location(&path)?;
+            if !import_move_pending {
+                library.remember_location(&path)?;
+            }
             fs::read(path.join("installation.json"))
                 .ok()
                 .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
@@ -557,11 +659,30 @@ impl Profile {
                 library.update_settings(fields.into())?;
             }
         }
+        #[cfg(all(feature = "installed", not(feature = "test-channel")))]
+        let resumed = if let Some((native, _)) = &claim.route {
+            // The first Electron clients had no separate model review.
+            // A completed setup should not become incomplete on upgrade.
+            if library.settings()["onboarded"] == true
+                && library.settings().get("modelsReviewed").is_none()
+            {
+                library.update_settings(serde_json::json!({"modelsReviewed":true}))?;
+            }
+            continuity::remember(native)?;
+            true
+        } else {
+            false
+        };
+        #[cfg(not(all(feature = "installed", not(feature = "test-channel"))))]
+        let resumed = false;
         let phase = if using_original {
             Phase::Library
         } else if access {
             Phase::Guide(crate::setup::Goal::Access)
-        } else if welcome || marker.is_none() || library.settings()["onboarded"] != true {
+        } else if welcome
+            || (marker.is_none() && !resumed)
+            || library.settings()["onboarded"] != true
+        {
             Phase::Welcome
         } else if library.settings()["modelsReviewed"] != true {
             Phase::Models
@@ -584,9 +705,40 @@ impl Profile {
         } else {
             Library::library_history(&path)?
         };
+        // Only stat local import directories while loading the profile.
+        // Never open an inactive library or query a removable drive on render.
+        #[cfg(target_os = "macos")]
+        let copy_dates = history
+            .iter()
+            .map(PathBuf::as_path)
+            .chain([library.root()])
+            .filter(|root| {
+                root.parent() == Some(path.as_path())
+                    && root
+                        .file_name()
+                        .and_then(|s| s.to_str())
+                        .is_some_and(|s| s.starts_with("Imported library "))
+            })
+            .filter_map(|root| {
+                let meta = root.symlink_metadata().ok()?;
+                if !meta.is_dir() {
+                    return None;
+                }
+                let created = jiff::Timestamp::try_from(meta.created().ok()?).ok()?;
+                Some((root.to_owned(), created))
+            })
+            .collect();
         #[cfg(feature = "test-channel")]
         let local_workspace = Library::test_workspace(&path)?;
+        #[cfg(all(windows, feature = "installed", not(feature = "test-channel")))]
+        let repair_pending = if !explicit_profile && !import_move_pending && !fresh {
+            continuity::finish(&path, &library).is_err()
+        } else {
+            false
+        };
         let profile = Self {
+            #[cfg(all(windows, feature = "installed", not(feature = "test-channel")))]
+            repair_pending,
             library,
             fresh: fresh && !using_original,
             size: bounds,
@@ -595,6 +747,9 @@ impl Profile {
             phase,
             path,
             history,
+            import_move_pending,
+            #[cfg(target_os = "macos")]
+            copy_dates,
             cli: None,
             cli_revision: None,
             _claim: claim,
@@ -632,7 +787,14 @@ impl Profile {
         } else if let Some(server) = &mut self.cli {
             server.refresh(&self.library)?;
         } else {
-            self.cli = Some(resona_cli::CliServer::start(&self.path, &self.library)?);
+            let endpoint = &self.path;
+            #[cfg(all(feature = "installed", not(feature = "test-channel")))]
+            let endpoint = self
+                ._claim
+                .route
+                .as_ref()
+                .map_or(endpoint, |(path, _)| path);
+            self.cli = Some(resona_cli::CliServer::start(endpoint, &self.library)?);
         }
         Ok(())
     }

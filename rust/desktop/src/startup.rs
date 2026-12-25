@@ -286,14 +286,13 @@ impl Resona {
         };
         let duration = l.t("Закрывать уведомления через", "Dismiss notifications after");
         let enabled = state.registered();
-        let launch_switch = self
-            .switch_control("startup", launch, enabled)
+        let launch_switch = p
+            .switch_face("startup", launch, enabled, state.available())
             .when(state.available(), |el| {
                 el.on_click(
                     cx.listener(move |app, _, win, cx| app.change_startup(!enabled, win, cx)),
                 )
-            })
-            .when(!state.available(), |el| el.opacity(0.55).cursor_default());
+            });
         let group = self
             .display_group()
             .flex_none()

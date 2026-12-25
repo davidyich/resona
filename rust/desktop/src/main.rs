@@ -9,6 +9,8 @@ mod chat;
 mod cli_test;
 mod compact;
 mod date;
+#[cfg(any(test, all(windows, feature = "dock-filter")))]
+mod density;
 mod detail;
 mod dictation;
 mod dictionary;
@@ -127,6 +129,8 @@ struct Resona {
 impl Resona {
     fn new(profile: Profile, window: &mut Window, cx: &mut Context<Self>) -> Self {
         style::init_fonts(cx);
+        #[cfg(all(windows, feature = "dock-filter"))]
+        density::restore(profile.path(), window, cx);
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         let this = cx.weak_entity();
@@ -227,6 +231,19 @@ impl Resona {
             motion: motion::Motion::default(),
             editing: None,
         };
+        if app.profile.import_move_pending {
+            app.error = Some(app.lang.t(
+                "Не удалось скопировать библиотеку в «Документы». Открыта прежняя папка. Проверьте доступ и свободное место, затем перезапустите Resona.",
+                "Couldn’t copy the library to Documents. Your previous folder is still open. Check permissions and free space, then restart Resona.",
+            ).into());
+        }
+        #[cfg(all(windows, feature = "installed", not(feature = "test-channel")))]
+        if app.profile.repair_pending {
+            app.error = Some(app.lang.t(
+                "Библиотека открыта. Не удалось завершить удаление старой версии. Закройте обе версии и снова запустите новую Resona.",
+                "Your library is open. Removal of the previous version is incomplete. Quit both versions and reopen the new Resona to retry.",
+            ).into());
+        }
         app.resume_setup(cx);
         if app.phase == Phase::Library {
             // A recovered library can replace the loading view while the
@@ -450,10 +467,16 @@ impl Render for Resona {
         };
         #[cfg(feature = "test-channel")]
         let body = body.children(self.test_dialog(cx));
-        Self::navigation_root(cx)
+        let root = Self::navigation_root(cx)
             .id("resona")
-            .track_focus(&self.focus)
-            .on_key_down(cx.listener(Self::key))
+            .track_focus(&self.focus);
+        #[cfg(all(windows, feature = "dock-filter"))]
+        let root = root.capture_key_down(cx.listener(|app, event, win, cx| {
+            if !app.capturing_shortcut() {
+                density::handle(app.profile.path(), event, win, cx, app.lang, &mut app.error);
+            }
+        }));
+        root.on_key_down(cx.listener(Self::key))
             .relative()
             .size_full()
             .overflow_hidden()
@@ -511,6 +534,10 @@ fn windows_test_app_id(exe: &std::path::Path) -> String {
 }
 
 fn main() -> anyhow::Result<()> {
+    #[cfg(all(windows, feature = "installed", not(feature = "test-channel")))]
+    if let Some(result) = updates::stable::installer_action() {
+        return result;
+    }
     #[cfg(all(
         debug_assertions,
         target_os = "macos",
@@ -551,7 +578,13 @@ fn main() -> anyhow::Result<()> {
         return result;
     }
     let mut request = profile::Launch::parse(std::env::args().skip(1))?;
+    #[cfg(target_os = "macos")]
+    erase::wait_for_relaunch_parent();
     let first = request.first_frame();
+    #[cfg(target_os = "macos")]
+    if first.is_err() && request.reopen_owner() {
+        return Ok(());
+    }
     let app = gpui_platform::application();
     let launch = unlock::prepare(request, first, app.background_executor());
     #[cfg(all(windows, feature = "test-channel"))]
@@ -571,6 +604,19 @@ fn main() -> anyhow::Result<()> {
     };
     #[cfg(not(all(windows, feature = "test-channel")))]
     let app_id = profile::APP_ID;
+    #[cfg(all(windows, feature = "installed", not(feature = "test-channel")))]
+    let _taskbar = if updates::stable::registered().unwrap_or(false) {
+        resona_platform::Surface::bind_taskbar(
+            &std::env::current_exe()?,
+            app_id,
+            profile::PRODUCT,
+            include_bytes!("../art/tray.png"),
+            include_bytes!("../art/active.png"),
+        )
+        .ok()
+    } else {
+        None
+    };
     app.run(move |cx| {
         cx.set_app_identity(app_id.as_ref(), profile::PRODUCT);
         style::init_fonts(cx);

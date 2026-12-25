@@ -174,9 +174,11 @@ fn reminders_ignore_noise_and_rearm_after_confirmation() {
     recorder.tick(700000.0, 5);
     recorder.keep();
     recorder.tick(800000.0, 5);
-    recorder.push(Mic, 800000.0, &[1028; 3200]).unwrap();
+    recorder
+        .push(Mic, 800000.0, &phrase("ru")[..16000])
+        .unwrap();
     assert_eq!(recorder.tick(1000001.0, 5).quiet, None);
-    assert_eq!(recorder.tick(1100000.0, 5).quiet, Some(5));
+    assert_eq!(recorder.tick(1101000.0, 5).quiet, Some(5));
 }
 
 #[test]
@@ -187,7 +189,9 @@ fn all_meeting_reminders_keep_recording_until_a_response() {
         for channel in [Mic, System] {
             let mut recorder = Recorder::new(Kind::Meeting, true);
             assert_eq!(recorder.tick(signal, minutes).quiet, None);
-            recorder.push(channel, signal, &[15500; 1600]).unwrap();
+            recorder
+                .push(channel, signal, &phrase("ru")[..16000])
+                .unwrap();
             let tick = recorder.tick(period, minutes);
             let levels = |state: &resona_audio::CaptureState| match channel {
                 Mic => (state.mic, state.system),
@@ -195,8 +199,8 @@ fn all_meeting_reminders_keep_recording_until_a_response() {
             };
             assert_eq!(tick.quiet, None);
             assert_eq!(levels(&tick), (1., 0.));
-            let due = signal + period;
-            let before = recorder.tick(due - 1., minutes);
+            let due = signal + 1000. + period;
+            let before = recorder.tick(signal + period - 1., minutes);
             assert_eq!(levels(&before), (0.55, 0.));
             assert_eq!(before.quiet, None);
             assert_eq!(recorder.tick(due, minutes).quiet, Some(minutes));
@@ -278,4 +282,93 @@ fn bundled_ffmpeg_ingests_synthetic_wave_and_allows_cancellation() {
         resona_audio::import::ingest(&bin, &file, &AtomicBool::new(true), |_, _| unreachable!()),
         Err(Error::Canceled)
     ));
+}
+
+fn phrase(locale: &str) -> Vec<i16> {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    use std::io::Read;
+    let data: serde_json::Value =
+        serde_json::from_slice(include_bytes!("../../../../assets/voice-test.json")).unwrap();
+    let compressed = STANDARD.decode(data[locale].as_str().unwrap()).unwrap();
+    let mut pcm = vec![];
+    flate2::read::GzDecoder::new(&compressed[..])
+        .read_to_end(&mut pcm)
+        .unwrap();
+    pcm.chunks_exact(2)
+        .map(|p| i16::from_le_bytes([p[0], p[1]]))
+        .collect()
+}
+
+#[test]
+fn isolated_events_cannot_postpone_the_meeting_prompt() {
+    // Reuse a loud fragment of the existing phrase as a short event.
+    // Even actual phonation for 100 ms should not buy another five minutes.
+    let voice = phrase("ru");
+    let mut r = Recorder::new(Kind::Meeting, true);
+    for at in [60_000., 120_000., 180_000., 240_000., 299_000.] {
+        r.tick(at, 5);
+        r.push(Mic, at, &voice[3200..4800]).unwrap();
+        r.push(System, at, &voice[3200..4800]).unwrap();
+    }
+    assert_eq!(r.tick(300_000., 5).quiet, Some(5));
+}
+
+#[test]
+fn quiet_remote_phrase_without_mic_still_restarts_timer() {
+    let mut r = Recorder::new(Kind::Meeting, false);
+    let voice = phrase("en").into_iter().map(|x| x / 80).collect::<Vec<_>>();
+    for (n, packet) in voice.chunks(160).enumerate() {
+        let at = 295_000. + n as f64 * 10.;
+        r.tick(at, 5);
+        r.push(System, at, packet).unwrap();
+    }
+    assert_eq!(r.tick(300_000., 5).quiet, None);
+}
+
+#[test]
+fn reminder_uses_independent_tracks_and_never_changes_pcm() {
+    let source = phrase("ru");
+    for channel in [Mic, System] {
+        for size in [117, 640, 3200, 16000] {
+            let mut r = Recorder::new(Kind::Meeting, channel == Mic);
+            let mut stored = Vec::new();
+            for (i, p) in source.chunks(size).enumerate() {
+                let t = 115_000. + (i * size) as f64 / 16.;
+                r.tick(t, 2);
+                stored.extend(r.push(channel, t, p).unwrap());
+            }
+            assert_eq!(r.tick(120_000., 2).quiet, None);
+            assert_eq!(r.tick(239_000., 2).quiet, Some(2));
+            stored.extend(r.finish(true).chunks);
+            assert_eq!(
+                stored.into_iter().flat_map(|c| c.pcm).collect::<Vec<_>>(),
+                source
+            );
+        }
+    }
+    let mut r = Recorder::new(Kind::Meeting, false);
+    r.push(Mic, 115_000., &source).unwrap();
+    assert_eq!(r.tick(120_000., 2).quiet, Some(2));
+    assert_eq!(r.tick(120_100., 0).quiet, None);
+    r.toggle_pause(120_100.);
+    assert_eq!(r.tick(600_000., 2).quiet, None);
+    r.toggle_pause(600_000.);
+    assert_eq!(r.tick(719_999., 2).quiet, None);
+    assert_eq!(r.tick(720_000., 2).quiet, Some(2));
+    r.keep();
+    assert_eq!(r.tick(839_999., 2).quiet, None);
+    assert_eq!(r.tick(840_000., 2).quiet, Some(2));
+    assert_eq!(Recorder::new(Kind::Meeting, true).tick(1., 2).quiet, None);
+}
+
+#[test]
+fn steady_or_intermittent_system_sound_is_not_remote_speech() {
+    let mut r = Recorder::new(Kind::Meeting, false);
+    // A repeating, constant-level notification sample taken from the fixture.
+    let voice = phrase("en");
+    for i in 0..50 {
+        r.push(System, 117_000. + i as f64 * 40., &voice[1920..2560])
+            .unwrap();
+    }
+    assert_eq!(r.tick(120_000., 2).quiet, Some(2));
 }

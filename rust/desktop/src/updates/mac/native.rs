@@ -6,6 +6,7 @@ use super::signed_identity;
 use super::{Identity, replace_and_reopen, request, same_upgrade};
 use crate::profile::VERSION;
 use anyhow::{Result, bail, ensure};
+use gpui::AppContext as _;
 use resona_platform::mac_update::{Installation, Product};
 use semver::Version;
 use std::{
@@ -332,41 +333,84 @@ fn reopen_original(app: &Path) -> Result<()> {
     Ok(())
 }
 
-// Launch Services owns the actual launch and all system consent dialogs.
-// -W keeps the open process alive until the app quits. If consent is still
-// pending at the deadline, leave both bundles in place rather than swapping
-// a potentially running application out from underneath the user.
+// Ask Launch Services only whether it accepted the launch. Waiting for the
+// lifetime of the first process (-W) incorrectly rolled back a successful
+// import when Resona relaunched itself under a new PID.
 fn launch_update(app: &Path, token: &str, receipt: &Path, version: &Version) -> Result<bool> {
-    let mut launch = Command::new("/usr/bin/open")
+    let launch = Command::new("/usr/bin/open")
         .env_clear()
         .env("PATH", "/usr/bin:/usr/sbin:/bin:/sbin")
-        .args(["-n", "-W", "--env", &format!("{RECEIPT}={token}")])
+        .args(["-n", "--env", &format!("{RECEIPT}={token}")])
         .arg(app)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()?;
+    wait_for_launch(launch, receipt, version, LIMIT)
+}
+
+fn wait_for_launch(
+    launch: Child,
+    receipt: &Path,
+    version: &Version,
+    limit: Duration,
+) -> Result<bool> {
+    let mut launch = Some(launch);
     let start = Instant::now();
     loop {
         let ready = receipt
             .symlink_metadata()
             .is_ok_and(|m| m.is_file() && m.len() <= 64)
             && fs::read_to_string(receipt).is_ok_and(|s| s == version.to_string());
-        if ready || start.elapsed() >= LIMIT {
-            // This child is only the wait utility, never the application.
-            let _ = launch.kill();
-            let _ = launch.wait();
+        if ready || start.elapsed() >= limit {
+            if let Some(mut pending) = launch {
+                // This child is the launcher, never the application.
+                let _ = pending.kill();
+                let _ = pending.wait();
+            }
             // An unremovable receipt is a cleanup problem, never a reason to
             // roll back over the live replacement.
             return Ok(ready && fs::remove_file(receipt).is_ok());
         }
-        match launch.try_wait() {
-            Ok(Some(_)) => bail!("The replacement closed before confirming launch"),
-            Err(_) => return Ok(false),
-            Ok(None) => (),
+        if let Some(pending) = launch.as_mut() {
+            match pending.try_wait() {
+                Ok(Some(status)) if status.success() => launch = None,
+                Ok(Some(status)) if status.code().is_some() => {
+                    bail!("Launch Services refused the update")
+                }
+                Ok(Some(_)) | Err(_) => return Ok(false),
+                Ok(None) => (),
+            }
         }
         thread::sleep(Duration::from_millis(100));
     }
+}
+
+#[cfg(test)]
+#[test]
+fn accepted_launch_waits_for_receipt_and_never_undoes_a_relaunch() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let path = temp.path().join("started");
+    let version = Version::new(0, 3, 3);
+    let accepted = || Command::new("/usr/bin/true").spawn();
+    let timeout = Duration::from_millis(350);
+    assert!(!wait_for_launch(accepted()?, &path, &version, timeout)?);
+    let file = path.clone();
+    let writer = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(170));
+        fs::write(file, "0.3.3")
+    });
+    assert!(wait_for_launch(
+        accepted()?,
+        &path,
+        &version,
+        Duration::from_secs(3)
+    )?);
+    writer.join().unwrap()?;
+    assert!(!path.exists());
+    let rejected = Command::new("/usr/bin/false").spawn()?;
+    assert!(wait_for_launch(rejected, &path, &version, timeout).is_err());
+    Ok(())
 }
 
 // Only a randomly named, private sibling containing the previous bundle can
@@ -377,17 +421,22 @@ pub(crate) fn confirm_launch(win: &mut gpui::Window) {
     // An idle welcome screen may not produce a second display-link tick.
     // Defer within this window so closing it cancels the acknowledgement.
     win.on_next_frame(move |win, cx| {
-        win.defer(cx, move |_, _| {
-            let Ok(app) = Installation::current(PRODUCT) else {
-                return;
-            };
-            let Ok(pair) = app.transaction(&token) else {
-                return;
-            };
-            let path = pair.staged().with_file_name("started");
-            if let Ok(mut file) = fs::File::create_new(path) {
-                let _ = file.write_all(VERSION.as_bytes());
-            }
+        win.defer(cx, move |_, cx| {
+            cx.background_spawn(async move {
+                let _ = Installation::acknowledge_launch(
+                    PRODUCT,
+                    &token,
+                    VERSION,
+                    |running, installed| {
+                        let Ok(live) = identity(running) else {
+                            return false;
+                        };
+                        live.version.to_string() == VERSION
+                            && identity(installed).is_ok_and(|target| target == live)
+                    },
+                );
+            })
+            .detach();
         });
     });
 }

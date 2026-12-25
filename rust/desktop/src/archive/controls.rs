@@ -283,23 +283,22 @@ impl Resona {
                     }),
             )
             .child(
-                self.switch_control(
-                    id,
-                    if matches!(setting, Setting::Audio) {
-                        l.t("Включать аудио", "Include audio")
-                    } else {
-                        label
-                    },
-                    on,
-                )
-                .when(self.archive.busy(), |d| {
-                    d.opacity(0.55).cursor_default().tab_stop(false)
-                })
-                .when(!self.archive.busy(), |d| {
-                    d.on_click(
-                        cx.listener(move |app, _, _, cx| app.change_archive(setting, !on, cx)),
+                self.palette
+                    .switch_face(
+                        id,
+                        if matches!(setting, Setting::Audio) {
+                            l.t("Включать аудио", "Include audio")
+                        } else {
+                            label
+                        },
+                        on,
+                        !self.archive.busy(),
                     )
-                }),
+                    .when(!self.archive.busy(), |d| {
+                        d.on_click(
+                            cx.listener(move |app, _, _, cx| app.change_archive(setting, !on, cx)),
+                        )
+                    }),
             );
         self.appearance.observe(id, row)
     }
@@ -598,6 +597,16 @@ impl Resona {
                 .child(label)
         };
         let title = l.t("Синхронизация", "Sync");
+        #[cfg(target_os = "macos")]
+        if self.storage.busy() {
+            return self.settings_section(
+                title,
+                Some(l.t(
+                    "Синхронизация приостановлена, пока Resona работает с библиотекой.",
+                    "Sync is paused while Resona updates the library.",
+                )),
+            );
+        }
         if self.profile.using_original() || lib.is_preview() || !lib.is_writable() {
             return self.settings_section(
                 title,

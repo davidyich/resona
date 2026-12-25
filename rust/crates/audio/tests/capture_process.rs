@@ -37,6 +37,35 @@ fn exercise() -> Result<()> {
     assert_eq!(apps.len(), 2);
     let devices = query::microphones(&exe)?;
     assert_eq!(devices[0].name, "Студия");
+    // Distinct fixture packets identify the actual capture argument selected.
+    // Reopen the headset after the alternative, including a failed switch.
+    assert_eq!(
+        query::Microphone::playback_risk(&devices, ""),
+        Some(query::Playback::Limited)
+    );
+    for (device, value) in [
+        ("az100", 111),
+        ("USB mic", 222),
+        ("le-stereo", 333),
+        ("az100", 111),
+    ] {
+        let input = Input {
+            mic: true,
+            mic_id: device.into(),
+            ..Default::default()
+        };
+        let mut note = Capture::start(&exe, Kind::Note, input)?;
+        assert!(matches!(event(&mut note)?, Event::Ready { has_mic: true }));
+        assert_eq!(audio(&mut note, Channel::Mic, value)?, 0.);
+        note.switch(Input {
+            mic: true,
+            mic_id: "missing".into(),
+            ..Default::default()
+        })?;
+        assert!(matches!(event(&mut note)?,Event::SwitchFailed(msg) if msg=="Missing"));
+        note.stop();
+        assert!(matches!(event(&mut note)?, Event::Closed));
+    }
     let probe = query::probe(&exe, query::Source::Both, &devices[0].id)?;
     assert!(!probe.mic && !probe.mic_signal && probe.system && probe.system_signal);
 
@@ -129,9 +158,11 @@ fn fixture(args: &[&str]) {
         ["list"] => {
             send(json!({"type":"apps","apps":[{"name":"Call","pid":10},{"name":"Call","pid":20}]}))
         }
-        ["microphones"] => {
-            send(json!({"type":"microphones","devices":[{"id":"USB mic","name":"Студия"}]}))
-        }
+        ["microphones"] => send(
+            json!({"type":"microphones","devices":[{"id":"USB mic","name":"Студия"},
+                {"id":"az100","name":"Technics EAH-AZ100","isDefault":true,"playback":"limited"},
+                {"id":"le-stereo","name":"Technics EAH-AZ100","playback":"stereo"}]}),
+        ),
         ["probe", "both", "0", "USB mic"] => {
             send(json!({"type":"error","message":"Missing"}));
             send(
@@ -156,6 +187,9 @@ fn fixture(args: &[&str]) {
                     packet(Channel::System, 0., 303);
                 }
                 ("system", ["0"]) => packet(Channel::System, 0., 404),
+                ("mic", ["0", "az100"]) => packet(Channel::Mic, 0., 111),
+                ("mic", ["0", "USB mic"]) => packet(Channel::Mic, 0., 222),
+                ("mic", ["0", "le-stereo"]) => packet(Channel::Mic, 0., 333),
                 ("mic", ["0"]) => packet(Channel::Mic, 0., -202),
                 _ => panic!("unexpected capture arguments"),
             }

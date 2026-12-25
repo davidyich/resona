@@ -633,15 +633,12 @@ impl Resona {
                 .children(rows.into_iter().map(|task| self.task_card(task, stage, cx)));
             content = content.child(group);
         }
-        if selected.is_empty() && !board {
+        let empty = selected.is_empty() && !board;
+        if empty {
             content = content.child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .justify_center()
+                self.appearance
+                    .observe("empty-tasks", crate::workspace::empty_state())
                     .gap(px(15.))
-                    .size_full()
                     .child(icon(include_bytes!("../art/ListTodo.svg"), 30.).text_color(p.muted))
                     .child(
                         div()
@@ -660,7 +657,14 @@ impl Resona {
             .min_w_0()
             .px(inset)
             .pt(px(12.))
-            .pb(px(88.))
+            .pb(if !empty {
+                px(88.)
+            } else if self.dock_visible() {
+                self.dock_clearance
+            } else {
+                // The workspace already reserves the status bar.
+                px(0.)
+            })
             .child(tools)
             .children(
                 self.space_agenda(state.spaces.tags(), cx)

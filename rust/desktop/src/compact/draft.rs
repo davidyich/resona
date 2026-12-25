@@ -108,7 +108,7 @@ impl RenderOnce for DraftViewport {
                             .flex_none()
                             .min_w_0()
                             .min_h(super::recording::RECORDING_CONTROL)
-                            .px(px(8.))
+                            .px(px(if self.floating { 8. } else { 0. }))
                             .py(px(5.))
                             .mb(px(4.))
                             .font_weight(FontWeight::SEMIBOLD)
@@ -120,7 +120,7 @@ impl RenderOnce for DraftViewport {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .px(px(8.))
+                            .px(px(if self.floating { 8. } else { 0. }))
                             .py(px(5.))
                             .text_size(px(13.))
                             .line_height(px(22.))
@@ -270,6 +270,7 @@ impl Resona {
             id: id.into(),
             kind,
             sample: None,
+            awaiting_continue: false,
             mic: [0.; super::METER_SAMPLES],
             system: [0.; super::METER_SAMPLES],
             title,

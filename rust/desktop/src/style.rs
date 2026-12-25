@@ -628,15 +628,7 @@ impl Palette {
                     .child(icon(include_bytes!("../art/Minus.svg"), 14.).text_color(self.muted))
                     .on_click(|_, win, _| win.minimize_window()),
             )
-            .child(
-                self.icon_button(
-                    "zoom",
-                    lang.t("Развернуть или восстановить", "Maximize or restore"),
-                )
-                .size(px(32.))
-                .child(icon(include_bytes!("../art/Maximize2.svg"), 14.).text_color(self.muted))
-                .on_click(|_, win, _| win.zoom_window()),
-            )
+            .child(WindowSizeButton(self, lang))
             .child(
                 self.control("close", close_label)
                     .tooltip(crate::appearance::hint(close_label, self))
@@ -670,6 +662,37 @@ impl Palette {
                 FontWeight::MEDIUM
             })
             .child("Resona")
+    }
+}
+
+// Query the live window while rendering. Double-clicking the title, snapping
+// and system keyboard shortcuts can change its state without using the button.
+#[derive(IntoElement)]
+struct WindowSizeButton(Palette, Language);
+
+impl RenderOnce for WindowSizeButton {
+    fn render(self, win: &mut Window, _: &mut App) -> impl IntoElement {
+        let Self(p, lang) = self;
+        let (label, art) = if win.is_maximized() {
+            (
+                lang.t("Восстановить", "Restore"),
+                include_bytes!("../art/WindowRestore.svg").as_slice(),
+            )
+        } else {
+            (
+                lang.t("Развернуть", "Maximize"),
+                include_bytes!("../art/WindowMaximize.svg").as_slice(),
+            )
+        };
+        p.icon_button("zoom", label)
+            .size(px(32.))
+            .child(icon(art, 14.).text_color(p.muted))
+            .on_click(|_, win, _| {
+                #[cfg(windows)]
+                resona_platform::toggle_maximize(win);
+                #[cfg(not(windows))]
+                win.zoom_window();
+            })
     }
 }
 

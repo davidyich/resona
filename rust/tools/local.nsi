@@ -3,14 +3,21 @@
 !include "x64.nsh"
 !include "FileFunc.nsh"
 !define APP_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCT} GPUI"
+!if "${CHANNEL}" == "Stable"
+  !define DISPLAY "${PRODUCT}"
+  !define FOLDER "${PRODUCT} Desktop"
+!else
+  !define DISPLAY "${PRODUCT} (GPUI)"
+  !define FOLDER "${PRODUCT} GPUI"
+!endif
 !define APP_LINK "$SMPROGRAMS\${PRODUCT} (GPUI).lnk"
 Var UpdateMode
 Var RegisterApp
 Unicode True
 RequestExecutionLevel user
-Name "${PRODUCT} (GPUI)"
+Name "${DISPLAY}"
 OutFile "${PACKAGE}"
-InstallDir "$LOCALAPPDATA\Programs\${PRODUCT} GPUI"
+InstallDir "$LOCALAPPDATA\Programs\${FOLDER}"
 InstallDirRegKey HKCU "${APP_KEY}" "InstallLocation"
 Icon "${ICON}"
 UninstallIcon "${ICON}"
@@ -29,8 +36,8 @@ ShowUninstDetails show
 
 LangString CloseApp ${LANG_ENGLISH} "Close ${PRODUCT}, including from the notification area, and click Retry."
 LangString CloseApp ${LANG_RUSSIAN} "Закройте ${PRODUCT}, в том числе через значок в области уведомлений, и нажмите «Повторить»."
-LangString InvalidDirectory ${LANG_ENGLISH} "Choose an empty directory or an existing ${PRODUCT} GPUI installation."
-LangString InvalidDirectory ${LANG_RUSSIAN} "Выберите пустую папку или папку установленной ${PRODUCT} GPUI."
+LangString InvalidDirectory ${LANG_ENGLISH} "Choose an empty directory or an existing ${DISPLAY} installation."
+LangString InvalidDirectory ${LANG_RUSSIAN} "Выберите пустую папку или папку установленной ${DISPLAY}."
 LangString SetupFailed ${LANG_ENGLISH} "Setup could not complete. Run the installer again to repair this installation."
 LangString SetupFailed ${LANG_RUSSIAN} "Не удалось завершить установку. Запустите установщик снова, чтобы восстановить приложение."
 LangString LaunchFailed ${LANG_ENGLISH} "Could not open ${PRODUCT}. Try opening it from the Start menu."
@@ -77,6 +84,35 @@ Section
   ${IfNot} ${RunningX64}
     Abort
   ${EndIf}
+!if "${CHANNEL}" == "Stable"
+  ; A native update may only return to its own directory. A normal
+  ; Electron launch has no /UPDATE and must never overlay Electron.
+  IfFileExists "$INSTDIR\.gpui-Test" refuse
+  IfFileExists "$INSTDIR\Uninstall Resona.exe" refuse
+  IfFileExists "$INSTDIR\resources\app\package.json" refuse
+  System::Call 'kernel32::GetFileAttributesW(w "$INSTDIR") i.r0'
+  ${If} $0 != -1
+    IntOp $0 $0 & 0x400
+    StrCmp $0 0 +2
+    Goto refuse
+  ${EndIf}
+  ${If} $RegisterApp == 1
+    ReadRegStr $0 HKCU "${APP_KEY}" "InstallLocation"
+    ${If} $0 != ""
+      StrCmp $0 "$INSTDIR" 0 refuse
+      ReadRegStr $0 HKCU "${APP_KEY}" "UninstallString"
+      StrCmp $0 '"$INSTDIR\Uninstall.exe"' 0 refuse
+      ReadRegStr $0 HKCU "${APP_KEY}" "DisplayName"
+      StrCmp $0 "Resona (GPUI)" +2
+      StrCmp $0 "Resona" 0 refuse
+    ${Else}
+      ClearErrors
+      EnumRegValue $0 HKCU "${APP_KEY}" 0
+      IfErrors +2
+      Goto refuse
+    ${EndIf}
+  ${EndIf}
+!endif
   ; Local packages have independent identities. Never overlay an Electron
   ; install, an unrelated directory or the opposite channel.
   IfFileExists "$INSTDIR\.gpui-${CHANNEL}" existing
@@ -101,6 +137,13 @@ Section
   Goto install
 
   existing:
+!if "${CHANNEL}" == "Stable"
+  IfFileExists "$INSTDIR\Uninstall.exe" 0 refuse
+  IfFileExists "$INSTDIR\build.json" 0 refuse
+  IfFileExists "$INSTDIR\resona-cli.exe" 0 refuse
+  IfFileExists "$INSTDIR\.resona-installed" 0 +2
+  StrCmp $RegisterApp 0 refuse
+!endif
   ; Poll the selected executable rather than terminating processes by name.
   StrCpy $2 0
   wait_for_exit:
@@ -136,9 +179,17 @@ Section
   IfErrors failed
   StrCmp $RegisterApp 0 complete
 
+!if "${CHANNEL}" == "Stable"
+  FileOpen $0 "$INSTDIR\.resona-installed" w
+  IfErrors failed
+  FileWrite $0 "${VERSION}"
+  FileClose $0
+  IfErrors failed
+!else
   CreateShortCut "${APP_LINK}" "$INSTDIR\resona.exe" "" "$INSTDIR\resona.exe" 0
+!endif
   WriteRegStr HKCU "${APP_KEY}" "InstallLocation" "$INSTDIR"
-  WriteRegStr HKCU "${APP_KEY}" "DisplayName" "${PRODUCT} (GPUI)"
+  WriteRegStr HKCU "${APP_KEY}" "DisplayName" "${DISPLAY}"
   WriteRegStr HKCU "${APP_KEY}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKCU "${APP_KEY}" "DisplayIcon" "$INSTDIR\resona.exe"
   WriteRegStr HKCU "${APP_KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
@@ -146,6 +197,12 @@ Section
   WriteRegDWORD HKCU "${APP_KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${APP_KEY}" "NoRepair" 1
   IfErrors failed
+!if "${CHANNEL}" == "Stable"
+  ExecWait '"$INSTDIR\resona.exe" --setup-links' $0
+  IfErrors failed
+  StrCmp $0 0 +2
+  Goto failed
+!endif
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
   Goto complete
 
@@ -171,6 +228,18 @@ Section "Uninstall"
   MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(CloseApp)" IDRETRY uninstall
   Abort
   remove_files:
+!if "${CHANNEL}" == "Stable"
+  IfFileExists "$INSTDIR\.resona-installed" 0 unregistered
+  ReadRegStr $0 HKCU "${APP_KEY}" "InstallLocation"
+  StrCmp $0 "$INSTDIR" 0 unregistered
+  ClearErrors
+  ExecWait '"$INSTDIR\resona.exe" --remove-links' $0
+  IfErrors 0 +2
+  Abort
+  StrCmp $0 0 +2
+  Abort
+  unregistered:
+!endif
   ClearErrors
   !include "${MANIFEST}\uninstall.nsh"
   ${If} ${Errors}
@@ -178,10 +247,27 @@ Section "Uninstall"
   ${EndIf}
   ReadRegStr $0 HKCU "${APP_KEY}" "InstallLocation"
   ${If} $0 == $INSTDIR
+!if "${CHANNEL}" == "Stable"
+    IfFileExists "$INSTDIR\.resona-installed" 0 skip_registration
+    DeleteRegValue HKCU "${APP_KEY}" "InstallLocation"
+    DeleteRegValue HKCU "${APP_KEY}" "DisplayName"
+    DeleteRegValue HKCU "${APP_KEY}" "DisplayVersion"
+    DeleteRegValue HKCU "${APP_KEY}" "DisplayIcon"
+    DeleteRegValue HKCU "${APP_KEY}" "UninstallString"
+    DeleteRegValue HKCU "${APP_KEY}" "QuietUninstallString"
+    DeleteRegValue HKCU "${APP_KEY}" "NoModify"
+    DeleteRegValue HKCU "${APP_KEY}" "NoRepair"
+    DeleteRegKey /ifempty HKCU "${APP_KEY}"
+    skip_registration:
+!else
     Delete "${APP_LINK}"
     DeleteRegKey HKCU "${APP_KEY}"
+!endif
     System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
   ${EndIf}
+!if "${CHANNEL}" == "Stable"
+  Delete "$INSTDIR\.resona-installed"
+!endif
   Delete "$INSTDIR\.gpui-${CHANNEL}"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"

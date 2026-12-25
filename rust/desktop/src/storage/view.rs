@@ -88,7 +88,12 @@ impl Resona {
         };
         let narrow = self.main_width() < px(486.);
         let open = l.t("Открыть", "Open");
-        let change = l.t("Изменить…", "Change…");
+        let manage = !cfg!(feature = "test-channel");
+        let change = if manage {
+            l.t("Управлять…", "Manage…")
+        } else {
+            l.t("Изменить…", "Change…")
+        };
         let title = if original {
             l.t("Папка основной Resona", "Original Resona folder")
         } else {
@@ -120,6 +125,17 @@ impl Resona {
                                     .font_weight(FontWeight::MEDIUM)
                                     .child(folder_label(&folder)),
                             )
+                            .when_some(
+                                self.profile.copy_date(&folder).filter(|_| !manage),
+                                |row, date| {
+                                    row.child(div().text_size(px(13.)).text_color(p.muted).child(
+                                        format!(
+                                            "{} · {date}",
+                                            l.t("Текущая копия", "Current copy")
+                                        ),
+                                    ))
+                                },
+                            )
                             .child(hint(description)),
                     )
                     .child(
@@ -146,12 +162,16 @@ impl Resona {
                                         .px(px(10.))
                                         .map(|button| self.setting_field(button))
                                         .child(change)
-                                        .when(!available, |s| {
+                                        .when(!manage && !available, |s| {
                                             s.opacity(0.5).cursor_default().tab_stop(false)
                                         })
-                                        .when(available, |s| {
-                                            s.on_click(cx.listener(|app, _, _, cx| {
-                                                app.choose_storage_folder(cx)
+                                        .when(manage || available, |s| {
+                                            s.on_click(cx.listener(move |app, _, _, cx| {
+                                                if manage {
+                                                    app.open_library_manager(cx)
+                                                } else {
+                                                    app.choose_storage_folder(cx)
+                                                }
                                             }))
                                         }),
                                 )
@@ -170,84 +190,8 @@ impl Resona {
         if original {
             return self.settings_section(title, None).child(settings);
         }
-        let import = l.t("Импортировать…", "Import…");
-        settings = settings.child(
-            self.display_group()
-                .flex_row()
-                .gap(px(10.))
-                .when(narrow, |v| v.flex_col())
-                .when(!narrow, |v| v.items_center())
-                .child(
-                    div()
-                        .flex_1()
-                        .font_weight(FontWeight::MEDIUM)
-                        .child(l.t("Библиотека Resona 0.2.5", "Resona 0.2.5 library")),
-                )
-                .child(
-                    self.setting_field(
-                        p.setting_button("import-library", import)
-                            .h(px(ACTION_HEIGHT))
-                            .px(px(10.))
-                            .child(import),
-                    )
-                    .flex_none()
-                    .when(!available, |b| {
-                        b.opacity(0.5).cursor_default().tab_stop(false)
-                    })
-                    .when(available, |b| {
-                        b.on_click(cx.listener(|app, _, _, cx| app.begin_library_import(cx)))
-                    }),
-                ),
-        );
-        for (index, previous) in self.profile.library_history().iter().enumerate() {
-            let previous = previous.to_owned();
-            let change = l.t("Переключить…", "Switch…");
-            settings = settings.child(
-                self.display_group()
-                    .flex_row()
-                    .gap(px(10.))
-                    .when(narrow, |v| v.flex_col())
-                    .when(!narrow, |v| v.items_center())
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .gap(px(1.))
-                            .child(div().font_weight(FontWeight::MEDIUM).child(if index == 0 {
-                                l.t("Предыдущая библиотека", "Previous library")
-                            } else {
-                                l.t("Ранее открытая библиотека", "Earlier library")
-                            }))
-                            .child(
-                                div()
-                                    .text_size(px(12.))
-                                    .line_height(px(18.))
-                                    .text_color(p.muted)
-                                    .child(folder_label(&previous)),
-                            ),
-                    )
-                    .child(
-                        self.setting_field(
-                            p.setting_button(("switch-previous-library", index), change)
-                                .h(px(ACTION_HEIGHT))
-                                .px(px(10.))
-                                .child(change),
-                        )
-                        .flex_none()
-                        .when(!available, |b| {
-                            b.opacity(0.5).cursor_default().tab_stop(false)
-                        })
-                        .when(available, |b| {
-                            b.on_click(cx.listener(move |app, _, _, cx| {
-                                app.storage.dialog = Some(Operation::Previous(previous.clone()));
-                                app.storage.error = None;
-                                cx.notify();
-                            }))
-                        }),
-                    ),
-            );
+        if !manage {
+            settings = self.inline_library_history(settings, narrow, available, cx);
         }
         if lib.transcript_error() {
             settings=settings.child(hint(l.t("Часть TXT-файлов не удалось обновить. Проверьте права на папку и файлы с именем transcript.txt. Оригиналы доступны в Resona.","Some TXT copies could not be updated. Check folder permissions and existing transcript.txt files. The originals are available in Resona.")));
@@ -255,7 +199,9 @@ impl Resona {
         if lib.markdown_error() && !encrypted {
             settings=settings.child(hint(l.t("Изменения сохранены в библиотеке. Не удалось обновить файлы в папке Objects.","Changes were saved in the library. Files in the Objects folder could not be updated.")));
         }
-        let status = if recovered {
+        let status = if recovered && cfg!(target_os = "macos") {
+            l.t("Библиотека открыта. Сохраните доступ в Связке ключей, чтобы эта копия открывалась независимо от прежней Resona.", "Library unlocked. Save access in Keychain to open this copy independently of the previous Resona app.")
+        } else if recovered {
             l.t("Библиотека открыта с помощью сохранённого пароля. Сохраните его на устройстве для автоматического входа.","You used a saved password. Save it on this device to unlock the library automatically.")
         } else if !encrypted {
             l.t("Записи, настройки и ключи API доступны всем, кто может читать папку библиотеки.","Anyone with access to the library folder can read recordings, settings and API keys.")
@@ -281,9 +227,9 @@ impl Resona {
                     .child(remember),
             )
         } else {
-            self.switch_control("library-encryption", label, encrypted)
+            p.switch_face("library-encryption", label, encrypted, available)
         }
-        .when(!available, |s| {
+        .when(recovered && !available, |s| {
             s.opacity(0.55).cursor_default().tab_stop(false)
         })
         .when(available, |s| {
@@ -376,10 +322,111 @@ impl Resona {
             && self.storage.import_task.is_none()
     }
 
+    fn inline_library_history(
+        &self,
+        mut settings: Div,
+        narrow: bool,
+        available: bool,
+        cx: &Context<Self>,
+    ) -> Div {
+        let p = self.palette;
+        let l = self.lang;
+        let import = l.t("Импортировать…", "Import…");
+        settings = settings.child(
+            self.display_group()
+                .flex_row()
+                .gap(px(10.))
+                .when(narrow, |v| v.flex_col())
+                .when(!narrow, |v| v.items_center())
+                .child(
+                    div()
+                        .flex_1()
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(l.t("Библиотека Resona 0.2.5", "Resona 0.2.5 library")),
+                )
+                .child(
+                    self.setting_field(
+                        p.setting_button("import-library", import)
+                            .h(px(ACTION_HEIGHT))
+                            .px(px(10.))
+                            .child(import),
+                    )
+                    .flex_none()
+                    .when(!available, |b| {
+                        b.opacity(0.5).cursor_default().tab_stop(false)
+                    })
+                    .when(available, |b| {
+                        b.on_click(cx.listener(|app, _, _, cx| app.begin_library_import(cx)))
+                    }),
+                ),
+        );
+        for (index, previous) in self.profile.library_history().iter().enumerate() {
+            let previous = previous.to_owned();
+            let change = l.t("Переключить…", "Switch…");
+            settings = settings.child(
+                self.display_group()
+                    .flex_row()
+                    .gap(px(10.))
+                    .when(narrow, |v| v.flex_col())
+                    .when(!narrow, |v| v.items_center())
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap(px(1.))
+                            .child(div().font_weight(FontWeight::MEDIUM).child(
+                                if let Some(date) = self.profile.copy_date(&previous) {
+                                    format!("{} · {date}", l.t("Копия", "Copy"))
+                                } else if index == 0 {
+                                    l.t("Предыдущая библиотека", "Previous library").to_owned()
+                                } else {
+                                    l.t("Ранее открытая библиотека", "Earlier library")
+                                        .to_owned()
+                                },
+                            ))
+                            .child(
+                                div()
+                                    .text_size(px(12.))
+                                    .line_height(px(18.))
+                                    .text_color(p.muted)
+                                    .child(folder_label(&previous)),
+                            ),
+                    )
+                    .child(
+                        self.setting_field(
+                            p.setting_button(("switch-previous-library", index), change)
+                                .h(px(ACTION_HEIGHT))
+                                .px(px(10.))
+                                .child(change),
+                        )
+                        .flex_none()
+                        .when(!available, |b| {
+                            b.opacity(0.5).cursor_default().tab_stop(false)
+                        })
+                        .when(available, |b| {
+                            b.on_click(cx.listener(move |app, _, _, cx| {
+                                app.storage.dialog = Some(Operation::Previous(previous.clone()));
+                                app.storage.error = None;
+                                cx.notify();
+                            }))
+                        }),
+                    ),
+            );
+        }
+        settings
+    }
+
     fn storage_key(&mut self, event: &KeyDownEvent, win: &mut Window, cx: &mut Context<Self>) {
         let key = &event.keystroke;
         if self.storage.busy() {
             cx.stop_propagation();
+            return;
+        }
+        if self.storage.dialog.is_none() && self.library_manager_key(event, win, cx) {
+            cx.stop_propagation();
+            cx.notify();
             return;
         }
         let done = matches!(self.storage.dialog, Some(Operation::Done));
@@ -438,7 +485,10 @@ impl Resona {
                 }
             }
             "pageup" | "pagedown" => {
-                let scroll = &self.storage.scroll;
+                let scroll = match (&self.storage.manager, &self.storage.dialog) {
+                    (Some(manager), None) => &manager.scroll,
+                    _ => &self.storage.scroll,
+                };
                 let step =
                     scroll.bounds().size.height * if key.key == "pageup" { 0.9 } else { -0.9 };
                 scroll.set_offset(point(
@@ -453,7 +503,10 @@ impl Resona {
     }
 
     pub fn storage_overlay(&self, size: Size<Pixels>, cx: &Context<Self>) -> Option<Div> {
-        let operation = self.storage.dialog.as_ref()?;
+        let Some(operation) = self.storage.dialog.as_ref() else {
+            let manager = self.storage.manager.as_ref()?;
+            return Some(self.storage_backdrop(self.library_manager(manager, size, cx), cx));
+        };
         let p = self.palette;
         let l = self.lang;
         let done = matches!(operation, Operation::Done);
@@ -503,34 +556,7 @@ impl Resona {
                 l.t("Переключить", "Switch"),
             ),
         };
-        let mut dialog = div()
-            .id("storage-dialog")
-            .role(Role::Dialog)
-            .aria_label(heading_text)
-            .w(px(510.).min(size.width - px(36.)))
-            .max_h(size.height - px(36.))
-            .track_focus(&self.storage.root)
-            .tab_group()
-            .tab_stop(false)
-            .capture_key_down(cx.listener(Self::storage_key))
-            .bg(p.card)
-            .shadow(p.floating_shadow())
-            .rounded(px(18.))
-            .p(px(20.))
-            .flex()
-            .flex_col()
-            .gap(px(12.))
-            .text_size(px(14.))
-            .line_height(px(20.))
-            .child(
-                div()
-                    .flex_none()
-                    .text_size(px(16.))
-                    .line_height(px(24.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(heading_text),
-            )
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+        let mut dialog = self.storage_dialog(heading_text, size, 510., cx);
         let mut body = div().flex().flex_col().flex_none().w_full().gap(px(10.));
         let folder = |label: &'static str, path: &Path| {
             div()
@@ -580,15 +606,31 @@ impl Resona {
             }
             Operation::Import(source) => {
                 if self.storage.upgrade.is_some() {
-                    body = body.child(l.t(
+                    if cfg!(target_os = "macos")
+                        && self
+                            .storage
+                            .upgrade
+                            .as_ref()
+                            .is_some_and(|u| u.can_complete)
+                    {
+                        body = body.child(l.t(
+                            "Вы уже работаете с импортированной копией. Чтобы сохранить новые записи и текущее подключение к архиву, выберите «Только настройки и модели».",
+                            "You’re already using an imported copy. Choose “Settings and models only” to keep your new recordings and current archive connection.",
+                        )).child(l.t(
+                            "«Создать копию» заново перенесёт библиотеку из прежней Resona и переключит вас на неё. Добавленные позже записи останутся в текущей папке.",
+                            "“Create copy” imports the previous Resona library again and switches to it. Recordings added later stay in your current folder.",
+                        ));
+                    } else {
+                        body = body.child(l.t(
                         "Закройте прежнюю Resona. Вместе с записями перенесём настройки, скачанные модели, ключи ИИ и токен синхронизации. После перезапуска откроется копия. Если автосинхронизация была включена, она возобновится.",
                         "Quit the previous Resona app. Your copy will include recordings, settings, downloaded models, AI keys and the sync token. It opens after restart. Automatic sync resumes if previously enabled.",
                     ));
-                    if self.can_complete_import() {
-                        body = body.child(l.t(
+                        if self.can_complete_import() {
+                            body = body.child(l.t(
                             "Уже перенесли записи? Выберите «Только настройки и модели», чтобы сохранить новые записи и текущее подключение.",
                             "Already imported? Choose “Settings and models only” to keep your new recordings and current connection.",
                         ));
+                        }
                     }
                 } else {
                     body = body.child(l.t(
@@ -619,10 +661,17 @@ impl Resona {
             }
             Operation::Previous(path) => {
                 body = body
-                    .child(l.t(
-                        "После перезапуска Resona откроет выбранную библиотеку.",
-                        "Resona will open the selected library after restarting.",
-                    ))
+                    .child(if self.storage.manager.is_some() {
+                        l.t(
+                            "После перезапуска Resona откроет выбранную библиотеку с её настройками. Если для неё включена автосинхронизация, обмен с архивом возобновится.",
+                            "After restarting, Resona will open the selected library with its own settings. If automatic sync is on for that library, it will resume.",
+                        )
+                    } else {
+                        l.t(
+                            "После перезапуска Resona откроет выбранную библиотеку.",
+                            "Resona will open the selected library after restarting.",
+                        )
+                    })
                     .child(folder(
                         l.t("Библиотека для открытия", "Library to open"),
                         path,
@@ -690,15 +739,15 @@ impl Resona {
                     .flex_none()
                     .role(Role::Status)
                     .child(l.t(
-                        "Ищем библиотеку Resona 0.2.5…",
-                        "Looking for your Resona 0.2.5 library…",
+                        "Ищем прежнюю библиотеку Resona…",
+                        "Looking for your previous Resona library…",
                     )),
             );
         }
         if matches!(operation, Operation::ChooseImport) && self.storage.error.is_none() {
             dialog = dialog.child(div().flex_none().text_color(p.muted).child(l.t(
-                "Выберите папку библиотеки Resona 0.2.5 или папку её профиля.",
-                "Choose your Resona 0.2.5 library folder or its profile folder.",
+                "Выберите папку библиотеки или профиля Resona.",
+                "Choose your Resona library or profile folder.",
             )));
         }
         if let Some(field) = self.storage.password.as_ref() {
@@ -844,34 +893,71 @@ impl Resona {
                     }),
                 )
             });
-        Some(
-            div()
-                .absolute()
-                .inset_0()
-                .occlude()
-                .bg(self.palette.scrim())
-                .map(crate::motion::shade)
-                .flex()
-                .items_center()
-                .justify_center()
-                .p(px(18.))
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|app, _, _, cx| {
-                        app.storage.dismiss();
-                        cx.stop_propagation();
-                        cx.notify()
-                    }),
-                )
-                .child(
-                    self.palette
-                        .enter("storage-dialog", dialog.child(controls), 200),
-                ),
-        )
+        Some(self.storage_backdrop(dialog.child(controls), cx))
+    }
+
+    pub(super) fn storage_dialog(
+        &self,
+        heading_text: &'static str,
+        size: Size<Pixels>,
+        width: f32,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
+        let p = self.palette;
+        div()
+            .id("storage-dialog")
+            .role(Role::Dialog)
+            .aria_label(heading_text)
+            .w(px(width).min(size.width - px(36.)))
+            .max_h(size.height - px(36.))
+            .track_focus(&self.storage.root)
+            .tab_group()
+            .tab_stop(false)
+            .capture_key_down(cx.listener(Self::storage_key))
+            .bg(p.card)
+            .shadow(p.floating_shadow())
+            .rounded(px(18.))
+            .p(px(20.))
+            .flex()
+            .flex_col()
+            .gap(px(12.))
+            .text_size(px(14.))
+            .line_height(px(20.))
+            .child(
+                div()
+                    .flex_none()
+                    .text_size(px(16.))
+                    .line_height(px(24.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(heading_text),
+            )
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+    }
+
+    fn storage_backdrop(&self, dialog: Stateful<Div>, cx: &Context<Self>) -> Div {
+        div()
+            .absolute()
+            .inset_0()
+            .occlude()
+            .bg(self.palette.scrim())
+            .map(crate::motion::shade)
+            .flex()
+            .items_center()
+            .justify_center()
+            .p(px(18.))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|app, _, _, cx| {
+                    app.storage.dismiss();
+                    cx.stop_propagation();
+                    cx.notify()
+                }),
+            )
+            .child(self.palette.enter("storage-dialog", dialog, 200))
     }
 }
 
-fn folder_label(path: &Path) -> String {
+pub(super) fn folder_label(path: &Path) -> String {
     let path = path.to_string_lossy();
     let path = if let Some(path) = path.strip_prefix(r"\\?\UNC\") {
         format!(r"\\{path}")

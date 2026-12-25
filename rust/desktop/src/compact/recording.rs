@@ -451,7 +451,7 @@ impl Resona {
                 .flex_1()
                 .min_h_0()
                 .overflow_hidden()
-                .px(px(8.))
+                .px(px(if floating { 8. } else { 0. }))
                 .child(
                     div()
                         .font_weight(FontWeight::SEMIBOLD)
@@ -561,9 +561,10 @@ impl Resona {
             && let Some(minutes) = s.sample.as_ref().and_then(|sample| sample.quiet)
         {
             let label = l.t("Продолжать", "Continue");
+            let id = s.id.clone();
             let message = format!(
                 "{} {minutes} {}",
-                l.t("Нет звука", "No audio for"),
+                l.t("Нет речи", "No speech for"),
                 l.t("мин", "min")
             );
             group = group.child(
@@ -575,12 +576,18 @@ impl Resona {
                     .child(div().flex_1().min_w_0().child(message))
                     .child(
                         p.button("recording-continue", label)
+                            .track_focus(&s.keep_focus)
                             .h(RECORDING_CONTROL)
                             .text_color(p.accent)
                             .child(label)
-                            .on_click(cx.listener(|app, _, _, cx| {
-                                app.keep_recording();
-                                cx.notify();
+                            .on_click(cx.listener(move |app, _, win, cx| {
+                                if let Some(session) = &app.compact.session
+                                    && session.id == id
+                                    && session.keep_focus.is_focused(win)
+                                {
+                                    session.notes.focus_handle(cx).focus(win, cx);
+                                }
+                                app.keep_recording(&id, cx);
                             })),
                     ),
             );

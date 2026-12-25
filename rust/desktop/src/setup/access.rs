@@ -193,6 +193,47 @@ impl Resona {
         }
     }
 
+    pub(crate) fn headset_hint(&self) -> Option<Stateful<Div>> {
+        let devices = &self.guide.microphones;
+        let id = if self.voice_settings_open() {
+            self.voice_mic_id()
+        } else {
+            self.mic_id()
+        };
+        let risk = query::Microphone::playback_risk(devices, id)?;
+        let l = self.lang;
+        let reason =
+            if risk == query::Playback::Limited {
+                l.t("С микрофоном гарнитуры Windows может снизить качество звука в наушниках.",
+                "Windows may reduce headphone audio quality when you use the headset microphone.")
+            } else {
+                l.t("Если при записи ухудшается звук в наушниках, проверьте выбор микрофона.",
+                "If headphone audio quality drops during recording, check the selected microphone.")
+            };
+        let alternative = if query::Microphone::has_alternative(devices) {
+            l.t(
+                "Для стерео выберите другой микрофон в списке.",
+                "For stereo playback, select a different microphone from the list.",
+            )
+        } else {
+            l.t("Для стерео подключите отдельный микрофон или проверьте поддержку LE Audio в Windows.",
+                "For stereo, connect a separate microphone or check LE Audio support in Windows.")
+        };
+        let label = format!("{reason} {alternative}");
+        Some(
+            div()
+                .id("headset-playback-hint")
+                .role(Role::Status)
+                .aria_label(label.clone())
+                .min_w_0()
+                .flex_none()
+                .text_size(px(12.))
+                .line_height(px(17.))
+                .text_color(self.palette.muted)
+                .child(label),
+        )
+    }
+
     pub(crate) fn settings_mic_picker(&self, cx: &Context<Self>) -> Div {
         let mut options = vec![(
             String::new(),
@@ -583,6 +624,7 @@ impl Resona {
                     ),
                 )
             })
+            .children(self.headset_hint())
             .child(indicator)
     }
 }

@@ -363,3 +363,148 @@ mod clicks {
         .unwrap();
     }
 }
+
+#[cfg(feature = "gpu-probe")]
+mod switches {
+    use crate::{Phase, Profile, Resona, settings::Tab};
+    use gpui::{
+        AnyWindowHandle, KeyUpEvent, Keystroke, MouseButton, MouseDownEvent, MouseUpEvent,
+        PlatformInput, ScrollDelta, ScrollEvent, VisualTestContext, point, px, size,
+    };
+    use serde_json::json;
+
+    #[gpui::test]
+    fn settings_switch_pointer_and_keyboard_change_only_glass(cx: &mut gpui::TestAppContext) {
+        let temp = tempfile::tempdir().unwrap();
+        let mut profile = Profile::load_with_args([
+            format!("--user-data-dir={}", temp.path().display()),
+            "--lang=en".into(),
+        ])
+        .unwrap();
+        profile.library.update_settings(json!({"onboarded":true,"modelsReviewed":true,"listen":false,"autoSync":false,"theme":"dark","glass":true,"accent":"blue","uiLanguage":"en"})).unwrap();
+        cx.update(crate::editor::init);
+        let handle = cx.open_window(size(px(560.), px(410.)), |win, cx| {
+            let mut app = Resona::new(profile, win, cx);
+            app.phase = Phase::Library;
+            app.open_settings(Tab::Appearance, cx);
+            app
+        });
+        let entity = cx.read(|cx| handle.entity(cx)).unwrap();
+        let window: AnyWindowHandle = handle.into();
+        VisualTestContext::from_window(window, cx).simulate_accessibility_activation();
+        cx.update(|cx| {
+            window
+                .update(cx, |_, win, cx| {
+                    let press = |key: &str, win: &mut gpui::Window, cx: &mut gpui::App| {
+                        let keystroke =
+                            Keystroke::parse_with_os(key, cx.platform_info().os).unwrap();
+                        win.dispatch_keystroke(keystroke.clone(), cx);
+                        win.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke }), cx);
+                        win.draw(cx).clear(cx);
+                    };
+                    let click = |position, win: &mut gpui::Window, cx: &mut gpui::App| {
+                        win.dispatch_event(
+                            PlatformInput::MouseDown(MouseDownEvent {
+                                position,
+                                button: MouseButton::Left,
+                                click_count: 1,
+                                ..Default::default()
+                            }),
+                            cx,
+                        );
+                        win.draw(cx).clear(cx);
+                        win.dispatch_event(
+                            PlatformInput::MouseUp(MouseUpEvent {
+                                position,
+                                button: MouseButton::Left,
+                                click_count: 1,
+                                ..Default::default()
+                            }),
+                            cx,
+                        );
+                        win.draw(cx).clear(cx);
+                    };
+                    win.draw(cx).clear(cx);
+                    let initial = entity.read(cx).profile.library.settings().clone();
+                    let revision = entity.read(cx).profile.library.revision();
+                    win.dispatch_event(
+                        PlatformInput::Scroll(ScrollEvent {
+                            position: point(px(300.), px(240.)),
+                            delta: ScrollDelta::Pixels(point(px(0.), px(-300.))),
+                            ..Default::default()
+                        }),
+                        cx,
+                    );
+                    win.draw(cx).clear(cx);
+                    let rect = entity
+                        .read(cx)
+                        .appearance
+                        .observed_bounds("glass", 1)
+                        .unwrap();
+                    assert!(
+                        rect.top() > px(90.) && rect.bottom() <= px(380.),
+                        "{rect:?}"
+                    );
+                    assert_eq!(rect.size, size(px(42.), px(34.)));
+                    for n in 1..=2 {
+                        click(rect.center(), win, cx);
+                        let mut expected = initial.clone();
+                        expected["glass"] = json!(n == 2);
+                        assert_eq!(entity.read(cx).profile.library.settings(), &expected);
+                        assert_eq!(entity.read(cx).profile.library.revision(), revision + n);
+                    }
+                    let mut found = false;
+                    for _ in 0..64 {
+                        let tree: serde_json::Value =
+                            serde_json::from_str(&win.debug_a11y_tree_json().unwrap()).unwrap();
+                        let id = tree["gpui_focus"].as_str().unwrap_or("");
+                        if tree["nodes"][id]["aria"]["label"] == "Translucency" {
+                            found = true;
+                            break;
+                        }
+                        press("tab", win, cx);
+                    }
+                    assert!(found);
+                    let focus = win.focused(cx).unwrap();
+                    press("space", win, cx);
+                    assert_eq!(entity.read(cx).profile.library.settings()["glass"], false);
+                    assert!(focus.is_focused(win));
+                    press("enter", win, cx);
+                    assert_eq!(entity.read(cx).profile.library.settings(), &initial);
+                    assert_eq!(entity.read(cx).profile.library.revision(), revision + 4);
+                    entity.update(cx, |app, cx| app.open_settings(Tab::System, cx));
+                    win.draw(cx).clear(cx);
+                    let y = entity
+                        .read(cx)
+                        .appearance
+                        .observed_bounds("startup-launch", 1)
+                        .unwrap()
+                        .center()
+                        .y;
+                    win.dispatch_event(
+                        PlatformInput::Scroll(ScrollEvent {
+                            position: point(px(300.), px(240.)),
+                            delta: ScrollDelta::Pixels(point(px(0.), px(260.) - y)),
+                            ..Default::default()
+                        }),
+                        cx,
+                    );
+                    win.draw(cx).clear(cx);
+                    let unavailable = entity
+                        .read(cx)
+                        .appearance
+                        .observed_bounds("startup-launch", 1)
+                        .unwrap();
+                    assert!(
+                        unavailable.top() >= px(90.) && unavailable.bottom() <= px(380.),
+                        "{unavailable:?}"
+                    );
+                    click(unavailable.center(), win, cx);
+                    assert_eq!(entity.read(cx).profile.library.settings(), &initial);
+                    assert_eq!(entity.read(cx).profile.library.revision(), revision + 4);
+                    win.remove_window();
+                })
+                .unwrap()
+        });
+    }
+}

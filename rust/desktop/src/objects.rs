@@ -1114,54 +1114,71 @@ impl Resona {
                     }
                 }));
         }
-        page = page.child(toolbar);
         if empty {
-            return page.child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .mt(px(80.))
-                    .gap(px(10.))
-                    .text_color(p.muted)
-                    .child(icon(include_bytes!("../art/Orbit.svg"), 32.).text_color(p.muted))
-                    .child(
-                        div()
-                            .text_color(p.ink)
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_size(px(20.))
-                            .child(if populated {
-                                l.t("Ничего не найдено", "No results")
-                            } else {
-                                l.t("Объектов пока нет", "No objects yet")
-                            }),
+            let bottom = if !graph {
+                self.dock_end_inset()
+            } else if self.dock_visible() {
+                self.dock_clearance
+            } else {
+                px(crate::workspace::STATUS_HEIGHT)
+            };
+            let empty = self
+                .appearance
+                .observe("empty-objects", crate::workspace::empty_state())
+                .px(px(16.))
+                .text_color(p.muted)
+                .child(icon(include_bytes!("../art/Orbit.svg"), 32.).text_color(p.muted))
+                .child(
+                    div()
+                        .text_color(p.ink)
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_size(px(20.))
+                        .child(if populated {
+                            l.t("Ничего не найдено", "No results")
+                        } else {
+                            l.t("Объектов пока нет", "No objects yet")
+                        }),
+                )
+                .child(if populated {
+                    l.t(
+                        "По этим фильтрам ничего не найдено.",
+                        "Nothing matches these filters.",
                     )
-                    .child(if populated {
-                        l.t(
-                            "По этим фильтрам ничего не найдено.",
-                            "Nothing matches these filters.",
-                        )
-                    } else {
-                        l.t(
-                            "Добавьте объект вручную или запустите анализ записи.",
-                            "Add an object or analyze a recording.",
-                        )
-                    })
-                    .child(
-                        p.primary(
-                            p.control("empty-add", l.t("Добавить объект", "Add object")),
-                            true,
-                        )
-                        .h(px(36.))
-                        .px(px(12.))
-                        .child(icon(include_bytes!("../art/Plus.svg"), 16.))
-                        .child(l.t("Добавить объект", "Add object"))
-                        .on_click(
-                            cx.listener(|app, _, win, cx| app.new_standalone_object(win, cx)),
-                        ),
-                    ),
-            );
+                } else {
+                    l.t(
+                        "Добавьте объект вручную или запустите анализ записи.",
+                        "Add an object or analyze a recording.",
+                    )
+                })
+                .child(
+                    p.primary(
+                        p.control("empty-add", l.t("Добавить объект", "Add object")),
+                        true,
+                    )
+                    .h(px(36.))
+                    .px(px(12.))
+                    .child(icon(include_bytes!("../art/Plus.svg"), 16.))
+                    .child(l.t("Добавить объект", "Add object"))
+                    .on_click(cx.listener(|app, _, win, cx| app.new_standalone_object(win, cx))),
+                );
+            return page
+                .flex()
+                .flex_col()
+                .min_h_full()
+                .pb(bottom)
+                .child(toolbar.flex_none().pb(px(0.)))
+                .child(
+                    div()
+                        .id("empty-objects")
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .min_h_0()
+                        .when(graph, |d| d.overflow_y_scroll())
+                        .child(empty),
+                );
         }
+        page = page.child(toolbar);
         if self.objects.graph_mode {
             return page;
         }

@@ -22,6 +22,10 @@ PID `0` captures the system mix exposed by ScreenCaptureKit using its first avai
 
 ## Windows x64
 
+On Windows, `capture microphones` also reports `isDefault` for the console input and a `playback` hint. The helper matches the input and default output by device container and headset form factor. For a match, it [queries the communications mix format](https://learn.microsoft.com/en-us/windows/win32/coreaudio/communications-audio-format-capabilities) without starting a stream. `stereo` means at least two channels at 32 kHz or higher, `limited` means fewer channels or a lower rate, and `unknown` means the format query failed. `separate` means no match was established. The helper does not measure sound quality or identify the Bluetooth codec. A per-app output override or missing endpoint metadata can prevent detection.
+
+To keep playback on the headphones, select a separate microphone in **Settings → Voice** and save. For a meeting that needs only computer audio, choose **Do not use microphone**. The helper never changes the selected input or Windows defaults. [Stereo with a headset microphone](https://support.microsoft.com/en-us/windows/hardware/bluetooth/configuring-bluetooth-le-audio-quality-settings-on-windows-11) requires compatible hardware and drivers.
+
 A macOS host with LLVM MinGW can produce a Windows x64 binary for local verification:
 
 ```sh

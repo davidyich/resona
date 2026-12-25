@@ -92,6 +92,7 @@ struct Session {
     id: String,
     kind: Kind,
     sample: Option<CaptureState>,
+    awaiting_continue: bool,
     system: [f32; METER_SAMPLES],
     mic: [f32; METER_SAMPLES],
     title: Entity<Editor>,
@@ -132,7 +133,14 @@ impl State {
                 append(&mut s.mic, state.mic);
                 append(&mut s.system, state.system);
             }
-            s.sample = Some(state.clone());
+            let mut sample = state.clone();
+            // The worker can have queued more ticks before it saw Continue.
+            // Suppress those until the reset has reached the UI.
+            if s.awaiting_continue {
+                s.awaiting_continue = sample.quiet.is_some();
+                sample.quiet = None;
+            }
+            s.sample = Some(sample);
         }
     }
 }
@@ -331,6 +339,26 @@ impl Resona {
             self.compact.session.take_if(|s| s.id == ID);
         }
         cx.notify();
+    }
+
+    pub(crate) fn focus_quiet_action(&self, win: &mut Window, cx: &mut App) {
+        if let Some(session) = self.compact.session.as_ref()
+            && !session.confirm
+            && session.error.is_none()
+        {
+            session.keep_focus.focus(win, cx);
+        }
+    }
+
+    pub(crate) fn dismiss_quiet(&mut self, cx: &mut Context<Self>) {
+        if let Some(session) = self.compact.session.as_mut()
+            && let Some(sample) = session.sample.as_mut()
+            && sample.quiet.take().is_some()
+        {
+            session.awaiting_continue = true;
+            self.quiet_changed(cx);
+            cx.notify();
+        }
     }
 
     pub(crate) fn quiet_prompt(&self) -> Option<(&str, u32)> {

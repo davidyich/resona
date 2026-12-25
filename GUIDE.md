@@ -1,4 +1,4 @@
-# Using Resona 0.3.2
+# Using Resona 0.3.3
 
 [Русский](GUIDE.ru.md) · [Installation](INSTALL.md) · [Установка](INSTALL.ru.md)
 
@@ -29,25 +29,27 @@ Choose speech models and confirm the download size with **Download**. You can sk
 
 ## Import a library from Electron
 
-In Resona 0.2.5, click the version in the sidebar or choose **Check for updates** in the help menu. Finish recording, processing and syncing, then select **Download**. Resona checks the package before opening it.
+Finish recording, processing and syncing. If your version has **Check for updates**, use it and choose **Download**. For earlier builds without an updater, download the package below. Quit the old app before you start the new one.
 
-- **Windows installer**. Choose **Run installer**. Install **Resona (GPUI)** in its own folder. It opens after installation. The Electron app stays installed separately.
+- **Windows installer**. Run setup in the suggested folder. Resona replaces old shortcuts and removes the previous per-user installation only after verifying the library and program files. If verification fails, close both apps and reopen the new Resona.
 - **Portable Windows copy**. Choose **Open ZIP**, extract the entire archive to a new folder and run **resona.exe**.
 - **Mac**. Choose **Open disk image**, drag Resona to Applications, confirm replacement and reopen the app.
 
-You can also [download 0.3.2 directly](https://github.com/davidyich/resona/releases/tag/rust-v0.3.2). Both paths use the same Rust packages. Quit [Resona 0.2.5](https://github.com/davidyich/resona/releases/tag/v0.2.5) completely before importing. The two versions use separate profiles.
+You can also [download 0.3.3 directly](https://github.com/davidyich/resona/releases/tag/rust-v0.3.3).
 
-On first launch of the Rust version, choose **Import from Resona 0.2.5**. Later, use **Settings → Data → Resona 0.2.5 library → Import…**. Check the detected folder and choose **Create copy**. The previous app’s recordings and files stay in place.
+Resona opens your previous library automatically, including folders you chose yourself. If you already use the Rust app, your current library stays active. If the drive is offline, reconnect it and retry. To import a separate copy, choose **Settings → Data → Manage… → Import…**. Check the source folder and choose **Create copy**.
 
-If Resona finds your previous profile on this computer, it transfers your preferences, verified speech models, AI keys and archive connection along with the library. Automatic sync resumes after restart if previously enabled. You’ll need disk space for the copies of the models. Compatible files won’t download again.
+If the import finds your previous profile on this computer, it transfers your preferences, verified speech models, AI keys and archive connection along with the library. Automatic sync resumes after restart if previously enabled. You’ll need disk space for the copies of the models. Compatible files won’t download again.
 
-Encrypted copies stay encrypted. On Mac, allow Keychain access. On Windows, use the same user account. If the device key is unavailable, enter the library password. You can copy it in **Settings → Data** in the previous app. Save it in a password manager in case you switch computers.
+Encrypted libraries stay encrypted. On Mac, allow Keychain access. On Windows, use the same user account. If you saved a library password, you can use it when the device key is unavailable. The earliest versions require the original device key.
 
 If you already imported your library, choose **Settings and models only**. Resona restores recording and dictation preferences and adds missing models and keys while keeping your new recordings and current archive connection.
 
+In **Settings → Data**, choose **Manage…** to import a library or switch to an earlier one. **Hide** removes a folder from the list on this computer and keeps its files on disk. Choose **Show hidden → Restore** to bring it back. A new full import creates another copy. On Mac, you can also see import dates. Allow Keychain access if prompted.
+
 Choose **Another folder…** to import a different library. For a standalone folder, enter the password if the library is encrypted, re-enter your service keys and set up sync and schedules manually.
 
-The original stays in its folder. You can reopen your previous library under **Settings → Data**. Keep sync off in the old app while using the copy.
+The original stays in its folder. You can reopen your previous library under **Settings → Data → Manage…**. Keep sync off in the old app while using the copy.
 
 ## Record a meeting or note
 
@@ -67,7 +69,9 @@ Click a saved recording title to rename it. Press Enter to save or Escape to can
 
 To cancel a recording, click the × at the top and confirm with **Discard**. Resona removes the audio, notes and attached copies without transcription or analysis. Your original files stay in place. **Keep** returns to the recording. Stopping or discarding restores the panel to its previous size.
 
-On Windows, drag the space between the title and the buttons at the top right to move the library window. Use the arrows at the top right to switch to the compact panel. A small progress indicator appears above the panel, or below it if there is not enough room. To stop transcription or analysis, hover over the indicator here or in the library status bar and click the square. Your audio, notes and any previous transcript stay intact. Drag the panel by its grip, or by the top row while recording. Use the pin to keep it on top and the arrows to return to the library. Recording continues while the library is hidden. Clicking the menu-bar or tray icon hides or restores the current window. Its context menu provides recording controls and **Quit Resona**, which exits the app. In **Settings → System → App behavior**, choose **Hide in tray** (Windows), **Hide in Menu Bar** (Mac), or **Quit the app** when closing the window. On Mac this choice also applies to ⌘Q. With **Hide in tray** selected, closing the library sends a Windows notification. Click it to reopen Resona. **Open Resona at login** is off by default. Your system may ask for permission when you turn it on.
+On Windows, drag the space between the title and the buttons at the top right to move the library window. Double-click this area or click the square to maximize the window. Repeat either action to restore the previous size. Use **Ctrl + Plus** and **Ctrl + Minus** to scale the interface without resizing the window. **Ctrl + 0** restores 100%. Resona saves the scale on this device.
+
+Use the arrows at the top right to switch to the compact panel. A small progress indicator appears above the panel, or below it if there is not enough room. To stop transcription or analysis, hover over the indicator here or in the library status bar and click the square. Your audio, notes and any previous transcript stay intact. Drag the panel by its grip, or by the top row while recording. Use the pin to keep it on top and the arrows to return to the library. Recording continues while the library is hidden. Clicking the menu-bar or tray icon hides or restores the current window. Its context menu provides recording controls and **Quit Resona**, which exits the app. In **Settings → System → App behavior**, choose **Hide in tray** (Windows), **Hide in Menu Bar** (Mac), or **Quit the app** when closing the window. On Mac this choice also applies to ⌘Q. With **Hide in tray** selected, closing the library sends a Windows notification. Click it to reopen Resona. **Open Resona at login** is off by default. Your system may ask for permission when you turn it on.
 
 During recording, click the audio icon next to the close button. In a meeting you can switch microphones, turn the microphone off, or choose **Entire computer** or one or more apps. Click **Done**. If an app has several windows, their audio may be captured together. For voice notes, you can switch microphones. Changes apply to the current recording only.
 
@@ -217,7 +221,9 @@ Long transcripts are sent in chunks of roughly 24,000 characters. When objects a
 
 Resona saves 30-second FLAC segments while recording; they are encrypted when local encryption is enabled. A user pause is removed from the audio timeline; the calendar keeps the session's actual start and end times.
 
-If all active sources stay quiet for a while, Resona asks whether to continue. **Continue** resets the timer; **Stop** saves the meeting. Recording continues if you do not answer. Choose 2, 5, 10 or 15 minutes, or turn the reminder off. The default is 5 minutes. Resona prevents automatic sleep during recording, but closing a laptop lid, a disconnected device or a full disk can still interrupt it.
+If Resona detects no speech for a while, it asks whether to keep recording. A brief noise like a clap won’t reset the timer. Resona checks each track separately, so it can still detect other participants speaking when your microphone is off. When you capture the whole computer, speech from other apps can also delay the reminder. Select the meeting app to limit the sources.
+
+If the sidebar is hidden, choose **Show recorder**. In the background, Resona also sends a system notification if allowed. The question stays in the app even if notifications are off. **Continue** resets the timer. **Stop and save** ends the meeting. Recording continues if you do not answer. Choose 2, 5, 10 or 15 minutes, or turn the reminder off. The default is 5 minutes. Resona prevents automatic sleep during recording, but closing a laptop lid, a disconnected device or a full disk can still interrupt it.
 
 Meetings and voice notes are transcribed after recording stops. During long dictation, saved segments are processed locally and the final text is inserted after stopping. If recognition crashes, Resona retries the last segment once on the CPU. You can restart transcription from the recording details.
 
@@ -227,7 +233,7 @@ Resona processes overlapping audio segments and looks for pauses at their bounda
 
 Open **Settings → Data → Delete data → Remove all** to move every downloaded model to the trash. Recordings, transcripts and settings remain. Finish recording, processing, downloads and sync first. You can download models again.
 
-To remove downloaded models, use **Remove all** in Data settings first. On Windows, uninstall **Resona (GPUI)** under **Settings → Apps → Installed apps**, or delete the extracted folder for a portable copy. Uninstalling leaves your models, library and settings in place. On Mac, **Settings → Data → Delete data → Remove Resona and models** moves the installed `/Applications/Resona.app` and its models to the trash after confirmation, then closes the app. The library remains. Dragging only Resona.app to the trash in Finder while the app is closed leaves the models on disk. Empty the trash to reclaim space.
+To remove downloaded models, use **Remove all** in Data settings first. On Windows, uninstall **Resona** under **Settings → Apps → Installed apps**, or delete the extracted folder for a portable copy. Uninstalling leaves your models, library and settings in place. On Mac, **Settings → Data → Delete data → Remove Resona and models** moves the installed `/Applications/Resona.app` and its models to the trash after confirmation, then closes the app. The library remains. Dragging only Resona.app to the trash in Finder while the app is closed leaves the models on disk. Empty the trash to reclaim space.
 
 To reset the app, open **Settings → Data → Delete data → Erase all data** and enter the exact phrase **Erase my data**. This erases the library, settings, keys, models and update cache, then returns Resona to first-run setup. The remote GitHub archive, original imported files and unrelated files remain.
 
@@ -235,7 +241,11 @@ To reset the app, open **Settings → Data → Delete data → Erase all data** 
 
 Under **Settings → Data → Sync**, choose **GitHub** or **Cloudflare**. GitHub remains the default. The GitHub instructions below also explain the shared encryption, conflict and deletion behavior. For your own server, see [Cloudflare sync](#cloudflare-sync).
 
-In **Settings → Data → Library folder**, use **Open** to open the folder or **Change…** to move it. New standard installations use `Documents/Resona`; existing installations keep their path until you explicitly move them. Choose an empty folder; if it is not empty, Resona creates a `Resona` subfolder. Confirm with **Move**. Resona checks and moves its source files, leaving unrelated files in place. In an unencrypted library, recordings use ordinary JSON and FLAC files, with notes and text also in a separate `<uuid>/transcript.txt`. When encryption is enabled, ordinary access to the files outside Resona is unavailable. Documents may be synced by iCloud or OneDrive. Uninstalling the app keeps the library; its path and encryption key are stored separately from `installation.json`.
+In **Settings → Data → Library folder**, choose **Open** to open the folder. To move it, choose **Manage… → Change folder…**. New standard installations use `Documents/Resona`.
+
+On Windows, Resona uses the system Documents folder, even if you moved it. If `Resona` already contains files, including the original library, Resona uses a free name such as `Resona (2)`. When you open an earlier import stored in AppData, Resona copies it with your latest edits, checks the files and switches to the verified copy. The old files stay in place. If copying fails, the current folder stays active. Check permissions and free space, then restart Resona. Folders you chose yourself stay where they are.
+
+To move a library manually, choose an empty folder. If it is not empty, Resona creates a `Resona` subfolder. Confirm with **Move**. Resona checks and moves its source files, leaving unrelated files in place. In an unencrypted library, recordings use ordinary JSON and FLAC files, with notes and text also in a separate `<uuid>/transcript.txt`. When encryption is enabled, ordinary access to the files outside Resona is unavailable. Documents may be synced by iCloud or OneDrive. Uninstalling the app keeps the library; its path and encryption key are stored separately from `installation.json`.
 
 A clean installation on Mac or Windows starts with an unencrypted local library. Resona uses ordinary JSON and FLAC files, without `master.key` or a request to the system keychain. Anyone who can read the library folder can read recordings, settings, saved API keys, GitHub token and archive password, sync state and audio.
 
@@ -285,6 +295,6 @@ The first time you open Resona after an update, **What’s new** shows the relea
 
 Resona caches update installers in the user profile. If you close an installer, the next update check validates the cached package and opens it without downloading again. After the updated version starts, Resona removes its own cache; older downloads saved by the user are left untouched.
 
-On **Mac**, the update from 0.2.5 or 0.3.0 requires one manual replacement. Click **Open disk image**, drag Resona to Applications, confirm replacement and reopen the app. From 0.3.1, **Update and restart** can install later releases signed by the same publisher. Keep Resona in Applications or your user’s Applications folder. Both the app and the folder must be writable. macOS may ask for confirmation. If the restart option is unavailable, use **Open disk image**.
+On **Mac**, the update from Electron or 0.3.0 requires one manual replacement. Click **Open disk image**, drag Resona to Applications, confirm replacement and reopen the app. From 0.3.1, **Update and restart** can install later releases signed by the same publisher. Keep Resona in Applications or your user’s Applications folder. Both the app and the folder must be writable. macOS may ask for confirmation. If the restart option is unavailable, use **Open disk image**.
 
 On **Windows**, click **Update and restart** (**Run installer** in 0.3.0). Windows may ask for confirmation. The installed app closes, updates in the same folder and reopens. For a portable copy, choose **Open ZIP**, extract the archive to a new folder, quit the old copy and run **resona.exe** from the new folder.

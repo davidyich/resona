@@ -18,6 +18,8 @@ pub(super) struct Target {
     models: PathBuf,
     library: PathBuf,
     bundle: Option<Bundle>,
+    #[cfg(all(feature = "installed", not(feature = "test-channel")))]
+    reset_route: Option<crate::profile::ResetRoute>,
 }
 
 #[derive(Clone, Debug)]
@@ -99,6 +101,12 @@ impl Target {
             models: profile.models(),
             library: profile.library.root().to_owned(),
             bundle,
+            #[cfg(all(feature = "installed", not(feature = "test-channel")))]
+            reset_route: if action == Action::All {
+                crate::profile::ResetRoute::for_profile(profile)?
+            } else {
+                None
+            },
         };
         target.verify_models()?;
         if let Some(app) = &target.bundle {
@@ -175,6 +183,14 @@ impl Target {
             "Library changed"
         );
         let models = self.verify_models()?;
+        // Stage before touching data. Only a completed erase may change
+        // routing. A failure or crash must retain the old pointer checks.
+        #[cfg(all(feature = "installed", not(feature = "test-channel")))]
+        let reset = self
+            .reset_route
+            .as_ref()
+            .map(|route| route.stage())
+            .transpose()?;
         let root = directory(&self.profile)?;
         let stage = tempfile::Builder::new()
             .prefix(".resona-reset-")
@@ -238,6 +254,10 @@ impl Target {
             }
         }
         fs::remove_dir(stage)?;
+        #[cfg(all(feature = "installed", not(feature = "test-channel")))]
+        if let (Some(route), Some(file)) = (&self.reset_route, reset) {
+            route.commit(file)?;
+        }
         Ok(())
     }
 }

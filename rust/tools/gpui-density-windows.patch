@@ -1,0 +1,189 @@
+--- a/src/window.rs
++++ b/src/window.rs
+@@ -54,6 +54,7 @@
+     pub appearance: Cell<WindowAppearance>,
+     pub background_appearance: Cell<WindowBackgroundAppearance>,
+     pub scale_factor: Cell<f32>,
++    pub ui_scale: Cell<f32>,
+     pub restore_from_minimized: Cell<Option<Box<dyn FnMut(RequestFrameOptions)>>>,
+
+     pub callbacks: Callbacks,
+@@ -170,6 +171,7 @@
+             appearance: Cell::new(appearance),
+             background_appearance: Cell::new(WindowBackgroundAppearance::Opaque),
+             scale_factor: Cell::new(scale_factor),
++            ui_scale: Cell::new(1.0),
+             restore_from_minimized: Cell::new(restore_from_minimized),
+             min_size,
+             callbacks,
+@@ -253,7 +255,11 @@
+     /// Currently, GPUI uses the logical size of the app to handle mouse interactions (such as
+     /// whether the mouse collides with other elements of GPUI).
+     fn content_size(&self) -> Size<Pixels> {
+-        self.logical_size.get()
++        self.logical_size.get() / self.ui_scale.get()
++    }
++
++    pub(crate) fn content_scale_factor(&self) -> f32 {
++        self.scale_factor.get() * self.ui_scale.get()
+     }
+ }
+
+@@ -674,7 +680,7 @@
+
+     fn resize(&mut self, size: Size<Pixels>) {
+         let hwnd = self.inner.hwnd;
+-        let bounds = gpui::bounds(self.bounds().origin, size).to_device_pixels(self.scale_factor());
++        let bounds = gpui::bounds(self.bounds().origin, size).to_device_pixels(self.state.scale_factor.get());
+         let rect = calculate_window_rect(bounds, &self.state.border_offset);
+
+         self.inner
+@@ -698,7 +704,19 @@
+     }
+
+     fn scale_factor(&self) -> f32 {
+-        self.state.scale_factor.get()
++        self.state.content_scale_factor()
++    }
++
++    fn resona_ui_scale(&self) -> f32 {
++        self.state.ui_scale.get()
++    }
++
++    fn resona_set_ui_scale(&mut self, scale: f32) {
++        self.state.ui_scale.set(scale);
++        self.state.direct_manipulation.set_scale_factor(self.state.content_scale_factor());
++        // Force the next real mouse move through even when its native position
++        // equals the last event from before the density change.
++        self.state.mouse_position.set(point(px(f32::NAN), px(f32::NAN)));
+     }
+
+     fn appearance(&self) -> WindowAppearance {
+@@ -1090,7 +1108,7 @@
+     }
+
+     fn update_ime_position(&self, bounds: Bounds<Pixels>) {
+-        let scale_factor = self.state.scale_factor.get();
++        let scale_factor = self.state.content_scale_factor();
+         let caret_position = POINT {
+             x: (bounds.origin.x.as_f32() * scale_factor) as i32,
+             y: (bounds.origin.y.as_f32() * scale_factor) as i32
+@@ -1221,7 +1239,7 @@
+                 ScreenToClient(self.0.hwnd, &mut cursor_position)
+                     .ok()
+                     .log_err();
+-                let scale_factor = self.0.state.scale_factor.get();
++                let scale_factor = self.0.state.content_scale_factor();
+                 let input = PlatformInput::FileDrop(FileDropEvent::Entered {
+                     position: logical_point(
+                         cursor_position.x as f32,
+@@ -1259,7 +1277,7 @@
+                 .ok()
+                 .log_err();
+         }
+-        let scale_factor = self.0.state.scale_factor.get();
++        let scale_factor = self.0.state.content_scale_factor();
+         let input = PlatformInput::FileDrop(FileDropEvent::Pending {
+             position: logical_point(
+                 cursor_position.x as f32,
+@@ -1301,7 +1319,7 @@
+                 .ok()
+                 .log_err();
+         }
+-        let scale_factor = self.0.state.scale_factor.get();
++        let scale_factor = self.0.state.content_scale_factor();
+         let input = PlatformInput::FileDrop(FileDropEvent::Submit {
+             position: logical_point(
+                 cursor_position.x as f32,
+--- a/src/events.rs
++++ b/src/events.rs
+@@ -357,7 +357,7 @@
+
+         let x = lparam.signed_loword() as f32;
+         let y = lparam.signed_hiword() as f32;
+-        let scale_factor = self.state.scale_factor.get();
++        let scale_factor = self.state.content_scale_factor();
+         let new_position = logical_point(x, y, scale_factor);
+
+         let pressed_button = match MODIFIERKEYS_FLAGS(wparam.loword() as u32) {
+@@ -495,7 +495,7 @@
+         let y = lparam.signed_hiword();
+         let physical_point = point(DevicePixels(x as i32), DevicePixels(y as i32));
+         let click_count = self.state.click_state.update(button, physical_point);
+-        let scale_factor = self.state.scale_factor.get();
++        let scale_factor = self.state.content_scale_factor();
+
+         let input = PlatformInput::MouseDown(MouseDownEvent {
+             button,
+@@ -524,7 +524,7 @@
+         let x = lparam.signed_loword() as f32;
+         let y = lparam.signed_hiword() as f32;
+         let click_count = self.state.click_state.current_count.get();
+-        let scale_factor = self.state.scale_factor.get();
++        let scale_factor = self.state.content_scale_factor();
+
+         let input = PlatformInput::MouseUp(MouseUpEvent {
+             button,
+@@ -564,7 +564,7 @@
+         let Some(mut func) = self.state.callbacks.input.take() else {
+             return Some(1);
+         };
+-        let scale_factor = self.state.scale_factor.get();
++        let scale_factor = self.state.content_scale_factor();
+         let wheel_scroll_amount = match modifiers.shift {
+             true => self
+                 .system_settings()
+@@ -616,7 +616,7 @@
+         let Some(mut func) = self.state.callbacks.input.take() else {
+             return Some(1);
+         };
+-        let scale_factor = self.state.scale_factor.get();
++        let scale_factor = self.state.content_scale_factor();
+         let wheel_scroll_chars = self
+             .system_settings()
+             .mouse_wheel_settings
+@@ -889,7 +889,7 @@
+
+         self.state
+             .direct_manipulation
+-            .set_scale_factor(new_scale_factor);
++            .set_scale_factor(new_scale_factor * self.state.ui_scale.get());
+
+         if is_maximized {
+             // Get the monitor and its work area at the new DPI
+@@ -1048,7 +1048,7 @@
+         self.restore_cursor_after_hide();
+
+         let mut func = self.state.callbacks.input.take()?;
+-        let scale_factor = self.state.scale_factor.get();
++        let scale_factor = self.state.content_scale_factor();
+
+         let mut cursor_point = POINT {
+             x: lparam.signed_loword().into(),
+@@ -1074,7 +1074,7 @@
+         lparam: LPARAM,
+     ) -> Option<isize> {
+         if let Some(mut func) = self.state.callbacks.input.take() {
+-            let scale_factor = self.state.scale_factor.get();
++            let scale_factor = self.state.content_scale_factor();
+             let mut cursor_point = POINT {
+                 x: lparam.signed_loword().into(),
+                 y: lparam.signed_hiword().into(),
+@@ -1121,7 +1121,7 @@
+         lparam: LPARAM,
+     ) -> Option<isize> {
+         if let Some(mut func) = self.state.callbacks.input.take() {
+-            let scale_factor = self.state.scale_factor.get();
++            let scale_factor = self.state.content_scale_factor();
+
+             let mut cursor_point = POINT {
+                 x: lparam.signed_loword().into(),
+@@ -1502,7 +1502,7 @@
+         F: FnOnce(&mut PlatformInputHandler, f32) -> Option<R>,
+     {
+         let mut input_handler = self.state.input_handler.take()?;
+-        let scale_factor = self.state.scale_factor.get();
++        let scale_factor = self.state.content_scale_factor();
+
+         let result = f(&mut input_handler, scale_factor);
+         self.state.input_handler.set(Some(input_handler));

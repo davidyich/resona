@@ -144,7 +144,7 @@ pub struct Scrollbar {
     target: Option<Target>,
     grab: Rc<Cell<Option<Grab>>>,
     hover: Rc<Cell<Option<Hover>>>,
-    #[cfg(all(test, windows))]
+    #[cfg(all(test, any(windows, feature = "gpu-probe")))]
     painted: Rc<Cell<Option<Track>>>,
 }
 
@@ -184,7 +184,7 @@ impl Scrollbar {
         }
     }
 
-    #[cfg(all(test, windows))]
+    #[cfg(all(test, any(windows, feature = "gpu-probe")))]
     pub(crate) fn painted_geometry(&self) -> Option<(Bounds<Pixels>, Bounds<Pixels>)> {
         self.painted.get().map(|state| (state.track, state.thumb))
     }
@@ -232,11 +232,11 @@ impl Scrollbar {
         let grab = self.grab.clone();
         let prepaint_grab = grab.clone();
         let hover = self.hover.clone();
-        #[cfg(all(test, windows))]
+        #[cfg(all(test, any(windows, feature = "gpu-probe")))]
         let painted = self.painted.clone();
         canvas(
             move |bounds, win, _| {
-                #[cfg(all(test, windows))]
+                #[cfg(all(test, any(windows, feature = "gpu-probe")))]
                 painted.set(None);
                 let target = target.as_ref()?;
                 let Some(track) =
@@ -247,7 +247,7 @@ impl Scrollbar {
                     }
                     return None;
                 };
-                #[cfg(all(test, windows))]
+                #[cfg(all(test, any(windows, feature = "gpu-probe")))]
                 painted.set(Some(track));
                 let hit = win.insert_hitbox(track.track, HitboxBehavior::BlockMouseExceptScroll);
                 Some((target.clone(), track, hit))
@@ -402,9 +402,25 @@ struct VerticalScroll {
 
 impl RenderOnce for VerticalScroll {
     fn render(self, win: &mut Window, cx: &mut App) -> impl IntoElement {
+        #[cfg(test)]
+        let sidebar = self.id == ElementId::from("sidebar-scroll");
         let state = win.use_keyed_state(self.id, cx, |_, _| Scrollbar::default());
         let bar = state.read(cx);
-        bar.wrap(self.frame, self.viewport, &bar.handle, self.ink)
+        let frame = bar.wrap(self.frame, self.viewport, &bar.handle, self.ink);
+        // GPUI 0.3 stores children of tracked viewports on the scroll handle
+        // instead of passing them to the viewport's prepaint listener.
+        #[cfg(test)]
+        if sidebar && let Some(root) = win.root::<Resona>().flatten() {
+            let record = root.read(cx).appearance.bounds_recorder("sidebar-pages");
+            let handle = bar.handle.clone();
+            return frame.on_children_prepainted(move |_, _, _| {
+                let rows = (0..handle.children_count())
+                    .filter_map(|i| handle.bounds_for_item(i))
+                    .collect::<Vec<_>>();
+                record(&rows);
+            });
+        }
+        frame
     }
 }
 

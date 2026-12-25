@@ -24,8 +24,12 @@ mod owner;
 #[cfg(target_os = "macos")]
 pub mod permissions;
 pub mod preferences;
+#[cfg(windows)]
+pub mod shell_link;
 pub mod startup;
 pub use owner::owner_exited;
+#[cfg(windows)]
+pub use placement::toggle_maximize;
 pub use placement::{Panel, place, present, present_inactive, resize_panel, visible};
 #[cfg(all(target_os = "macos", feature = "pixel-probe"))]
 pub use placement::{floating_frame_probe, position_floating_probe};

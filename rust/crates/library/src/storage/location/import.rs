@@ -36,6 +36,7 @@ pub struct ImportSource {
     marker: Option<String>,
     protected: bool,
     upgrade_profile: Option<PathBuf>,
+    documents: Option<PathBuf>,
 }
 
 impl ImportSource {
@@ -78,7 +79,15 @@ impl ImportSource {
             marker,
             protected,
             upgrade_profile: None,
+            documents: None,
         })
+    }
+
+    /// Only the installed Stable desktop opts in. Isolated profiles and
+    /// other channels never discover a system directory here.
+    pub fn into_documents(mut self, documents: PathBuf) -> Self {
+        self.documents = Some(documents);
+        self
     }
 
     pub fn root(&self) -> &Path {
@@ -123,6 +132,7 @@ impl ImportSource {
         if let Some(profile) = &self.upgrade_profile {
             current = current.for_upgrade(profile)?;
         }
+        current.documents.clone_from(&self.documents);
         if current != *self {
             return Err(Error::Changed);
         }
@@ -148,6 +158,34 @@ impl Library {
 
     pub fn is_imported_copy(profile: &Path) -> Result<bool> {
         Ok(saved_location(profile)?.is_some_and(|location| location.is_copy(profile)))
+    }
+
+    /// Reconcile an earlier native import without writing to either library.
+    /// New native edits and explicit deletions win. Missing records or media
+    /// leave the old installation available for manual recovery.
+    pub fn verify_electron_continuity(&self, profile: &Path, old: &Self) -> Result<()> {
+        self.storage.assert_writable()?;
+        old.storage.assert_current()?;
+        if super::library_location(profile, None)? != self.root()
+            || !Self::is_imported_copy(profile)?
+            || old.storage.key != self.storage.key
+            || old.entries.is_empty()
+            || !old
+                .entries
+                .keys()
+                .all(|id| self.entries.contains_key(id) || self.deleted.contains_key(id))
+        {
+            return Err(Error::UnrelatedImport);
+        }
+        for name in old.managed_files()? {
+            if let Some((id, _)) = name.split_once('/')
+                && !self.deleted.contains_key(id)
+                && digest(old.root(), &name)? != digest(self.root(), &name)?
+            {
+                return Err(Error::Changed);
+            }
+        }
+        Ok(())
     }
 
     /// Complete an earlier, sanitized 0.3.x import in place. Never replace
@@ -444,9 +482,35 @@ impl Library {
             .filter(|name| !name.starts_with("digest-"))
             .map(|name| ManagedFile::new(source.root(), name.clone()))
             .collect::<Result<Vec<_>>>()?;
-        let staged = tempfile::Builder::new()
-            .prefix("Imported library ")
-            .tempdir_in(profile)?;
+        let (staged, published) = if let Some(documents) = &source.documents {
+            let folder = super::free_documents_folder(documents, false)
+                .map_err(|_| Error::ImportDestination)?;
+            let parent = documents
+                .canonicalize()
+                .map_err(|_| Error::ImportDestination)?;
+            if [
+                profile_root.as_path(),
+                current_root.as_path(),
+                source.root(),
+            ]
+            .iter()
+            .any(|root| parent.starts_with(root))
+            {
+                return Err(Error::ImportDestination);
+            }
+            let stage = tempfile::Builder::new()
+                .prefix(".resona-import-")
+                .tempdir_in(documents)
+                .map_err(|_| Error::ImportDestination)?;
+            (stage, Some(folder))
+        } else {
+            (
+                tempfile::Builder::new()
+                    .prefix("Imported library ")
+                    .tempdir_in(profile)?,
+                None,
+            )
+        };
         // Never stage raw Electron settings, even if the process is interrupted.
         // Use the source library’s normal storage format for the filtered copy.
         let mut destination = Storage::open(staged.path(), true, None)?;
@@ -553,8 +617,15 @@ impl Library {
         }
         destination.imported = Some(true);
         destination.previous = Some(Box::new(self.active_location(profile)?));
-        save_location(profile, &destination)?;
-        let _ = staged.keep();
+        if let Some(path) = published {
+            destination.path = path;
+            let names = opened.managed_files()?;
+            drop(opened);
+            super::publish_documents(profile, staged, &destination, names)?;
+        } else {
+            save_location(profile, &destination)?;
+            let _ = staged.keep();
+        }
         Ok(())
     }
 

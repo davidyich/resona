@@ -62,7 +62,6 @@ impl Follow {
         let live = current.as_mut().ok_or(audio::Error::Unavailable)?;
         if parent.stop.load(Ordering::Acquire)
             || parent.switching.load(Ordering::Acquire)
-            || parent.pause.load(Ordering::Acquire)
             || live.sink.is_some()
         {
             return Err(audio::Error::Unavailable);

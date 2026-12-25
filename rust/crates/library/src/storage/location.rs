@@ -43,17 +43,20 @@ impl Location {
     fn is_copy(&self, profile: &Path) -> bool {
         // Beta 5 named each verified copy with tempfile's six-character
         // suffix. Only recognize it directly inside this particular profile.
-        self.imported.unwrap_or_else(|| {
-            self.path.parent() == Some(profile)
-                && self
-                    .path
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .and_then(|name| name.strip_prefix("Imported library "))
-                    .is_some_and(|suffix| {
-                        suffix.len() == 6 && suffix.bytes().all(|c| c.is_ascii_alphanumeric())
-                    })
-        })
+        self.imported
+            .unwrap_or_else(|| self.in_import_folder(profile))
+    }
+
+    fn in_import_folder(&self, profile: &Path) -> bool {
+        self.path.parent() == Some(profile)
+            && self
+                .path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .and_then(|name| name.strip_prefix("Imported library "))
+                .is_some_and(|suffix| {
+                    suffix.len() == 6 && suffix.bytes().all(|c| c.is_ascii_alphanumeric())
+                })
     }
 
     fn verify(&self) -> Result<()> {
@@ -103,7 +106,11 @@ pub fn library_location(profile: &Path, documents: Option<&Path>) -> Result<Path
     if existing && !empty(&legacy)? {
         return Ok(legacy);
     }
-    if !directory(documents, false)? {
+    free_documents_folder(documents, true)
+}
+
+fn free_documents_folder(documents: &Path, allow_empty: bool) -> Result<PathBuf> {
+    if !documents.is_absolute() || !directory(documents, false)? {
         return Err(Error::Changed);
     }
     for n in 1..=100 {
@@ -115,18 +122,75 @@ pub fn library_location(profile: &Path, documents: Option<&Path>) -> Result<Path
         let candidate = documents.join(name);
         match info(&candidate)? {
             None => return Ok(candidate),
-            Some(meta) if meta.is_dir() && empty(&candidate)? => return Ok(candidate),
+            Some(meta) if allow_empty && meta.is_dir() && empty(&candidate)? => {
+                return Ok(candidate);
+            }
             _ => {}
         }
     }
     Err(Error::Inconsistent)
 }
 
+// Copy into a private sibling first. A crash or a full disk during transfer
+// must not leave a partial library at the normal Documents path.
+fn publish_documents(
+    profile: &Path,
+    stage: tempfile::TempDir,
+    location: &Location,
+    names: Vec<String>,
+) -> Result<std::sync::Arc<super::lease::WriteLease>> {
+    let path = &location.path;
+    if info(path)?.is_some() || read_marker(stage.path())? != location.id {
+        return Err(Error::ImportDestination);
+    }
+    let files = names
+        .into_iter()
+        .chain([MARKER.into()])
+        .map(|name| ManagedFile::new(stage.path(), name))
+        .collect::<Result<Vec<_>>>()?;
+    // Windows refuses to replace an existing directory. Its writer handle
+    // excludes renames, so claim the published directory again immediately.
+    fs::rename(stage.path(), path).map_err(|_| Error::ImportDestination)?;
+    let _ = stage.keep();
+    let lease = std::sync::Arc::new(super::lease::WriteLease::claim(path)?);
+    location.verify()?;
+    for item in &files {
+        item.verify(&verify_path(path, &item.name, false)?)?;
+    }
+    if let Err(error) = save_location(profile, location) {
+        // Only roll back our own unchanged files. A user or sync client
+        // may already have put something else in this visible directory.
+        let mut dirs = BTreeSet::new();
+        for item in &files {
+            if let Ok(file) = verify_path(path, &item.name, false)
+                && item.verify(&file).is_ok()
+                && fs::remove_file(&file).is_ok()
+            {
+                dirs.extend(
+                    file.ancestors()
+                        .skip(1)
+                        .take_while(|d| *d != path)
+                        .map(Path::to_owned),
+                );
+            }
+        }
+        for dir in dirs.into_iter().rev() {
+            let _ = fs::remove_dir(dir);
+        }
+        drop(lease);
+        let _ = fs::remove_dir(path);
+        return Err(error);
+    }
+    Ok(lease)
+}
+
 fn remember(profile: &Path, root: &Path) -> Result<()> {
     let mut loc = Location::identify(root)?;
     if let Some(current) = saved_location(profile)? {
-        if current.id == loc.id && current.is_copy(profile) {
-            loc.imported = Some(true);
+        if current.id == loc.id {
+            loc.imported = current
+                .imported
+                .or_else(|| current.is_copy(profile).then_some(true));
         }
         loc.previous = current.previous;
     }
@@ -357,13 +421,66 @@ impl Library {
         workers: usize,
         transfer: impl Fn(&mut fs::File, &mut fs::File) -> Result<[u8; 32]> + Sync,
     ) -> Result<bool> {
+        let target = library_destination(selected, self.root(), profile, app_dir)?;
+        self.transfer_to(profile, target, false, workers, transfer)
+    }
+
+    /// Called only after the installed Windows writer has authenticated the
+    /// active library. Imported is also true after a *manual* move, so require
+    /// the exact historical generated directory within this profile too.
+    pub fn upgrade_profile_import(
+        &mut self,
+        profile: &Path,
+        documents: impl FnOnce() -> Option<PathBuf>,
+    ) -> Result<()> {
+        let Some(location) = saved_location(profile)? else {
+            return Ok(());
+        };
+        if !location.in_import_folder(profile) || !location.is_copy(profile) {
+            return Ok(());
+        }
+        location.verify()?;
+        if self.storage.lease.is_none() || location.path != self.root() {
+            return Err(Error::Changed);
+        }
+        let docs = documents().ok_or(Error::Inconsistent)?;
+        let target = free_documents_folder(&docs, false)?;
+        if docs.canonicalize()?.starts_with(profile.canonicalize()?) {
+            return Err(Error::Inconsistent);
+        }
+        // Keep the original as an untouched recovery copy. Reuse relocation's
+        // hash checks, lease handoff, pointer commit and partial-file rollback.
+        self.transfer_to(profile, target, true, 2, copy_digest)?;
+        Ok(())
+    }
+
+    fn transfer_to(
+        &mut self,
+        profile: &Path,
+        target: PathBuf,
+        preserve_source: bool,
+        workers: usize,
+        transfer: impl Fn(&mut fs::File, &mut fs::File) -> Result<[u8; 32]> + Sync,
+    ) -> Result<bool> {
         self.ensure_primary()?;
         self.storage.assert_writable()?;
         let root = self.root().to_path_buf();
         if library_location(profile, None)?.canonicalize()? != root.canonicalize()? {
             return Err(Error::Changed);
         }
-        let target = library_destination(selected, &root, profile, app_dir)?;
+        let published = target;
+        let stage = if preserve_source {
+            Some(
+                tempfile::Builder::new()
+                    .prefix(".resona-upgrade-")
+                    .tempdir_in(published.parent().ok_or(Error::Inconsistent)?)?,
+            )
+        } else {
+            None
+        };
+        let target = stage
+            .as_ref()
+            .map_or_else(|| published.clone(), |dir| dir.path().to_owned());
         let names = self.managed_files()?;
         let mut inventory = names
             .iter()
@@ -428,7 +545,10 @@ impl Library {
                 original.verify(&verify_path(&root, &original.name, false)?)?;
                 dest.verify(&verify_path(&target, &dest.name, false)?)?;
             }
-            remember(profile, &target)
+            if !preserve_source {
+                remember(profile, &target)?;
+            }
+            Ok(())
         };
         if let Err(error) = copy() {
             pool.install(|| cleanup(&target, &inventory, false));
@@ -438,10 +558,23 @@ impl Library {
             }
             return Err(error);
         }
-        self.storage.root = target;
+        let destination_lease = if let Some(stage) = stage {
+            let mut location = saved_location(profile)?.ok_or(Error::Changed)?;
+            location.verify()?;
+            if location.path != root || location.id != read_marker(&target)? {
+                return Err(Error::Changed);
+            }
+            location.path = published.clone();
+            location.imported = Some(true);
+            drop(destination_lease);
+            Some(publish_documents(profile, stage, &location, names)?)
+        } else {
+            destination_lease
+        };
+        self.storage.root = published;
         self.revision += 1;
         self.digests.clear();
-        let cleaned = pool.install(|| cleanup(&root, &inventory, true));
+        let cleaned = preserve_source || pool.install(|| cleanup(&root, &inventory, true));
         self.storage.lease = destination_lease;
         Ok(cleaned)
     }

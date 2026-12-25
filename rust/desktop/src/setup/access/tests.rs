@@ -246,3 +246,103 @@ pub(in crate::setup) fn exercise(
     }
     Ok(())
 }
+
+#[cfg(feature = "gpu-probe")]
+#[gpui::test]
+fn headset_selection_requires_explicit_consent(cx: &mut gpui::TestAppContext) {
+    use crate::{Phase, Profile, Resona, settings::Tab};
+    use gpui::{
+        AnyWindowHandle, KeyUpEvent, Keystroke, PlatformInput, VisualTestContext, px, size,
+    };
+    use resona_audio::capture::query::{Microphone, Playback};
+    use serde_json::json;
+    let tmp = tempfile::tempdir().unwrap();
+    let mut profile =
+        Profile::load_with_args([format!("--user-data-dir={}", tmp.path().display())]).unwrap();
+    profile.library.update_settings(json!({"onboarded":true,"modelsReviewed":true,"listen":false,"autoSync":false,"micId":"az"})).unwrap();
+    cx.update(crate::editor::init);
+    let handle = cx.open_window(size(px(560.), px(410.)), |win, cx| {
+        let mut app = Resona::new(profile, win, cx);
+        app.phase = Phase::Library;
+        app.open_settings(Tab::Voice, cx);
+        app.guide.microphones = vec![
+            Microphone {
+                id: "az".into(),
+                name: "Technics EAH-AZ100".into(),
+                is_default: true,
+                playback: Playback::Limited,
+            },
+            Microphone {
+                id: "usb".into(),
+                name: "USB".into(),
+                ..Default::default()
+            },
+        ];
+        app
+    });
+    let entity = cx.read(|cx| handle.entity(cx)).unwrap();
+    let window: AnyWindowHandle = handle.into();
+    VisualTestContext::from_window(window, cx).simulate_accessibility_activation();
+    cx.update(|cx| {
+        window
+            .update(cx, |_, win, cx| {
+                let press = |key: &str, win: &mut gpui::Window, cx: &mut gpui::App| {
+                    let keystroke = Keystroke::parse_with_os(key, cx.platform_info().os).unwrap();
+                    win.dispatch_keystroke(keystroke.clone(), cx);
+                    win.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke }), cx);
+                    win.draw(cx).clear(cx);
+                };
+                for lang in [Language::En, Language::Ru] {
+                    entity.update(cx, |app, cx| {
+                        app.lang = lang;
+                        cx.notify();
+                    });
+                    win.draw(cx).clear(cx);
+                    let hint = lang.t("другой микрофон", "different microphone");
+                    assert!(win.debug_a11y_tree_json().unwrap().contains(hint));
+                    let focus = entity.read(cx).guide.picker_focus
+                        [super::Menu::Microphone as usize]
+                        .get()
+                        .unwrap()
+                        .clone();
+                    focus.focus(win, cx);
+                    win.draw(cx).clear(cx);
+                    press("down", win, cx);
+                    press("end", win, cx);
+                    assert_eq!(entity.read(cx).voice_mic_id(), "az");
+                    press("escape", win, cx);
+                    assert!(focus.is_focused(win));
+                    assert_eq!(entity.read(cx).voice_mic_id(), "az");
+                    press("down", win, cx);
+                    press("end", win, cx);
+                    press("enter", win, cx);
+                    assert_eq!(entity.read(cx).voice_mic_id(), "usb");
+                    assert_eq!(entity.read(cx).mic_id(), "az");
+                    assert!(!win.debug_a11y_tree_json().unwrap().contains(hint));
+                    entity.update(cx, |app, cx| app.discard_voice_changes(cx));
+                }
+                entity.update(cx, |app, cx| {
+                    app.guide.microphones.truncate(1);
+                    app.guide.microphones[0].playback = Playback::Unknown;
+                    cx.notify();
+                });
+                win.draw(cx).clear(cx);
+                assert!(win.debug_a11y_tree_json().unwrap().contains("LE Audio"));
+                entity.update(cx, |app, cx| {
+                    app.guide.microphones[0].playback = Playback::Stereo;
+                    assert!(app.headset_hint().is_none());
+                    assert_eq!(app.mic_id(), "az");
+                    app.guide.microphones.push(Microphone {
+                        id: "usb".into(),
+                        name: "USB".into(),
+                        ..Default::default()
+                    });
+                    app.choose_microphone("usb", cx);
+                    app.save_provider(cx);
+                    assert_eq!(app.mic_id(), "usb");
+                });
+                win.remove_window();
+            })
+            .unwrap()
+    });
+}

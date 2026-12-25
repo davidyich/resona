@@ -1,4 +1,4 @@
-# Install Resona 0.3.2
+# Install Resona 0.3.3
 
 [Русский](INSTALL.ru.md) · [Guide](GUIDE.md) · [Руководство](GUIDE.ru.md)
 
@@ -20,40 +20,42 @@ Resona runs on Windows 11 x64 and Apple Silicon Macs with macOS 13 or later. Rec
 
 ## Moving from Electron
 
-In Resona 0.2.5, click the version in the sidebar or choose **Check for updates** in the help menu. Finish recording, processing and syncing, then select **Download**. Resona checks the package before opening it.
+Finish recording, processing and syncing. If your version has **Check for updates**, use it and choose **Download**. For earlier builds without an updater, download the package below. Quit the old app before you start the new one.
 
-- **Windows installer**. Choose **Run installer**. Install **Resona (GPUI)** in its own folder. It opens after installation. The Electron app stays installed separately.
+- **Windows installer**. Run setup in the suggested folder. Resona replaces old shortcuts and removes the previous per-user installation only after verifying the library and program files. If verification fails, close both apps and reopen the new Resona.
 - **Portable Windows copy**. Choose **Open ZIP**, extract the entire archive to a new folder and run **resona.exe**.
 - **Mac**. Choose **Open disk image**, drag Resona to Applications, confirm replacement and reopen the app.
 
-You can also [download 0.3.2 directly](https://github.com/davidyich/resona/releases/tag/rust-v0.3.2). Both paths use the same Rust packages. Quit [Resona 0.2.5](https://github.com/davidyich/resona/releases/tag/v0.2.5) completely before importing. The two versions use separate profiles.
+You can also [download 0.3.3 directly](https://github.com/davidyich/resona/releases/tag/rust-v0.3.3).
 
-On first launch of the Rust version, choose **Import from Resona 0.2.5**. Later, use **Settings → Data → Resona 0.2.5 library → Import…**. Check the detected folder and choose **Create copy**. The previous app’s recordings and files stay in place.
+Resona opens your previous library automatically, including folders you chose yourself. If you already use the Rust app, your current library stays active. If the drive is offline, reconnect it and retry. To import a separate copy, choose **Settings → Data → Manage… → Import…**. Check the source folder and choose **Create copy**.
 
-If Resona finds your previous profile on this computer, it transfers your preferences, verified speech models, AI keys and archive connection along with the library. Automatic sync resumes after restart if previously enabled. You’ll need disk space for the copies of the models. Compatible files won’t download again.
+If the import finds your previous profile on this computer, it transfers your preferences, verified speech models, AI keys and archive connection along with the library. Automatic sync resumes after restart if previously enabled. You’ll need disk space for the copies of the models. Compatible files won’t download again.
 
-Encrypted copies stay encrypted. On Mac, allow Keychain access. On Windows, use the same user account. If the device key is unavailable, enter the library password. You can copy it in **Settings → Data** in the previous app. Save it in a password manager in case you switch computers.
+Encrypted libraries stay encrypted. On Mac, allow Keychain access. On Windows, use the same user account. If you saved a library password, you can use it when the device key is unavailable. The earliest versions require the original device key.
 
 If you already imported your library, choose **Settings and models only**. Resona restores recording and dictation preferences and adds missing models and keys while keeping your new recordings and current archive connection.
 
+In **Settings → Data**, choose **Manage…** to import a library or switch to an earlier one. **Hide** removes a folder from the list on this computer and keeps its files on disk. Choose **Show hidden → Restore** to bring it back. A new full import creates another copy. On Mac, you can also see import dates. Allow Keychain access if prompted.
+
 Choose **Another folder…** to import a different library. For a standalone folder, enter the password if the library is encrypted, re-enter your service keys and set up sync and schedules manually.
 
-The original stays in its folder. You can reopen your previous library under **Settings → Data**. Keep sync off in the old app while using the copy.
+The original stays in its folder. You can reopen your previous library under **Settings → Data → Manage…**. Keep sync off in the old app while using the copy.
 
 ## Download and build origin
 
-Open the public [Resona releases](https://github.com/davidyich/resona/releases) page and expand **Assets** for version **0.3.2**. Downloading, installing, and checking for updates do not require a GitHub account, a token, Git, or GitHub CLI. Use the **Source code** archives to build the application yourself.
+Open the public [Resona releases](https://github.com/davidyich/resona/releases) page and expand **Assets** for version **0.3.3**. Downloading, installing, and checking for updates do not require a GitHub account, a token, Git, or GitHub CLI. Use the **Source code** archives to build the application yourself.
 
 Choose the package for your computer.
 
 | Computer                      | Package                           |
 | ----------------------------- | --------------------------------- |
-| Windows x64, installer        | `Resona-Setup-0.3.2-win-x64.exe` |
-| Windows x64, portable copy    | `Resona-0.3.2-win-x64.zip`       |
-| Apple Silicon Mac, disk image | `Resona-0.3.2-mac-arm64.dmg`     |
-| Apple Silicon Mac, archive    | `Resona-0.3.2-mac-arm64.zip`     |
+| Windows x64, installer        | `Resona-Setup-0.3.3-win-x64.exe` |
+| Windows x64, portable copy    | `Resona-0.3.3-win-x64.zip`       |
+| Apple Silicon Mac, disk image | `Resona-0.3.3-mac-arm64.dmg`     |
+| Apple Silicon Mac, archive    | `Resona-0.3.3-mac-arm64.zip`     |
 
-Compare the SHA-256 of your download with [SHA256SUMS.txt](https://github.com/davidyich/resona/releases/download/rust-v0.3.2/SHA256SUMS.txt). Use `Get-FileHash` in PowerShell or `shasum -a 256` in Terminal on Mac.
+Compare the SHA-256 of your download with [SHA256SUMS.txt](https://github.com/davidyich/resona/releases/download/rust-v0.3.3/SHA256SUMS.txt). Use `Get-FileHash` in PowerShell or `shasum -a 256` in Terminal on Mac.
 
 Resona is not yet signed by a trusted publisher. Windows may show an unknown-publisher notice. Mac builds use a local signature and are not notarized by Apple. Follow the platform steps below for the package you downloaded from the release page.
 
@@ -75,9 +77,9 @@ Use a Mac with an **M-series processor** and **macOS 13 or later**. Open the **D
 
 ### Gatekeeper
 
-If Resona opens, continue to permissions below. Version 0.3.2 uses a persistent self-signed certificate. Apple has not notarized the app, so macOS may say it cannot verify Resona when you first open it.
+If Resona opens, continue to permissions below. Version 0.3.3 uses a persistent self-signed certificate. Apple has not notarized the app, so macOS may say it cannot verify Resona when you first open it.
 
-1. Make sure the package came from the [0.3.2 release](https://github.com/davidyich/resona/releases/tag/rust-v0.3.2). In the warning that Apple cannot verify the app, click **Done**.
+1. Make sure the package came from the [0.3.3 release](https://github.com/davidyich/resona/releases/tag/rust-v0.3.3). In the warning that Apple cannot verify the app, click **Done**.
 2. Open **Apple menu → System Settings → Privacy & Security**. Scroll down to **Security** and find the message about **Resona** being blocked.
 3. Click **Open Anyway**. Use Touch ID or your Mac password if prompted. When the warning appears again, click **Open**.
 4. If the button is missing, try opening **Resona** from **Applications** again and return to this settings pane right away.
@@ -114,7 +116,11 @@ After encryption is enabled, use **Copy password** in **Settings → Data** and 
 
 Enable local encryption under **Library protection → On this device**, and archive encryption under **GitHub sync**. These settings are independent and use one **Resona password**. When connecting to an existing encrypted archive, paste the password from your first device. After successful verification and sync it also unlocks the protected library on this computer. The old local recovery key still works for the original library. Keep it with older backups. Disabling local encryption leaves a connected archive protected.
 
-In **Settings → Data → Library folder**, use **Open** to open the folder or **Change…** to move it. New standard installations use `Documents/Resona`; existing installations keep their path until you explicitly move them. Choose an empty folder; if it is not empty, Resona creates a `Resona` subfolder. Confirm with **Move**. Resona checks and moves its source files, leaving unrelated files in place. In an unencrypted library, recordings use ordinary JSON and FLAC files, with notes and text also in a separate `<uuid>/transcript.txt`. When encryption is enabled, ordinary access to the files outside Resona is unavailable. Documents may be synced by iCloud or OneDrive. Uninstalling the app keeps the library; its path and encryption key are stored separately from `installation.json`.
+In **Settings → Data → Library folder**, choose **Open** to open the folder. To move it, choose **Manage… → Change folder…**. New standard installations use `Documents/Resona`.
+
+On Windows, Resona uses the system Documents folder, even if you moved it. If `Resona` already contains files, including the original library, Resona uses a free name such as `Resona (2)`. When you open an earlier import stored in AppData, Resona copies it with your latest edits, checks the files and switches to the verified copy. The old files stay in place. If copying fails, the current folder stays active. Check permissions and free space, then restart Resona. Folders you chose yourself stay where they are.
+
+To move a library manually, choose an empty folder. If it is not empty, Resona creates a `Resona` subfolder. Confirm with **Move**. Resona checks and moves its source files, leaving unrelated files in place. In an unencrypted library, recordings use ordinary JSON and FLAC files, with notes and text also in a separate `<uuid>/transcript.txt`. When encryption is enabled, ordinary access to the files outside Resona is unavailable. Documents may be synced by iCloud or OneDrive. Uninstalling the app keeps the library; its path and encryption key are stored separately from `installation.json`.
 
 ## Speech models
 
@@ -164,7 +170,7 @@ The update window shows changes in the interface language. Select **Download**. 
 
 Resona caches update installers in the user profile. If you close an installer, the next update check validates the cached package and opens it without downloading again. After the updated version starts, Resona removes its own cache; older downloads saved by the user are left untouched.
 
-- On **Mac**, the update from 0.2.5 or 0.3.0 requires one manual replacement. Click **Open disk image**, drag Resona to Applications, confirm replacement and reopen the app. From 0.3.1, **Update and restart** can install later releases signed by the same publisher. Keep Resona in Applications or your user’s Applications folder. Both the app and the folder must be writable. macOS may ask for confirmation. If the restart option is unavailable, use **Open disk image**.
+- On **Mac**, the update from Electron or 0.3.0 requires one manual replacement. Click **Open disk image**, drag Resona to Applications, confirm replacement and reopen the app. From 0.3.1, **Update and restart** can install later releases signed by the same publisher. Keep Resona in Applications or your user’s Applications folder. Both the app and the folder must be writable. macOS may ask for confirmation. If the restart option is unavailable, use **Open disk image**.
 - On **Windows**, click **Update and restart** (**Run installer** in 0.3.0). Windows may ask for confirmation. The installed app closes, updates in the same folder and reopens. For a portable copy, choose **Open ZIP**, extract the archive to a new folder, quit the old copy and run **resona.exe** from the new folder.
 
 You can also download the new package directly from Releases. Your library and local models are stored separately from the application and remain available after replacement.
@@ -173,7 +179,7 @@ You can also download the new package directly from Releases. Your library and l
 
 In **Settings → Data → Delete data**, **Remove all** moves downloaded models to the trash. Recordings, transcripts and settings stay. Finish recording, processing, downloads and sync first. Models can be downloaded again.
 
-To remove downloaded models, use **Remove all** in Data settings first. On Windows, uninstall **Resona (GPUI)** under **Settings → Apps → Installed apps**, or delete the extracted folder for a portable copy. Uninstalling leaves your models, library and settings in place.
+To remove downloaded models, use **Remove all** in Data settings first. On Windows, uninstall **Resona** under **Settings → Apps → Installed apps**, or delete the extracted folder for a portable copy. Uninstalling leaves your models, library and settings in place.
 
 On Mac, **Settings → Data → Delete data → Remove Resona and models** is available for the installed `/Applications/Resona.app`. After confirmation, it moves the app and downloaded models to the trash and closes Resona. The library stays. Moving Resona.app to the trash in Finder while Resona is closed removes only the application; models remain in the user profile. To remove them too, use Resona's action before deleting the app. Empty the trash to reclaim disk space.
 

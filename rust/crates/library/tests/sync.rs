@@ -387,7 +387,9 @@ fn background_sync_checks_revision_before_publishing_staged_files() -> Result<()
             .unwrap();
     assert!(right.get(ID).is_none());
     assert!(!right.root().join(ID).exists());
-    let draft = Entry::new("meeting", "New recording while syncing");
+    // A recorder acquired the exact ID whose incoming audio is staged.
+    let mut draft = Entry::new("meeting", "New recording while syncing");
+    draft.id = ID.into();
     let draft_id = draft.id.clone();
     right.put(draft)?;
     assert!(matches!(pending.advance(&mut right), Err(Error::Changed)));
@@ -576,5 +578,117 @@ fn native_conflict_manifest_matches_beta16_byte_for_byte() -> Result<()> {
     );
     assert_eq!(sanitize_settings(&settings), read("filtered.json")?);
     assert_eq!(portable_settings(lib.settings()), read("portable.json")?);
+    Ok(())
+}
+
+#[test]
+fn live_recording_does_not_invalidate_unrelated_upload_and_pull() -> Result<()> {
+    for kind in ["meeting", "note"] {
+        let a = tempdir()?;
+        let b = tempdir()?;
+        let mut here = Library::open_writable(a.path())?;
+        let mut other = Library::open_writable(b.path())?;
+        let mut remote = Remote::default();
+        let mut incoming = Entry::new("note", "incoming");
+        incoming.status = "ready".into();
+        let incoming_id = incoming.id.clone();
+        other.put(incoming)?;
+        other.write_audio(&incoming_id, NAME, b"incoming audio")?;
+        synchronize(&mut other, &mut remote, options())?;
+        let mut sent = Entry::new("note", "outgoing");
+        sent.status = "ready".into();
+        let sent_id = sent.id.clone();
+        here.put(sent)?;
+        let live = Entry::new(kind, "private draft");
+        let id = live.id.clone();
+        here.put(live)?;
+        let snapshot = SyncSnapshot::capture(&here)?;
+        here.write_audio(&id, NAME, b"private audio")?;
+        let pending = snapshot.transfer(&mut remote, options())?;
+        here.update(&id, json!({"recordingNotes":"keep typing"}))?;
+        let report = pending.commit(&mut here)?;
+        assert_eq!((report.pushed, report.pulled), (1, 1));
+        assert_eq!(here.read_audio(&incoming_id, NAME)?, b"incoming audio");
+        assert_eq!(here.read_audio(&id, NAME)?, b"private audio");
+        assert_eq!(
+            here.get(&id).unwrap().recording_notes.as_deref(),
+            Some("keep typing")
+        );
+        assert!(
+            !remote
+                .blobs
+                .values()
+                .any(|b| String::from_utf8_lossy(b).contains("private"))
+        );
+        synchronize(&mut other, &mut remote, options())?;
+        assert!(other.get(&sent_id).is_some() && other.get(&id).is_none());
+        let pending = SyncSnapshot::capture(&here)?.transfer(&mut remote, options())?;
+        if kind == "meeting" {
+            here.update(&id, json!({"status":"pending"}))?;
+        } else {
+            here.discard_draft(&id)?;
+        }
+        pending.commit(&mut here)?;
+        let report = synchronize(&mut here, &mut remote, options())?;
+        assert_eq!(report.pushed, usize::from(kind == "meeting"));
+        synchronize(&mut other, &mut remote, options())?;
+        assert_eq!(other.get(&id).is_some(), kind == "meeting");
+        if kind == "meeting" {
+            assert_eq!(other.read_audio(&id, NAME)?, b"private audio");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_remote_id_collision_never_replaces_live_audio_or_claims_a_common_version() -> Result<()> {
+    let (a, b) = (tempdir()?, tempdir()?);
+    let mut here = Library::open_writable(a.path())?;
+    let mut other = Library::open_writable(b.path())?;
+    let mut remote = Remote::default();
+    let mut ready = Entry::new("note", "remote original");
+    ready.status = "ready".into();
+    ready.id = ID.into();
+    other.put(ready)?;
+    other.write_audio(ID, NAME, b"remote")?;
+    synchronize(&mut other, &mut remote, options())?;
+    let mut draft = Entry::new("note", "local draft");
+    draft.id = ID.into();
+    here.put(draft)?;
+    here.write_audio(ID, NAME, b"local")?;
+    let mut separate = Entry::new("note", "unrelated");
+    separate.status = "ready".into();
+    here.put(separate)?;
+    let report = synchronize(&mut here, &mut remote, options())?;
+    assert_eq!((report.pushed, report.pulled), (1, 0));
+    assert_eq!(here.read_audio(ID, NAME)?, b"local");
+    assert_eq!(here.get(ID).unwrap().status, "recording");
+    synchronize(&mut other, &mut remote, options())?;
+    assert_eq!(other.read_audio(ID, NAME)?, b"remote");
+    here.update(ID, json!({"status":"pending"}))?;
+    synchronize(&mut here, &mut remote, options())?;
+    assert!(here.entries().iter().any(|e| e.title == "remote original"));
+    assert!(here.entries().iter().any(|e| e.title == "local draft"));
+    Ok(())
+}
+
+#[test]
+fn an_edit_to_a_published_item_still_invalidates_a_staged_pull() -> Result<()> {
+    let (a, b) = (tempdir()?, tempdir()?);
+    let mut here = Library::open_writable(a.path())?;
+    let mut other = Library::open_writable(b.path())?;
+    let mut remote = Remote::default();
+    let mut ready = Entry::new("note", "first");
+    ready.id = ID.into();
+    ready.status = "ready".into();
+    other.put(ready)?;
+    synchronize(&mut other, &mut remote, options())?;
+    synchronize(&mut here, &mut remote, options())?;
+    other.update(ID, json!({"title":"remote"}))?;
+    synchronize(&mut other, &mut remote, options())?;
+    let pending = SyncSnapshot::capture(&here)?.transfer(&mut remote, options())?;
+    here.update(ID, json!({"title":"local"}))?;
+    assert!(matches!(pending.commit(&mut here), Err(Error::Changed)));
+    assert_eq!(here.get(ID).unwrap().title, "local");
     Ok(())
 }

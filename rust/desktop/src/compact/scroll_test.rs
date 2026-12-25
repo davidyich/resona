@@ -376,6 +376,64 @@ fn layout(floating: bool, extent: gpui::Size<gpui::Pixels>) -> Result<()> {
             })
         })??;
     }
+    test.update(|cx| {
+        window.update(cx, |_, win, cx| -> Result<()> {
+            let session = owner.read(cx).compact.session.as_ref().unwrap();
+            let id = session.id.clone();
+            let notes = session.notes.clone();
+            let keep = session.keep_focus.clone();
+            let before = notes.read(cx).value().to_owned();
+            let mut sample = resona_audio::CaptureState {
+                kind: resona_audio::Kind::Meeting,
+                has_mic: false,
+                elapsed: 300_000.,
+                paused: false,
+                mic: 0.,
+                system: 0.,
+                quiet: Some(5),
+            };
+            for lang in [crate::Language::En, crate::Language::Ru] {
+                for dark in [true, false] {
+                    owner.update(cx, |app, cx| {
+                        app.lang = lang;
+                        app.palette = crate::Palette::new(dark);
+                        app.compact.tick(&id, &sample);
+                        cx.notify();
+                    });
+                    draw(win, cx);
+                    ensure!(owner.read(cx).quiet_prompt() == Some((id.as_str(), 5)));
+                    keep.focus(win, cx);
+                    draw(win, cx);
+                    let key = Keystroke::parse_with_os("enter", cx.platform_info().os).unwrap();
+                    win.dispatch_keystroke(key.clone(), cx);
+                    win.dispatch_event(
+                        PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke: key }),
+                        cx,
+                    );
+                    draw(win, cx);
+                    ensure!(
+                        owner.read(cx).quiet_prompt().is_none(),
+                        "Continue did not dismiss the prompt"
+                    );
+                    ensure!(notes.focus_handle(cx).is_focused(win), "Lost draft focus");
+                    owner.update(cx, |app, cx| {
+                        app.keep_recording(&id, cx);
+                        app.compact.tick(&id, &sample);
+                        assert!(
+                            app.quiet_prompt().is_none(),
+                            "late tick restored the prompt"
+                        );
+                        sample.quiet = None;
+                        app.compact.tick(&id, &sample);
+                        sample.quiet = Some(5);
+                        assert!(app.recording_state().is_some());
+                    });
+                    ensure!(notes.read(cx).value() == before);
+                }
+            }
+            Ok(())
+        })
+    })??;
     Ok(())
 }
 

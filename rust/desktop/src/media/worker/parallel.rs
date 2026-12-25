@@ -269,9 +269,8 @@ impl Device for &mut Session {
                 Some(packet(Mic, 150., 99))
             }
             9 if self.end == End::Pause => {
-                // A fresh dictation is possible before the previous one finishes
-                // writing its own FLAC. The first tap must not be reattached.
-                drop(Follow::attach(&self.control, Instant::now())?);
+                // Pausing the parent must not tear down the active dictation.
+                assert!(Follow::attach(&self.control, Instant::now()).is_err());
                 Some(packet(Mic, 290., 3))
             }
             10 if self.end == End::Pause => {
@@ -299,7 +298,7 @@ fn dictation_audio(output: async_channel::Receiver<Update>) -> Vec<i16> {
 }
 
 #[test]
-fn parent_pause_stop_and_microphone_loss_finish_only_the_attached_dictation() {
+fn parent_pause_keeps_dictation_but_stop_and_microphone_loss_end_it() {
     for kind in [Kind::Meeting, Kind::Note] {
         for end in [End::Pause, End::Stop, End::Lost] {
             let (sender, output) = async_channel::bounded(32);
@@ -356,7 +355,25 @@ fn parent_pause_stop_and_microphone_loss_finish_only_the_attached_dictation() {
             };
             // Only the parent has stopped. No simulated key-up is needed here.
             assert!(!session.child.take().unwrap().run(&child).unwrap());
-            assert_eq!(dictation_audio(utterance), [[1; 320], [2; 320]].concat());
+            if end == End::Pause {
+                let mut packets = vec![];
+                while let Ok(update) = utterance.try_recv() {
+                    if let Update::Track(track, bytes) = update {
+                        assert_eq!(track.channel, Mic);
+                        packets.push((track.start, audio::decode(&bytes, track.samples).unwrap()));
+                    }
+                }
+                assert_eq!(
+                    packets,
+                    vec![
+                        (0., [[1; 320], [2; 320]].concat()),
+                        (150., vec![99; 320]),
+                        (290., vec![3; 320])
+                    ]
+                );
+            } else {
+                assert_eq!(dictation_audio(utterance), [[1; 320], [2; 320]].concat());
+            }
         }
     }
 }
@@ -545,4 +562,103 @@ fn meeting_keeps_both_tracks_after_retry_switch_while_paused_and_rapid_resume() 
         system,
         [[1; 320], [2; 320], [3; 320], [4; 320], [8; 320]].concat()
     );
+}
+
+#[test]
+fn paused_note_and_meeting_route_only_mic_to_the_dictation() {
+    struct Paused {
+        step: usize,
+        now: f64,
+        control: Arc<Control>,
+        child: Option<Follow>,
+        kind: Kind,
+    }
+    impl Device for &mut Paused {
+        fn elapsed(&self) -> f64 {
+            self.now
+        }
+        fn stop(&mut self) {}
+        fn switch(&mut self, _: Input) -> audio::Result<()> {
+            unreachable!()
+        }
+        fn poll(&mut self, _: Duration) -> audio::Result<Option<Event>> {
+            let frame = |channel, at, value| {
+                Event::Audio(Packet {
+                    channel,
+                    at,
+                    pcm: vec![value; 320],
+                })
+            };
+            self.step += 1;
+            Ok(match self.step {
+                1 => Some(Event::Ready { has_mic: true }),
+                2 => Some(frame(Mic, 0., 1)),
+                3 => (self.kind == Kind::Meeting).then(|| frame(System, 0., 2)),
+                4 => {
+                    self.now = 20.;
+                    self.control.toggle_pause();
+                    None
+                }
+                5 => {
+                    let key = Instant::now() - Duration::from_secs(1);
+                    self.child = Some(Follow::attach(&self.control, key)?);
+                    assert!(Follow::attach(&self.control, key).is_err());
+                    Some(frame(Mic, 20., 3))
+                }
+                6 => (self.kind == Kind::Meeting).then(|| frame(System, 20., 99)),
+                7 => Some(frame(Mic, 40., 4)),
+                8 => {
+                    self.now = 60.;
+                    self.control.toggle_pause();
+                    None
+                }
+                9 => Some(frame(Mic, 60., 5)),
+                10 => (self.kind == Kind::Meeting).then(|| frame(System, 60., 6)),
+                11 => {
+                    self.control.stop_at(Instant::now());
+                    None
+                }
+                _ => Some(Event::Closed),
+            })
+        }
+    }
+    for kind in [Kind::Note, Kind::Meeting] {
+        let control = Arc::new(Control::default());
+        let mut device = Paused {
+            step: 0,
+            now: 0.,
+            control: control.clone(),
+            child: None,
+            kind,
+        };
+        let (sender, output) = async_channel::bounded(32);
+        Worker { sender, control }
+            .record_stream(kind, true, &mut device)
+            .unwrap();
+        let mut main = [vec![], vec![]];
+        while let Ok(update) = output.try_recv() {
+            if let Update::Track(track, bytes) = update {
+                main[track.channel as usize].extend(audio::decode(&bytes, track.samples).unwrap());
+            }
+        }
+        assert_eq!(main[0], [[1; 320], [5; 320]].concat());
+        if kind == Kind::Meeting {
+            assert_eq!(main[1], [[2; 320], [6; 320]].concat());
+        }
+        let (sender, output) = async_channel::bounded(8);
+        let child = Worker {
+            sender,
+            control: Arc::default(),
+        };
+        device.child.take().unwrap().run(&child).unwrap();
+        let mut voice = vec![];
+        while let Ok(update) = output.try_recv() {
+            if let Update::Track(track, bytes) = update {
+                assert_eq!(track.channel, Mic);
+                assert_eq!(track.start, 20.);
+                voice.extend(audio::decode(&bytes, track.samples).unwrap());
+            }
+        }
+        assert_eq!(voice, [[3; 320], [4; 320], [5; 320]].concat());
+    }
 }

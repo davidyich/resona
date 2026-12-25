@@ -163,8 +163,8 @@ impl Resona {
                 "How to insert the finished text into an app.",
             ),
             Menu::Reminder => l.t(
-                "Во время встречи, если на обеих дорожках тихо.",
-                "During a meeting, when both tracks are quiet.",
+                "Если во время встречи долго не слышно речи.",
+                "When no speech is detected during a meeting.",
             ),
             _ if model == Openai => l.t("Аудио отправляется в OpenAI", "Audio is sent to OpenAI"),
             _ if model == Gigaam => {
@@ -688,6 +688,7 @@ impl Resona {
         let inputs = self
             .display_group()
             .child(self.microphone_settings(cx))
+            .children(self.headset_hint())
             .child(self.voice_menu(Menu::Language, &prefs, cx));
         let mut models = self
             .display_group()

@@ -11,7 +11,8 @@ pub struct Windows {
     mini: Option<AnyWindowHandle>,
     opening: bool,
     temporary: bool,
-    reminder: Option<resona_platform::Reminder>,
+    reminder: Option<(resona_platform::Reminder, Task<()>)>,
+    reminder_generation: u64,
     #[cfg(windows)]
     tray_notice: Option<(resona_platform::Reminder, Task<()>)>,
     quitting: bool,
@@ -57,6 +58,7 @@ impl Windows {
             opening: false,
             temporary: false,
             reminder: None,
+            reminder_generation: 0,
             #[cfg(windows)]
             tray_notice: None,
             quitting: false,
@@ -86,8 +88,8 @@ impl Windows {
         #[cfg(windows)]
         {
             if requested {
-                // GPUI's Transparent installs ACCENT_ENABLE_TRANSPARENTGRADIENT.
-                // It can take precedence over a successful DWM backdrop request.
+                // The staged backend keeps the library's alpha channel clear
+                // for this DWM material without enabling a second blur.
                 win.set_background_appearance(WindowBackgroundAppearance::Blurred);
             }
             self.translucent = resona_platform::library_backdrop(win, requested, dark);
@@ -165,6 +167,8 @@ impl Resona {
     }
 
     pub(crate) fn quiet_changed(&mut self, cx: &mut Context<Self>) {
+        self.windows.reminder_generation = self.windows.reminder_generation.wrapping_add(1);
+        let generation = self.windows.reminder_generation;
         self.windows.reminder = None;
         if self.quiet_prompt().is_none() {
             if self.windows.temporary {
@@ -180,7 +184,10 @@ impl Resona {
         cx.defer(move |cx| {
             let _ = library.update(cx, |_, win, cx| {
                 let _ = owner.update(cx, |app, cx| {
-                    if app.windows.opening || app.quiet_prompt().is_none() {
+                    if app.windows.reminder_generation != generation
+                        || app.quiet_prompt().is_none()
+                        || app.windows.quitting
+                    {
                         return;
                     }
                     let mini = app.windows.mini.and_then(|m| {
@@ -189,30 +196,37 @@ impl Resona {
                         })
                         .ok()
                     });
-                    if !resona_platform::visible(win) && !mini.is_some_and(|(visible, _)| visible) {
+                    let plan = reminder_plan(
+                        (resona_platform::visible(win), win.is_window_active()),
+                        mini,
+                    );
+                    // The in-app question is authoritative, even if the OS
+                    // denies a notification after accepting the request.
+                    if plan.notify {
+                        app.quiet_notice(generation, cx);
+                    }
+                    if plan.reveal && !app.windows.opening {
                         if let Some(mini) = app.windows.mini {
                             let _ =
                                 mini.update(cx, |_, win, _| resona_platform::present_inactive(win));
                         } else {
                             app.open_compact(false, true, win, cx);
                         }
-                    } else if !win.is_window_active() && !mini.is_some_and(|(_, active)| active) {
-                        app.quiet_notice(cx);
                     }
                 });
             });
         });
     }
 
-    fn quiet_notice(&mut self, cx: &mut Context<Self>) {
+    fn quiet_notice(&mut self, generation: u64, cx: &mut Context<Self>) {
         let (send, action) = async_channel::bounded(1);
         let l = self.lang;
         let notice = resona_platform::Reminder::show(
             crate::profile::APP_ID,
             l.t("Продолжать запись встречи?", "Keep recording this meeting?"),
             l.t(
-                "Давно нет звука. Откройте Resona, чтобы продолжить или сохранить встречу.",
-                "No sound detected for a while. Open Resona to continue or save your meeting.",
+                "Давно не слышно речи. Откройте Resona, чтобы продолжить или сохранить встречу.",
+                "No speech detected for a while. Open Resona to continue or save your meeting.",
             ),
             move || {
                 let _ = send.try_send(());
@@ -220,11 +234,13 @@ impl Resona {
         );
         // A disabled system notification must never interrupt the recorder.
         let Ok(notice) = notice else { return };
-        self.windows.reminder = Some(notice);
-        cx.spawn(async move |owner, cx| {
+        let task = cx.spawn(async move |owner, cx| {
             if action.recv().await.is_ok() {
                 let _ = owner.update(cx, |app, cx| {
-                    if app.quiet_prompt().is_none() {
+                    if app.windows.reminder_generation != generation
+                        || app.quiet_prompt().is_none()
+                        || app.windows.quitting
+                    {
                         return;
                     }
                     let surface = app.windows.mini.unwrap_or(app.windows.library);
@@ -235,8 +251,8 @@ impl Resona {
                     });
                 });
             }
-        })
-        .detach();
+        });
+        self.windows.reminder = Some((notice, task));
     }
 
     pub fn library_tint(&self) -> Hsla {
@@ -424,7 +440,12 @@ impl Resona {
             } else {
                 px(34.)
             };
-            let center = win.bounds().origin + point(win.viewport_size().width - right, px(26.));
+            // The button is in zoomed client units. The detached recorder is
+            // positioned in native display units and keeps its own dimensions.
+            let button = point(win.viewport_size().width - right, px(26.));
+            #[cfg(all(windows, feature = "dock-filter"))]
+            let button = button * win.resona_ui_scale();
+            let center = win.bounds().origin + button;
             origin.x = center.x - size.width / 2.;
             origin.y = if center.y + px(24.) + size.height <= area.bottom() {
                 center.y + px(24.)
@@ -937,5 +958,39 @@ impl Render for Mini {
                 .absolute()
                 .inset_0(),
             )
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct ReminderPlan {
+    notify: bool,
+    reveal: bool,
+}
+
+fn reminder_plan(library: (bool, bool), mini: Option<(bool, bool)>) -> ReminderPlan {
+    let (visible, active) = mini.unwrap_or_default();
+    ReminderPlan {
+        notify: !(library.0 && library.1 || visible && active),
+        reveal: !library.0 && !visible,
+    }
+}
+
+#[::core::prelude::v1::test]
+fn reminder_keeps_an_in_app_fallback_when_notifications_are_denied() {
+    let hidden = (false, false);
+    let active = (true, true);
+    let background = (true, false);
+    for (library, mini, notify, reveal) in [
+        (hidden, None, true, true),
+        (hidden, Some(hidden), true, true),
+        (background, None, true, false),
+        (active, None, false, false),
+        (hidden, Some(active), false, false),
+        (hidden, Some(background), true, false),
+    ] {
+        assert_eq!(
+            reminder_plan(library, mini),
+            ReminderPlan { notify, reveal }
+        );
     }
 }
