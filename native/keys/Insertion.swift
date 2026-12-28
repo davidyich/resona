@@ -56,7 +56,7 @@ final class InsertionTarget {
               app.processIdentifier == pid else { return nil }
         let electron = app.bundleIdentifier == "com.openai.codex"
         let chatGPT = electron || app.bundleIdentifier == "com.openai.chat"
-        let application = AXUIElementCreateApplication(pid)
+        let application: AXUIElement = AXUIElementCreateApplication(pid)
         let window = elementAttribute(application, kAXFocusedWindowAttribute)
         if chatGPT && window == nil { return nil }
         let target = Self(pid: pid, window: window, chatGPT: chatGPT, interaction: interaction)
@@ -115,8 +115,10 @@ final class InsertionTarget {
     enum Focus { case same, unavailable, changed }
     func focus(interaction: Int) -> Focus {
         guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return .changed }
-        if let window, elementAttribute(AXUIElementCreateApplication(pid), kAXFocusedWindowAttribute) != window {
-            return .changed
+        if let window {
+            guard let active = elementAttribute(AXUIElementCreateApplication(pid), kAXFocusedWindowAttribute)
+                else { return .unavailable }
+            if active != window { return .changed }
         }
         if pending { return .unavailable }
         guard let field else { return .changed }
