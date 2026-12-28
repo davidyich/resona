@@ -42,7 +42,6 @@
 - On Windows, a second dictation can wait for the clipboard to be restored. Resona checks the destination again before pasting, and dictation shortcuts with Alt no longer open the app menu.
 - The sidebar and window buttons now have even corner spacing. While recording, the paperclip and attachment previews sit closer to the bottom corners. The Windows close button now says “Close window” when Resona stays in the tray.
 - Resona checks for a new version at launch. Choose Update in the sidebar to read the changes. Downloads still start only when you choose Download.
-- The first successful startup check each UTC day carries the same flag for everyone. The service keeps a daily count of active installations. No user or device ID, installed version, recordings or notes are sent. Set RESONA_DISABLE_UPDATE_STATS=1 to check GitHub directly.
 - Windows setup replaces the old Electron app and its shortcuts even if your two libraries contain different recordings. Both libraries stay on disk.
 - Windows shows progress when moving a library to Documents. If opening takes too long, you can restart Resona from the same window. On restart, Resona waits briefly for the previous process to release the profile.
 - On Mac, ⌘Q saves your edits and follows your choice to quit or keep Resona in the menu bar.
