@@ -575,7 +575,7 @@ impl Resona {
                 type_options::control(p, ("object-filter-item", i), name.clone(), selected, true)
                     .tab_stop(false)
                     .when(i == active, |d| {
-                        d.aria_active_descendant().bg(p.accent.opacity(0.14))
+                        d.aria_active_descendant().bg(p.menu_hover())
                     })
                     .map(|option| {
                         rows.row(option, move |row| {

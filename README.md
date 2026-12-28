@@ -11,20 +11,20 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/davidyich/resona/releases/download/rust-v0.3.3/Resona-0.3.3-mac-arm64.dmg"><img src="assets/download-macos.png" width="230" alt="Download for macOS on Apple silicon"></a>
+  <a href="https://github.com/davidyich/resona/releases/download/rust-v0.3.5/Resona-0.3.5-mac-arm64.dmg"><img src="assets/download-macos.png" width="230" alt="Download for macOS on Apple silicon"></a>
   &nbsp;
-  <a href="https://github.com/davidyich/resona/releases/download/rust-v0.3.3/Resona-Setup-0.3.3-win-x64.exe"><img src="assets/download-windows.png" width="230" alt="Download for Windows x64"></a>
+  <a href="https://github.com/davidyich/resona/releases/download/rust-v0.3.5/Resona-Setup-0.3.5-win-x64.exe"><img src="assets/download-windows.png" width="230" alt="Download for Windows x64"></a>
 </p>
 <p align="center">
-  <a href="https://github.com/davidyich/resona/releases/tag/rust-v0.3.3"><b>Resona 0.3.3</b></a> ·
-  <a href="https://github.com/davidyich/resona/releases/download/rust-v0.3.3/Resona-0.3.3-mac-arm64.zip">macOS ZIP</a> ·
-  <a href="https://github.com/davidyich/resona/releases/download/rust-v0.3.3/Resona-0.3.3-win-x64.zip">Portable Windows ZIP</a> ·
-  <a href="https://github.com/davidyich/resona/releases/download/rust-v0.3.3/SHA256SUMS.txt">SHA-256</a>
+  <a href="https://github.com/davidyich/resona/releases/tag/rust-v0.3.5"><b>Resona 0.3.5</b></a> ·
+  <a href="https://github.com/davidyich/resona/releases/download/rust-v0.3.5/Resona-0.3.5-mac-arm64.zip">macOS ZIP</a> ·
+  <a href="https://github.com/davidyich/resona/releases/download/rust-v0.3.5/Resona-0.3.5-win-x64.zip">Portable Windows ZIP</a> ·
+  <a href="https://github.com/davidyich/resona/releases/download/rust-v0.3.5/SHA256SUMS.txt">SHA-256</a>
 </p>
 <p align="center">
   <a href="INSTALL.md">Install or update</a> ·
   <a href="GUIDE.md">User guide</a> ·
-  <a href="releases/v0.3.3.md#english">Release notes</a> ·
+  <a href="releases/v0.3.5.md#english">Release notes</a> ·
   <a href="#electron-archive">Electron archive</a> ·
   <a href="#documentation">All documentation</a>
 </p>
@@ -36,17 +36,19 @@
 **Already using Resona 0.2.5?** Click the version in the sidebar and choose **Download**. [How to switch to Rust and import your library](INSTALL.md#moving-from-electron).
 
 <!-- latest-release -->
-## Latest changes · 0.3.3
+## Latest changes · 0.3.5
 
-- Upgrading from Electron? Resona reopens your library in the same folder and replaces old Windows shortcuts after checking the installation.
-- Settings → Data shows your current folder. Use **Manage…** to import, switch or hide libraries. Windows saves imported copies in Documents.
-- On Mac, encrypted copies reopen with your saved key. Importing a library no longer launches the old app.
-- You can dictate while recording is paused. Sync keeps working during recording and skips unfinished recordings.
-- The sidebar has more room for meeting titles and notes. You can also open the recorder from a reminder when the sidebar is hidden. A brief noise won’t reset the silence timer.
-- On Windows, Resona warns you if your headset microphone could lower playback quality.
-- Resona now remembers your zoom level and window size on Windows. Switches are easier to see in dark mode, and hints stay centered in empty views.
+- On Mac, Resona rechecks the ChatGPT editor if it briefly disappears between two Fn dictations. Multiline text is pasted without pressing Return. If Resona can’t confirm the original field, the text stays in Dictations.
+- On Windows, a second dictation can wait for the clipboard to be restored. Resona checks the destination again before pasting, and dictation shortcuts with Alt no longer open the app menu.
+- The sidebar and window buttons now have even corner spacing. While recording, the paperclip and attachment previews sit closer to the bottom corners. The Windows close button now says “Close window” when Resona stays in the tray.
+- Resona checks for a new version at launch. Choose Update in the sidebar to read the changes. Downloads still start only when you choose Download.
+- The first successful startup check each UTC day carries the same flag for everyone. The service keeps a daily count of active installations. No user or device ID, installed version, recordings or notes are sent. Set RESONA_DISABLE_UPDATE_STATS=1 to check GitHub directly.
+- Windows setup replaces the old Electron app and its shortcuts even if your two libraries contain different recordings. Both libraries stay on disk.
+- Windows shows progress when moving a library to Documents. If opening takes too long, you can restart Resona from the same window. On restart, Resona waits briefly for the previous process to release the profile.
+- On Mac, ⌘Q saves your edits and follows your choice to quit or keep Resona in the menu bar.
+- Menu items have more space between them, with clearer highlighting on hover and keyboard focus. Switches are brighter in dark mode with translucency on.
 
-[All changes and downloads](https://github.com/davidyich/resona/releases/tag/rust-v0.3.3)
+[All changes and downloads](https://github.com/davidyich/resona/releases/tag/rust-v0.3.5)
 <!-- end-latest-release -->
 
 ## Working with meetings
@@ -76,7 +78,7 @@ Place the cursor in a text field in another app. Resona saves a copy in **Dictat
 
 ## Local transcription performance
 
-These measurements come from the earlier Electron release. Processing times in 0.3.3 may differ.
+These measurements come from the earlier Electron release. Processing times in 0.3.5 may differ.
 
 Recognition time and word error rate (WER) on an Apple M5 with Metal. Each sample contains 100 clips of read speech. Lower WER means fewer errors.
 
@@ -109,6 +111,6 @@ The last Electron build is [Resona 0.2.5](https://github.com/davidyich/resona/re
 | Build from source | [English](BUILD.md) | [Русский](BUILD.ru.md) |
 | Audio capture | [English](native/capture/README.md) | [Русский](native/capture/README.ru.md) |
 | Third-party notices | [English](THIRD_PARTY_NOTICES.md) | [Русский](THIRD_PARTY_NOTICES.ru.md) |
-| Release notes · 0.3.3 | [English](releases/v0.3.3.md#english) | [Русский](releases/v0.3.3.md#русский) |
+| Release notes · 0.3.5 | [English](releases/v0.3.5.md#english) | [Русский](releases/v0.3.5.md#русский) |
 
 Resona is available under the [MIT License](LICENSE). · [All releases](https://github.com/davidyich/resona/releases)

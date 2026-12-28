@@ -270,10 +270,8 @@ impl Resona {
 
         let active = self.guide.picker_cursor.index.min(items.len() - 1);
         let mut rows = crate::picker::ExitRows::default();
-        let options = div()
+        let options = crate::picker::option_list()
             .w(px(if menu == Menu::Microphone { 320. } else { 248. }))
-            .flex()
-            .flex_col()
             .p(px(4.))
             .bg(p.card)
             .occlude()
@@ -296,7 +294,7 @@ impl Resona {
                     .cloned()
                     .enumerate()
                     .map(|(index, (id, name))| {
-                        p.button(("setup-option", index), name.clone())
+                        p.menu_item(("setup-option", index), name.clone())
                             .role(Role::ListBoxOption)
                             .tab_stop(false)
                             .flex_none()
@@ -306,7 +304,9 @@ impl Resona {
                             .aria_selected(Some(index) == selected)
                             .px(px(8.))
                             .justify_between()
-                            .when(index == active, |d| d.aria_active_descendant().bg(p.active))
+                            .when(index == active, |d| {
+                                d.aria_active_descendant().bg(p.menu_hover())
+                            })
                             .map(|option| {
                                 rows.row(option, move |option| {
                                     option

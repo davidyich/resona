@@ -12,7 +12,11 @@ const TOOLBAR_HEIGHT: f32 = 52.;
 pub(crate) const STATUS_HEIGHT: f32 = 30.;
 const TAB_OVERLAP: f32 = 32.;
 const SIDEBAR_WIDTH: f32 = 216.;
+const SIDEBAR_MARGIN: f32 = 4.;
 const ISLAND_INSET: f32 = 6.;
+pub(crate) const PANEL_EDGE: f32 = 8.;
+pub(crate) const RECORDER_INSET: Pixels = px(PANEL_EDGE - ISLAND_INSET);
+const HEADER_CONTROL: Pixels = px(TOOLBAR_HEIGHT - 2. * (SIDEBAR_MARGIN + PANEL_EDGE));
 pub(crate) const SIDEBAR_CONTROL_RADIUS: f32 = 11.;
 
 /// A flex column gives spare space to the two auto margins. When the
@@ -127,9 +131,8 @@ impl Resona {
                     .ink
                     .opacity(if p.glass && p.ink.l > 0.5 { 0.13 } else { 0.08 }))
             })
-            .when(self.page != page, |el| {
-                el.hover(|s| s.bg(p.ink.opacity(0.05)))
-            })
+            .hover(|s| s.bg(p.menu_hover()))
+            .focus_visible(|s| s.bg(p.menu_hover()).text_color(p.ink))
             .child(icon(image, 17.).text_color(if self.page == page { p.ink } else { p.muted }))
             .child(label)
             .when(page == Page::Objects, |el| {
@@ -187,19 +190,21 @@ impl Resona {
         let p = self.palette;
         let prefs = self.profile.library.settings();
         let pages = self.visible_pages();
+        let newer = self.updates.newer_version();
         let short = self.profile.size.height <= px(490.);
         let collapse = p
             .icon_button("collapse", l.t("Скрыть панель", "Hide sidebar"))
             .w(px(32.))
-            .h(px(26.))
+            .h(HEADER_CONTROL)
             .child(icon(include_bytes!("../art/Sidebar.svg"), 16.).text_color(p.muted))
             .on_click(cx.listener(move |app, _, win, cx| app.set_sidebar(false, narrow, win, cx)));
         let header = div()
             .flex()
             .items_center()
             .justify_between()
-            .h(px(52.))
-            .mt(px(-10.))
+            .h(px(TOOLBAR_HEIGHT))
+            .mt(px(-SIDEBAR_MARGIN - ISLAND_INSET))
+            .pr(px(PANEL_EDGE - ISLAND_INSET))
             .flex_none()
             .child(div().pl(px(5.)).when(cfg!(windows), |el| {
                 el.child(crate::style::move_area(p.mark(false)))
@@ -211,27 +216,40 @@ impl Resona {
                         .flex()
                         .items_center()
                         .gap(px(4.))
-                        .when(!narrow, |row| {
+                        .when(!narrow || newer.is_some(), |row| {
+                            let hint = match newer {
+                                Some(version) => format!(
+                                    "{} {version}",
+                                    l.t("Посмотреть обновление Resona", "View Resona update")
+                                ),
+                                None => l.t("Проверить обновления", "Check for updates").to_owned(),
+                            };
                             row.child(
-                                p.control(
-                                    "sidebar-version",
-                                    l.t("Проверить обновления", "Check for updates"),
-                                )
-                                .track_focus(&self.support.version)
-                                .tooltip(crate::appearance::hint(format!("Resona {VERSION}"), p))
-                                .flex_none()
-                                .h(px(26.))
-                                .px(px(6.))
-                                .text_size(px(12.))
-                                .line_height(px(18.))
-                                .font_features(crate::style::tabular_numbers())
-                                .font_weight(FontWeight::MEDIUM)
-                                .rounded(px(13.))
-                                .bg(p.secondary)
-                                .text_color(p.muted)
-                                .hover(|s| s.bg(p.secondary_hover()).text_color(p.ink))
-                                .on_click(cx.listener(|app, _, win, cx| app.open_updates(win, cx)))
-                                .child(VERSION.replace("-beta.", " β")),
+                                p.control("sidebar-version", hint.clone())
+                                    .track_focus(&self.support.version)
+                                    .tooltip(crate::appearance::hint(hint, p))
+                                    .flex_none()
+                                    .h(HEADER_CONTROL)
+                                    .px(px(6.))
+                                    .text_size(px(12.))
+                                    .line_height(px(18.))
+                                    .font_features(crate::style::tabular_numbers())
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .rounded(HEADER_CONTROL / 2.)
+                                    .bg(p.secondary)
+                                    .text_color(p.muted)
+                                    .when(newer.is_some(), |s| {
+                                        s.bg(p.accent.opacity(0.12)).text_color(p.accent)
+                                    })
+                                    .hover(|s| s.bg(p.secondary_hover()).text_color(p.ink))
+                                    .on_click(
+                                        cx.listener(|app, _, win, cx| app.open_updates(win, cx)),
+                                    )
+                                    .child(if newer.is_some() {
+                                        l.t("Обновить", "Update").to_owned()
+                                    } else {
+                                        VERSION.replace("-beta.", " β")
+                                    }),
                             )
                         })
                         .child(collapse),
@@ -278,8 +296,8 @@ impl Resona {
             .w(px(SIDEBAR_WIDTH))
             .h_full()
             .flex_none()
-            .p(px(4.))
-            .gap(px(4.))
+            .p(px(SIDEBAR_MARGIN))
+            .gap(px(SIDEBAR_MARGIN))
             // The drawer can cover titles, so keep its backing opaque.
             .when(narrow, |el| el.bg(p.bg))
             .child(nav)
@@ -357,7 +375,11 @@ impl Resona {
             } else {
                 24. + 62. * opener
             }))
-            .pr(px(if narrow { 10. } else { 18. }))
+            .pr(if cfg!(windows) {
+                (px(TOOLBAR_HEIGHT) - crate::style::WINDOW_CONTROL) / 2.
+            } else {
+                px(if narrow { 10. } else { 18. })
+            })
             .when(opener > 0., |el| {
                 el.child(
                     p.icon_button("expand", l.t("Показать панель", "Show sidebar"))
@@ -415,7 +437,10 @@ impl Resona {
                 )
             })
             .when(cfg!(windows), |el| {
-                el.child(p.frame(l, self.close_to_tray(), cx))
+                el.child(
+                    self.appearance
+                        .observe("window-buttons", p.frame(l, self.close_to_tray(), cx)),
+                )
             })
     }
 

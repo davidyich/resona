@@ -24,22 +24,25 @@ var capture: Capture?
 var captureKeys = Set<Int>()
 var functionKeys = Set<Int>()
 var typingKeys = Set<Int>()
-var targets = [Int: (pid_t, AXUIElement?)]()
+var targets = [Int: InsertionTarget]()
+var interaction = 0
 let insertion = TextInsertion()
 
 func send(_ message: String) {
     FileHandle.standardOutput.write(Data((message + "\n").utf8))
 }
-func focused() -> AXUIElement? {
-    var value: CFTypeRef?
-    guard AXUIElementCopyAttributeValue(AXUIElementCreateSystemWide(), kAXFocusedUIElementAttribute as CFString, &value) == .success,
-          let v = value, CFGetTypeID(v) == AXUIElementGetTypeID() else { return nil }
-    return (v as! AXUIElement)
-}
-func remember(_ id: Int, _ pid: pid_t, _ event: String = "down") {
-    targets = targets.filter { $0.key > id - 16 }
-    targets[id] = (pid, focused())
-    send("\(event) \(id)")
+func remember(_ event: String) {
+    serial += 1
+    let id = serial
+    let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? -1
+    let atPress = interaction
+    DispatchQueue.main.async {
+        send("\(event) \(id)")
+        targets = targets.filter { $0.key > id - 16 }
+        if atPress == interaction {
+            targets[id] = InsertionTarget.capture(pid, interaction: atPress)
+        }
+    }
 }
 
 func modifiers(_ flags: CGEventFlags) -> Int {
@@ -69,6 +72,7 @@ func handle(
 ) -> Unmanaged<CGEvent>? {
     let passed = Unmanaged.passUnretained(event)
     if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+        interaction += 1
         insertion.cancel()
         if let port = tap { CGEvent.tapEnable(tap: port, enable: true) }
         held = false
@@ -82,11 +86,17 @@ func handle(
     if event.getIntegerValueField(.eventSourceUnixProcessID) == Int64(getpid()) { return passed }
 
     if type == .leftMouseDown || type == .rightMouseDown || type == .otherMouseDown || type == .scrollWheel {
+        interaction += 1
         insertion.cancel()
         return passed
     }
-    if type == .keyDown { insertion.cancel() }
     let code = Int(event.getIntegerValueField(.keyboardEventKeycode))
+    defer {
+        if type == .keyDown && !swallowed.contains(code) {
+            interaction += 1
+            insertion.cancel()
+        }
+    }
     let isFn = type == .flagsChanged && code == fnKey
     if code == fnKey && !isFn { return passed }
     if isFn { fnDown = event.flags.contains(.maskSecondaryFn) }
@@ -144,20 +154,14 @@ func handle(
     let toggleMask = isFn || toggleFunctionKey ? mask & ~16 : mask
     if code == trigger.handsFree && toggleMask == trigger.handsFreeMask {
         swallowed.insert(code)
-        serial += 1
-        let id = serial
-        let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? -1
-        DispatchQueue.main.async { remember(id, pid, "toggle") }
+        remember("toggle")
         return nil
     }
     if code == trigger.code && actualMask == trigger.mask {
         held = true
         heldMask = mask
         swallowed.insert(code)
-        serial += 1
-        let id = serial
-        let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? -1
-        DispatchQueue.main.async { remember(id, pid) }
+        remember("down")
         return nil
     }
     return passed
@@ -166,11 +170,11 @@ func handle(
 func insert(_ line: String) {
     let parts = line.split(separator: " ")
     guard (parts.count == 2 || parts.count == 3), let id = Int(parts[0]),
-          let (pid, element) = targets.removeValue(forKey: id), pid > 0 else { send("miss"); return }
+          let target = targets.removeValue(forKey: id) else { send("miss"); return }
     let mode = parts.count == 3 ? String(parts[1]) : "instant"
     guard mode == "instant" || mode == "animated", let data = Data(base64Encoded: String(parts.last!)),
           let text = String(data: data, encoding: .utf8), !text.isEmpty else { send("miss"); return }
-    insertion.insert(text, pid: pid, element: element, animated: mode == "animated")
+    insertion.insert(text, target: target, animated: mode == "animated")
 }
 func command(_ line: String) {
     let parts = line.split(separator: " ")

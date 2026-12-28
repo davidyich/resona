@@ -91,6 +91,45 @@ async fn delayed_library(cx: &mut AsyncApp) -> Result<()> {
             ensure!(Launch::parse([arg])?.first_frame().is_err());
             Ok(())
         })??;
+        if fail {
+            // Hold the worker independently of the compositor. Waiting must
+            // expose a way out without starting a second library writer.
+            cx.background_executor()
+                .timer(Duration::from_secs(11))
+                .await;
+            window.update(cx, |_, win, cx| -> Result<()> {
+                win.draw(cx).clear(cx);
+                let root = win
+                    .root::<Unlock>()
+                    .flatten()
+                    .context("missing slow open")?;
+                let view = root.read(cx);
+                ensure!(view.progress.slow && view.busy);
+                #[cfg(feature = "gpu-probe")]
+                if let Some(output) = std::env::var_os("RESONA_PROBE_OUTPUT") {
+                    win.render_to_image()?
+                        .save(PathBuf::from(output).join("slow-open.png"))?;
+                }
+                *view.request.copying.lock().unwrap() = Some((7, 42));
+                Ok(())
+            })??;
+            cx.background_executor()
+                .timer(Duration::from_millis(650))
+                .await;
+            window.update(cx, |_, win, cx| -> Result<()> {
+                win.draw(cx).clear(cx);
+                let root = win.root::<Unlock>().flatten().context("missing progress")?;
+                let view = root.read(cx);
+                ensure!(!view.progress.slow && view.progress.copying == Some((7, 42)));
+                #[cfg(feature = "gpu-probe")]
+                if let Some(output) = std::env::var_os("RESONA_PROBE_OUTPUT") {
+                    win.render_to_image()?
+                        .save(PathBuf::from(output).join("opening-copy.png"))?;
+                }
+                *view.request.copying.lock().unwrap() = None;
+                Ok(())
+            })??;
+        }
         release.send(()).await?;
         settle(window, cx).await?;
         if fail {
@@ -179,8 +218,29 @@ async fn locked_copy(cx: &mut AsyncApp) -> Result<()> {
         })
         .await?
         .into();
-    let minimum = gpui::size(px(560.), px(410.));
-    window.update(cx, |_, win, _| win.resize(minimum))?;
+    // Do not simulate a frame here. An occluded Windows client used to
+    // wait indefinitely before even trying the device key.
+    for _ in 0..300 {
+        if window.update(cx, |_, win, cx| {
+            win.root::<Unlock>()
+                .flatten()
+                .is_some_and(|view| view.read(cx).recover)
+        })? {
+            break;
+        }
+        cx.background_executor()
+            .timer(Duration::from_millis(10))
+            .await;
+    }
+    ensure!(
+        window.update(cx, |_, win, cx| {
+            win.root::<Unlock>()
+                .flatten()
+                .is_some_and(|view| view.read(cx).recover)
+        })?,
+        "locked library depended on presentation frames"
+    );
+    let minimum = resize_to_minimum(window, cx).await?;
     for rejected in [false, true] {
         settle(window, cx).await?;
         window.update(cx, |_, win, cx| -> Result<()> {
@@ -331,6 +391,24 @@ async fn encrypted_reinstall(cx: &mut AsyncApp) -> Result<()> {
     Ok(())
 }
 
+async fn resize_to_minimum(
+    window: AnyWindowHandle,
+    cx: &mut AsyncApp,
+) -> Result<gpui::Size<gpui::Pixels>> {
+    let minimum = gpui::size(px(560.), px(410.));
+    window.update(cx, |_, win, _| win.resize(minimum))?;
+    // The disk task can finish before the WM_SIZE event arrives.
+    for _ in 0..100 {
+        if window.update(cx, |_, win, _| win.viewport_size() == minimum)? {
+            return Ok(minimum);
+        }
+        cx.background_executor()
+            .timer(Duration::from_millis(10))
+            .await;
+    }
+    anyhow::bail!("Windows did not apply the minimum client size")
+}
+
 async fn check_first_run(cx: &mut AsyncApp, locale: &str, goal: Option<Goal>) -> Result<()> {
     let temp = tempfile::tempdir()?;
     let path = temp.path();
@@ -370,17 +448,7 @@ async fn check_first_run(cx: &mut AsyncApp, locale: &str, goal: Option<Goal>) ->
         })
         .await?;
     let window: AnyWindowHandle = handle.into();
-    window.update(cx, |_, win, _| win.resize(gpui::size(px(560.), px(410.))))?;
-    for _ in 0..60 {
-        if window.update(cx, |_, win, _| {
-            win.viewport_size() == gpui::size(px(560.), px(410.))
-        })? {
-            break;
-        }
-        cx.background_executor()
-            .timer(Duration::from_millis(10))
-            .await;
-    }
+    resize_to_minimum(window, cx).await?;
     window.update(cx, |_, win, cx| -> Result<()> {
         win.draw(cx).clear(cx);
         ensure!(!resona_platform::visible(win), "visible probe");

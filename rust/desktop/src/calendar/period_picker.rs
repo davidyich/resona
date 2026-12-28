@@ -260,7 +260,7 @@ impl Resona {
                     .enumerate()
                     .map(|(index, choice)| {
                         let label = period.value(choice, self.lang);
-                        p.button(("calendar-period-option", index), label.clone())
+                        p.menu_item(("calendar-period-option", index), label.clone())
                             .role(Role::ListBoxOption)
                             .aria_selected(choice == date)
                             .tab_stop(false)
@@ -271,7 +271,7 @@ impl Resona {
                                         .focused
                                         .get_or_init(|| cx.focus_handle()),
                                 )
-                                .bg(p.active)
+                                .bg(p.menu_hover())
                             })
                             .h(px(32.))
                             .flex_none()

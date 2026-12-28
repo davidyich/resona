@@ -247,7 +247,7 @@ impl Resona {
                 bounds.set(children.first().copied());
             });
             let model_picker = matches!(menu, Menu::Meeting | Menu::Dictation);
-            let options = div()
+            let options = crate::picker::option_list()
                 .id("voice-options")
                 .role(Role::ListBox)
                 .aria_label(heading)
@@ -257,8 +257,6 @@ impl Resona {
                 .p(px(4.))
                 .rounded(px(13.))
                 .w(px(if model_picker { 362. } else { 208. }))
-                .flex()
-                .flex_col()
                 .on_mouse_down_out(cx.listener(move |app, e: &MouseDownEvent, _, cx| {
                     if !trigger_bounds
                         .get()
@@ -288,7 +286,7 @@ impl Resona {
                             }
                         });
                     let option = p
-                        .button(("voice-option", index), title)
+                        .menu_item(("voice-option", index), title)
                         .aria_selected(selected)
                         .role(Role::ListBoxOption)
                         .tab_stop(false)
@@ -299,9 +297,7 @@ impl Resona {
                         .min_h(px(if model_picker { 56. } else { 34. }))
                         .py(px(if model_picker { 8. } else { 4. }))
                         .when(selected, |el| el.bg(p.active))
-                        .when(active, |el| {
-                            el.aria_active_descendant().bg(p.accent.opacity(0.14))
-                        });
+                        .when(active, |el| el.aria_active_descendant().bg(p.menu_hover()));
                     let option =
                         option.when_some(rating.clone(), |d, detail| d.aria_description(detail));
                     rows.row(option, move |option| {
@@ -594,7 +590,7 @@ impl Resona {
                                 .flex()
                                 .gap(px(4.))
                                 .items_center()
-                                .text_color(p.accent)
+                                .text_color(p.ink)
                                 .child(icon(include_bytes!("../../../art/Check.svg"), 15.))
                                 .child(l.t("Выбрано", "Selected")),
                         )

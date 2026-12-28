@@ -226,14 +226,12 @@ impl Resona {
         });
         let empty_row = move |text| div().px(px(8.)).py(px(6.)).text_color(p.muted).child(text);
         let mut rows = crate::picker::ExitRows::default();
-        let mut options = div()
+        let mut options = crate::picker::option_list()
             .id("chat-recipe-options")
             .role(Role::ListBox)
             .aria_label(title)
             .max_h(px(144.))
             .min_h_0()
-            .flex()
-            .flex_col()
             .overflow_y_scroll()
             .track_scroll(&menu.scroll)
             .when_some(empty, |d, text| d.child(empty_row(text)))
@@ -242,7 +240,7 @@ impl Resona {
                 let name = choice.title;
                 let active = index == menu.index;
                 let selected = self.chat.recipe.as_deref() == Some(id.as_str());
-                p.button(("chat-recipe-option", index), name.clone())
+                p.menu_item(("chat-recipe-option", index), name.clone())
                     .role(Role::ListBoxOption)
                     .aria_selected(selected)
                     .tab_stop(false)
@@ -250,7 +248,7 @@ impl Resona {
                     .flex_none()
                     .px(px(8.))
                     .justify_start()
-                    .when(active, |b| b.bg(p.active).aria_active_descendant())
+                    .when(active, |b| b.bg(p.menu_hover()).aria_active_descendant())
                     .map(|option| {
                         rows.row(option, move |option| {
                             option

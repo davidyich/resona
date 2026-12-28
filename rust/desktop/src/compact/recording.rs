@@ -5,6 +5,7 @@ use resona_audio::Kind;
 use std::time::Instant;
 
 pub(super) const RECORDING_CONTROL: Pixels = px(34.);
+pub(super) const SECTION_GAP: Pixels = px(4.);
 const FOOTER_INSET: Pixels = px(4.);
 // The heading is centered between equally wide insets.
 const HEADING_INSET: Pixels = px(80.);
@@ -185,7 +186,6 @@ impl Resona {
             .items_center()
             .mb(px(2.))
             .gap(px(4.))
-            .when(!floating, |el| el.pr(FOOTER_INSET))
             .when(floating, |el| {
                 el.child(self.compact_controls(false, cx).mr_auto())
             })
@@ -483,8 +483,12 @@ impl Resona {
             .font_family(crate::style::FONT)
             .flex()
             .flex_col()
-            .gap(px(4.))
-            .p(px(if floating { 10. } else { 2. }))
+            .gap(SECTION_GAP)
+            .p(if floating {
+                px(10.)
+            } else {
+                crate::workspace::RECORDER_INSET
+            })
             .child(self.recording_heading(s, floating, cx))
             .child(body)
             .when(!s.confirm, |el| {

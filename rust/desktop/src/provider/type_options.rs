@@ -1,4 +1,4 @@
-use crate::style::{EDGE_WIDTH, Palette, icon};
+use crate::style::{Palette, icon};
 use gpui::{prelude::*, *};
 
 pub(crate) fn control(
@@ -18,14 +18,8 @@ pub(crate) fn control(
         .px(px(8.))
         .when(selected, |row| row.bg(p.active))
         .when(enabled, |row| {
-            row.hover(|style| style.bg(p.active))
-                .focus_visible(|style| {
-                    style.bg(p.accent.opacity(0.12)).shadow(vec![
-                        BoxShadow::new(px(0.), px(0.), p.accent)
-                            .spread_radius(EDGE_WIDTH)
-                            .inset(),
-                    ])
-                })
+            row.hover(|style| style.bg(p.menu_hover()))
+                .focus_visible(|style| style.bg(p.menu_hover()).text_color(p.ink))
         })
         .when(!enabled, |row| {
             row.cursor_default().tab_stop(false).text_color(p.muted)

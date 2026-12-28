@@ -880,7 +880,7 @@ impl Resona {
             let entire = l.t("Весь компьютер", "Entire computer");
             let apps = s.apps();
             let missing = apps.is_empty();
-            let list = div()
+            let list = crate::picker::option_list()
                 .id("record-apps")
                 .when(placement.is_some(), |el| el.flex_1().min_h_0())
                 .pr(px(6.))
@@ -900,6 +900,7 @@ impl Resona {
                     )
                     .when(!s.saving, |row| row.hover(|s| s.bg(p.active)))
                     .h(px(32.))
+                    .flex_none()
                     .w_full()
                     .px(px(6.))
                     .justify_start()
@@ -930,7 +931,7 @@ impl Resona {
                 });
             body = body
                 .child(
-                    p.button("record-system", entire)
+                    p.menu_item("record-system", entire)
                         .h(px(32.))
                         .px(px(6.))
                         .justify_start()
@@ -941,8 +942,7 @@ impl Resona {
                         .child(div().flex_1().child(entire))
                         .when(s.next.apps.is_empty(), |el| {
                             el.child(
-                                icon(include_bytes!("../../art/Check.svg"), 15.)
-                                    .text_color(p.accent),
+                                icon(include_bytes!("../../art/Check.svg"), 15.).text_color(p.ink),
                             )
                         })
                         .when(!s.saving, |el| {
@@ -988,11 +988,11 @@ impl Resona {
             .map(|(_, name)| *name)
             .unwrap_or(l.t("Устройство недоступно", "Device unavailable"))
             .to_owned();
-        let devices = div()
+        let devices = crate::picker::option_list()
             .children(choices.into_iter().enumerate().map(|(i, (key, name))| {
                 let selected = selected_index == Some(i);
                 let key = key.map(str::to_owned);
-                p.button(("record-mic", i), name.to_owned())
+                p.menu_item(("record-mic", i), name.to_owned())
                     .role(Role::ListBoxOption)
                     .flex_none()
                     .h(px(32.))
@@ -1031,9 +1031,7 @@ impl Resona {
                     .child(icon(include_bytes!("../../art/Mic.svg"), 15.).text_color(p.muted))
                     .child(div().flex_1().min_w_0().truncate().child(name.to_owned()))
                     .when(selected, |el| {
-                        el.child(
-                            icon(include_bytes!("../../art/Check.svg"), 15.).text_color(p.accent),
-                        )
+                        el.child(icon(include_bytes!("../../art/Check.svg"), 15.).text_color(p.ink))
                     })
                     .when(!s.saving, |el| {
                         el.on_click(cx.listener(move |r, _, win, cx| {

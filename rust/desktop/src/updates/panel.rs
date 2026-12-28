@@ -155,6 +155,10 @@ impl Resona {
             Offer::Current(r) | Offer::Available(r, _) => r,
             Offer::Ready(e) => &e.release,
         });
+        let available = |version: &semver::Version| match l {
+            Language::Ru => format!("Доступна {PRODUCT} {version}"),
+            Language::En => format!("{PRODUCT} available · {version}"),
+        };
         let heading = match action {
             Some(Action::Check | Action::Restore) => {
                 l.t("Проверяем GitHub…", "Checking GitHub…").to_owned()
@@ -171,10 +175,7 @@ impl Resona {
             Some(Action::Download) => format!("{} · {percent}%", l.t("Загрузка", "Downloading")),
             None => match offer {
                 Some(Offer::Current(_)) => l.t("Обновлений нет", "Up to date").to_owned(),
-                Some(Offer::Available(r, _)) => match l {
-                    Language::Ru => format!("Доступна {PRODUCT} {}", r.version),
-                    Language::En => format!("{PRODUCT} available · {}", r.version),
-                },
+                Some(Offer::Available(r, _)) => available(&r.version),
                 Some(Offer::Ready(_)) => l.t("Пакет проверен", "Package verified").to_owned(),
                 #[cfg(feature = "test-channel")]
                 None if state.issue == Some(Issue::Access) => l
@@ -183,9 +184,10 @@ impl Resona {
                         "Access to resona-work required",
                     )
                     .to_owned(),
-                None if state.issue.is_some() => {
-                    l.t("Проверка не завершена", "Check incomplete").to_owned()
-                }
+                None if state.issue.is_some() => state
+                    .newer_version()
+                    .map(available)
+                    .unwrap_or_else(|| l.t("Проверка не завершена", "Check incomplete").to_owned()),
                 None => l.t("Версия Resona", "Resona version").to_owned(),
             },
         };

@@ -233,7 +233,12 @@ impl Resona {
         } else {
             l.t("При закрытии окна", "When closing the window")
         };
-        let hint = if mac {
+        let hint = if mac && self.profile.library.settings()["quitToTray"] == false {
+            l.t(
+                "После выхода диктовка недоступна.",
+                "Dictation is unavailable after you quit Resona.",
+            )
+        } else if mac {
             l.t(
                 "В строке меню диктовка остаётся доступна.",
                 "Dictation stays available in the menu bar.",

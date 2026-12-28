@@ -83,6 +83,8 @@ fn open(
     cx: &mut App,
 ) -> Task<anyhow::Result<WindowHandle<Resona>>> {
     cx.open_window(options(bounds), move |win, cx| {
+        #[cfg(target_os = "macos")]
+        crate::tray::mac::bind(win.window_handle(), cx);
         #[cfg(all(
             target_os = "macos",
             any(feature = "installed", feature = "test-channel"),
@@ -134,11 +136,58 @@ fn watch_reopens(request: &Launch, cx: &mut App) {
 }
 
 fn profile_busy(error: &anyhow::Error) -> bool {
-    cfg!(target_os = "macos")
-        && matches!(
-            error.downcast_ref::<std::fs::TryLockError>(),
-            Some(std::fs::TryLockError::WouldBlock)
-        )
+    matches!(
+        error.downcast_ref::<std::fs::TryLockError>(),
+        Some(std::fs::TryLockError::WouldBlock)
+    ) || (cfg!(windows)
+        && error
+            .downcast_ref::<std::io::Error>()
+            .is_some_and(|e| e.raw_os_error() == Some(32)))
+}
+
+// On Windows the old PID can report exit before its pending file I/O has
+// released native.lock. Retry the normal exclusive claim, never remove it.
+pub(crate) fn initial_frame(
+    request: &mut Launch,
+    wait_for_release: bool,
+) -> anyhow::Result<FirstFrame> {
+    use std::time::{Duration, Instant};
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        let result = request.first_frame();
+        if !wait_for_release
+            || !result.as_ref().is_err_and(profile_busy)
+            || Instant::now() >= deadline
+        {
+            return result;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[cfg(test)]
+#[::core::prelude::v1::test]
+fn relaunch_waits_for_the_previous_profile_lock() -> anyhow::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let arg = format!("--user-data-dir={}", temp.path().display());
+    let mut request = Launch::parse([arg.clone()])?;
+    let lock = std::fs::File::create(temp.path().join("native.lock"))?;
+    lock.try_lock()?;
+    assert!(
+        initial_frame(&mut request, false)
+            .as_ref()
+            .is_err_and(profile_busy)
+    );
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(150));
+        drop(lock);
+    });
+    let result = initial_frame(&mut request, true);
+    release.join().unwrap();
+    assert_eq!(result?, FirstFrame::Welcome);
+    assert!(Launch::parse([arg])?.first_frame().is_err());
+    assert!(!temp.path().join("vault").exists());
+    Ok(())
 }
 
 // The profile lease and first-frame decision precede all library access.
@@ -178,6 +227,11 @@ fn launch(
         loading = None;
     }
     cx.open_window(options(bounds), move |win, cx| {
+        #[cfg(target_os = "macos")]
+        {
+            crate::tray::mac::bind(win.window_handle(), cx);
+            crate::tray::mac::menu((request.language(), crate::tray::mac::CommandQ::Quit), cx);
+        }
         #[cfg(all(
             target_os = "macos",
             any(feature = "installed", feature = "test-channel"),
@@ -207,6 +261,8 @@ struct Unlock {
     welcome: bool,
     offer_import: bool,
     opening: bool,
+    #[cfg(windows)]
+    progress: OpeningProgress,
     choice: Option<Choice>,
     #[cfg(feature = "test-channel")]
     original: bool,
@@ -220,6 +276,14 @@ struct Unlock {
     recover: bool,
     error: Option<String>,
     notification: Option<Notice>,
+}
+
+#[cfg(windows)]
+#[derive(Default)]
+struct OpeningProgress {
+    copying: Option<(usize, usize)>,
+    slow: bool,
+    _watch: Option<Task<()>>,
 }
 
 impl crate::notification::Host for Unlock {
@@ -261,6 +325,8 @@ impl PickerHost for Unlock {
             } else {
                 Language::En
             };
+            #[cfg(target_os = "macos")]
+            crate::tray::mac::menu((self.lang, crate::tray::mac::CommandQ::Quit), cx);
             if let Some(choice) = &mut self.choice {
                 choice.lang = self.lang;
             }
@@ -345,7 +411,7 @@ impl Unlock {
             Ok(true) => {
                 self.busy = true;
                 self.opening = true;
-                Self::after_paint(win, cx);
+                Self::queue_open(win, cx);
                 cx.notify();
             }
             Err(error) => {
@@ -355,18 +421,23 @@ impl Unlock {
         }
     }
 
-    fn after_paint(win: &mut Window, cx: &mut Context<Self>) {
+    fn queue_open(win: &mut Window, cx: &mut Context<Self>) {
         let view = cx.weak_entity();
-        win.on_next_frame(move |win, _| {
-            win.on_next_frame(move |win, cx| {
-                let _ = view.update(cx, |view, cx| {
-                    if view.opening {
-                        view.busy = false;
-                        view.submit(win, cx);
-                    }
-                });
+        let start = move |win: &mut Window, cx: &mut App| {
+            let _ = view.update(cx, |view, cx| {
+                if view.opening {
+                    view.busy = false;
+                    view.submit(win, cx);
+                }
             });
-        });
+        };
+        // DPAPI cannot prompt. Opening must not depend on Windows delivering
+        // two more frames to an idle, minimized or occluded window.
+        #[cfg(windows)]
+        win.defer(cx, start);
+        // Show the explanation before macOS can display a Keychain prompt.
+        #[cfg(not(windows))]
+        win.on_next_frame(move |win, _| win.on_next_frame(start));
     }
 
     fn new(
@@ -386,8 +457,7 @@ impl Unlock {
         let opening = matches!(first, Ok(FirstFrame::Opening));
         let recover = first.as_ref().is_err_and(locked);
         if opening {
-            // Paint the explanation before an OS keychain prompt can appear.
-            Self::after_paint(win, cx);
+            Self::queue_open(win, cx);
         }
         if welcome {
             let lookup = request.clone();
@@ -412,6 +482,8 @@ impl Unlock {
             languages: false,
             welcome,
             opening,
+            #[cfg(windows)]
+            progress: Default::default(),
             choice: None,
             lang,
             focus,
@@ -593,6 +665,40 @@ impl Unlock {
         self.await_open(task, manual, win, cx);
     }
 
+    #[cfg(windows)]
+    fn watch_open(&mut self, cx: &mut Context<Self>) {
+        use std::time::{Duration, Instant};
+        let mut last_change = Instant::now();
+        let watch = cx.spawn(async move |owner, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(250))
+                    .await;
+                let result = owner.update(cx, |view, cx| {
+                    let copying = *view.request.copying.lock().unwrap();
+                    if copying != view.progress.copying {
+                        last_change = Instant::now();
+                        view.progress.copying = copying;
+                        cx.notify();
+                    }
+                    let slow = last_change.elapsed()
+                        >= Duration::from_secs(if copying.is_some() { 60 } else { 10 });
+                    if view.progress.slow != slow {
+                        view.progress.slow = slow;
+                        cx.notify();
+                    }
+                });
+                if result.is_err() {
+                    break;
+                }
+            }
+        });
+        self.progress = OpeningProgress {
+            _watch: Some(watch),
+            ..Default::default()
+        };
+    }
+
     fn await_open(
         &mut self,
         task: Task<anyhow::Result<Profile>>,
@@ -602,6 +708,8 @@ impl Unlock {
     ) {
         let import = self.choice.is_some_and(|choice| choice.import);
         self.busy = true;
+        #[cfg(windows)]
+        self.watch_open(cx);
         self.error = None;
         self.focus.focus(win, cx);
         cx.notify();
@@ -632,6 +740,10 @@ impl Unlock {
                 let _ = this.update(cx, |view, cx| {
                     view.opening = false;
                     view.busy = false;
+                    #[cfg(windows)]
+                    {
+                        view.progress = Default::default();
+                    }
                     view.recover = locked(&error);
                     // The imported copy may still refer to the old device's key store.
                     // Prompt immediately after a switch, keeping the previous library accessible.
@@ -700,23 +812,49 @@ impl Render for Unlock {
                 }
                 cx.stop_propagation();
             }));
-        if self.welcome || self.busy && !self.opening && !self.recover && self.choice.is_some() {
+        #[cfg(windows)]
+        let (copying, slow) = (self.progress.copying, self.progress.slow);
+        #[cfg(not(windows))]
+        let (copying, slow): (Option<(usize, usize)>, bool) = (None, false);
+        if self.welcome
+            || self.busy
+                && !self.opening
+                && !self.recover
+                && self.choice.is_some()
+                && !slow
+                && copying.is_none()
+        {
             return screen
                 .child(self.setup_frame(size, self.welcome(size, cx), cx))
                 .children(self.notice_overlay(p, l, size.width, 10, cx));
         }
         // Unlock failures stay inline with the password and recovery actions.
         self.notification = None;
-        if self.opening || (self.busy && !self.recover) {
+        if self.opening || (self.busy && (!self.recover || slow || copying.is_some())) {
             let quit = l.t("Выйти", "Quit");
-            let explanation = if cfg!(target_os = "macos") {
-                l.t("Доступ к Связке ключей нужен, чтобы расшифровать записи, тексты и настройки на этом Mac. Пароль проверяет macOS. Resona его не видит.",
-                    "Resona needs Keychain access to decrypt your recordings, transcripts and settings on this Mac. Only macOS sees your password.")
-            } else {
+            let title = if copying.is_some() {
                 l.t(
-                    "Ждём доступа к защищённому хранилищу Windows.",
-                    "Waiting for access to secure storage in Windows.",
+                    "Копируем библиотеку в «Документы»",
+                    "Copying the library to Documents",
                 )
+            } else {
+                l.t("Открываем библиотеку", "Opening the library")
+            };
+            let explanation = if slow {
+                Some(l.t(
+                    "Это занимает больше времени, чем обычно. Можно подождать или перезапустить Resona.",
+                    "This is taking longer than usual. You can wait or restart Resona.",
+                ))
+            } else if copying.is_some() {
+                Some(l.t(
+                    "Проверяем копию. Исходная папка останется на месте.",
+                    "Checking the copy. Your original folder will stay where it is.",
+                ))
+            } else if self.opening && cfg!(target_os = "macos") {
+                Some(l.t("Доступ к Связке ключей нужен, чтобы расшифровать записи, тексты и настройки на этом Mac. Пароль проверяет macOS. Resona его не видит.",
+                    "Resona needs Keychain access to decrypt your recordings, transcripts and settings on this Mac. Only macOS sees your password."))
+            } else {
+                None
             };
             return screen
                 .flex()
@@ -740,18 +878,49 @@ impl Render for Unlock {
                                 .text_size(px(18.))
                                 .line_height(px(24.))
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .child(l.t("Открываем библиотеку", "Opening the library")),
+                                .child(title),
                         )
-                        .when(self.opening, |el| {
-                            el.child(div().text_color(p.muted).child(explanation))
+                        .when_some(copying, |el, (done, total)| {
+                            let text = match l {
+                                Language::Ru => format!("Проверено {done} из {total}"),
+                                Language::En => format!("Checked {done} of {total}"),
+                            };
+                            el.child(
+                                div()
+                                    .font_features(crate::style::tabular_numbers())
+                                    .child(text),
+                            )
+                        })
+                        .when_some(explanation, |el, text| {
+                            el.child(div().text_color(p.muted).child(text))
                         })
                         .child(
-                            p.secondary_button("quit", quit)
+                            div()
                                 .mt(px(5.))
-                                .h(px(36.))
-                                .px(px(16.))
-                                .child(quit)
-                                .on_click(|_, win, _| win.remove_window()),
+                                .flex()
+                                .gap(px(8.))
+                                .child(
+                                    p.secondary_button("quit", quit)
+                                        .h(px(36.))
+                                        .px(px(16.))
+                                        .child(quit)
+                                        .on_click(|_, win, _| win.remove_window()),
+                                )
+                                .when(slow, |row| {
+                                    let restart = l.t("Перезапустить Resona", "Restart Resona");
+                                    row.child(
+                                        p.primary(p.control("restart-opening", restart), true)
+                                            .h(px(36.))
+                                            .px(px(16.))
+                                            .child(restart)
+                                            .on_click(cx.listener(|view, _, _, cx| {
+                                                if view.busy {
+                                                    crate::erase::request_relaunch();
+                                                    cx.quit();
+                                                }
+                                            })),
+                                    )
+                                }),
                         ),
                 );
         }

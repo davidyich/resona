@@ -938,7 +938,7 @@ impl Editor {
             #[cfg(not(feature = "dock-filter"))]
             let glyph = glyph.text_color(p.ink);
             let button = p
-                .button(("format", i), label)
+                .menu_item(("format", i), label)
                 .when(actions, |d| d.role(Role::MenuItem))
                 .when(cmd == TaskList, |d| d.aria_toggled(task_list.into()))
                 .track_focus(handle)

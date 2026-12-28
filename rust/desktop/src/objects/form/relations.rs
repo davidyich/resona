@@ -763,7 +763,7 @@ impl Resona {
                 };
                 let option = option.clone();
                 results = results.child(
-                    p.button(
+                    p.menu_item(
                         ("object-relation-choice", i),
                         format!("{title} · {caption}"),
                     )
@@ -774,7 +774,7 @@ impl Resona {
                     .justify_start()
                     .flex_none()
                     .tab_stop(false)
-                    .when(i == active, |d| d.bg(p.active))
+                    .when(i == active, |d| d.bg(p.menu_hover()))
                     .map(|option| {
                         rows.row(option, move |option| {
                             option.child(icon(glyph, 15.).text_color(color)).child(

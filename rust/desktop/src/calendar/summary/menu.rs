@@ -202,7 +202,7 @@ impl Resona {
                 .children(actions.into_iter().enumerate().map(|(i, a)| {
                     let Action { label, glyph, run } = a;
                     let option = p
-                        .button(("summary-action", i), label.clone())
+                        .menu_item(("summary-action", i), label.clone())
                         .role(Role::MenuItem)
                         .flex_none()
                         .h(px(34.))

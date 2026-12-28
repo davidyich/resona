@@ -220,9 +220,10 @@ impl Picker {
                         glyph => {
                             let option = if multiple {
                                 p.checkbox(id, label.clone(), selected.into(), true)
-                                    .hover(|s| s.bg(p.active))
+                                    .hover(|s| s.bg(p.menu_hover()))
+                                    .focus_visible(|s| s.bg(p.menu_hover()).text_color(p.ink))
                             } else {
-                                p.button(id, label.clone())
+                                p.menu_item(id, label.clone())
                                     .role(Role::ListBoxOption)
                                     .aria_selected(selected)
                             };

@@ -421,7 +421,7 @@ impl Transport {
                         .inset_0(),
                 )
                 .child(deferred(
-                    div()
+                    crate::picker::option_list()
                         .absolute()
                         .when(menu == Menu::Track, |d| d.left_0())
                         .when(menu == Menu::Speed, |d| d.right_0())
@@ -430,8 +430,6 @@ impl Transport {
                         .role(Role::ListBox)
                         .aria_label(label)
                         .top(px(DETAIL_CONTROL_HEIGHT + 4.))
-                        .flex()
-                        .flex_col()
                         .p(px(4.))
                         .bg(p.popup_surface(28.))
                         .shadow(p.floating_shadow())
@@ -446,12 +444,12 @@ impl Transport {
                             }
                         }))
                         .children(options.into_iter().enumerate().map(|(i, name)| {
-                            p.button((id, i), name.clone())
+                            p.menu_item((id, i), name.clone())
                                 .track_focus(&focus[i + 1])
                                 .tab_stop(false)
                                 .role(Role::ListBoxOption)
                                 .aria_selected(selected == i)
-                                .when(cursor == i, |d| d.bg(p.active))
+                                .when(cursor == i, |d| d.bg(p.menu_hover()))
                                 .h(px(32.))
                                 .px(px(6.))
                                 .justify_between()

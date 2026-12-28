@@ -202,33 +202,3 @@ mod tests {
         Ok(())
     }
 }
-
-#[cfg(all(windows, feature = "installed", not(feature = "test-channel")))]
-pub(super) fn finish(path: &Path, library: &Library) -> Result<()> {
-    use crate::updates::stable;
-    use resona_library::{ImportSource, WindowsKeychain, library_location};
-    if !stable::registered()? || !stable::legacy_present()? {
-        return Ok(());
-    }
-    let old = electron_import_profile(false).context("Missing Electron profile")?;
-    anyhow::ensure!(library.is_writable() && library_location(path, None)? == library.root());
-    let _peer = if old != path {
-        anyhow::ensure!(regular(&old)?.is_some_and(|m| m.is_dir()));
-        Some(Claim::acquire(&old)?)
-    } else {
-        None
-    };
-    let source = ImportSource::from_folder(&old)?;
-    anyhow::ensure!(source.matches_profile(&old)?);
-    if source.root() != library.root().canonicalize()? {
-        let previous = if source.protected() {
-            let safe = WindowsKeychain::for_electron_import(&old, &source)?;
-            Library::open_with_keychain(source.root(), &safe, false)?
-        } else {
-            Library::open(source.root())?
-        };
-        library.verify_electron_continuity(path, &previous)?;
-    }
-    anyhow::ensure!(source.matches_profile(&old)?);
-    stable::finish(path, library.root(), source.root())
-}

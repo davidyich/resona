@@ -226,10 +226,7 @@ impl Cache {
         None
     }
 
-    pub fn begin(&self, release: Release, checked_at: i64) -> Result<Entry> {
-        if release.asset.is_none() {
-            return Err(Issue::Package);
-        }
+    fn ensure_root(&self) -> Result<()> {
         match regular(&self.root)? {
             None => {
                 let builder = &mut fs::DirBuilder::new();
@@ -243,6 +240,41 @@ impl Cache {
             Some(m) if m.is_dir() => (),
             _ => return Err(Issue::Disk),
         }
+        Ok(())
+    }
+
+    /// Keep only the UTC date of the last successful startup check, outside sync.
+    #[cfg(not(feature = "test-channel"))]
+    pub fn needs_daily_check(&self, day: jiff::civil::Date) -> Result<bool> {
+        self.ensure_root()?;
+        let path = self.root.join("daily-check");
+        if let Some(meta) = regular(&path)? {
+            if !meta.is_file() || meta.len() > 64 {
+                return Err(Issue::Disk);
+            }
+            return Ok(fs::read_to_string(path)? != day.to_string());
+        }
+        Ok(true)
+    }
+
+    #[cfg(not(feature = "test-channel"))]
+    pub fn record_daily_check(&self, day: jiff::civil::Date) -> Result<()> {
+        // Do not recreate a cache erased while the request was in flight.
+        if !regular(&self.root)?.is_some_and(|meta| meta.is_dir()) {
+            return Err(Issue::Disk);
+        }
+        let mut file = tempfile::NamedTempFile::new_in(&self.root)?;
+        write!(file, "{day}")?;
+        file.persist(self.root.join("daily-check"))
+            .map_err(|_| Issue::Disk)?;
+        Ok(())
+    }
+
+    pub fn begin(&self, release: Release, checked_at: i64) -> Result<Entry> {
+        if release.asset.is_none() {
+            return Err(Issue::Package);
+        }
+        self.ensure_root()?;
         let directory = tempfile::Builder::new()
             .prefix("package-")
             .rand_bytes(6)
@@ -305,6 +337,7 @@ impl Cache {
             entry.remove()?;
         }
         remove(&self.root.join("authentication-key"))?;
+        remove(&self.root.join("daily-check"))?;
         let _ = fs::remove_dir(&self.root);
         Ok(())
     }

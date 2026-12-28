@@ -40,6 +40,8 @@ LangString InvalidDirectory ${LANG_ENGLISH} "Choose an empty directory or an exi
 LangString InvalidDirectory ${LANG_RUSSIAN} "Выберите пустую папку или папку установленной ${DISPLAY}."
 LangString SetupFailed ${LANG_ENGLISH} "Setup could not complete. Run the installer again to repair this installation."
 LangString SetupFailed ${LANG_RUSSIAN} "Не удалось завершить установку. Запустите установщик снова, чтобы восстановить приложение."
+LangString ReplaceFailed ${LANG_ENGLISH} "Setup could not replace the previous Resona installation. Close both versions, including from the system tray, and click Retry. Your libraries are unchanged."
+LangString ReplaceFailed ${LANG_RUSSIAN} "Не удалось заменить предыдущую версию Resona. Закройте обе версии, в том числе в трее, и нажмите «Повторить». Библиотеки остались на месте."
 LangString LaunchFailed ${LANG_ENGLISH} "Could not open ${PRODUCT}. Try opening it from the Start menu."
 LangString LaunchFailed ${LANG_RUSSIAN} "Не удалось открыть ${PRODUCT}. Попробуйте открыть приложение из меню «Пуск»."
 
@@ -198,10 +200,15 @@ Section
   WriteRegDWORD HKCU "${APP_KEY}" "NoRepair" 1
   IfErrors failed
 !if "${CHANNEL}" == "Stable"
+  register_links:
+  ClearErrors
   ExecWait '"$INSTDIR\resona.exe" --setup-links' $0
   IfErrors failed
-  StrCmp $0 0 +2
-  Goto failed
+  StrCmp $0 0 links_ready
+  IfSilent cancel
+  MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(ReplaceFailed)" IDRETRY register_links
+  Abort
+  links_ready:
 !endif
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
   Goto complete

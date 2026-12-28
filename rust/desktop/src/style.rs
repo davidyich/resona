@@ -10,6 +10,7 @@ pub(crate) mod typography;
 pub(crate) use icons::with_icon_svg;
 
 pub const FONT: &str = "Onest";
+pub(crate) const WINDOW_CONTROL: Pixels = px(32.);
 pub const EDGE_WIDTH: Pixels = px(0.5);
 
 #[cfg(feature = "test-channel")]
@@ -267,6 +268,7 @@ impl Palette {
             })
             .when(!current, |el| {
                 el.hover(move |s| s.bg(hover).text_color(self.ink))
+                    .focus_visible(move |s| s.bg(hover).text_color(self.ink))
             })
             .child(title)
     }
@@ -309,7 +311,7 @@ impl Palette {
             .font_weight(FontWeight::MEDIUM)
             .text_color(if selected { self.ink } else { self.muted })
             .hover(|s| s.text_color(self.ink))
-            .focus_visible(|s| s.text_color(self.accent).underline())
+            .focus_visible(|s| s.text_color(self.ink).underline())
             .child(name)
     }
 
@@ -339,6 +341,7 @@ impl Palette {
             .bg(self.secondary)
             .text_color(self.ink)
             .hover(|s| s.bg(self.secondary_hover()))
+            .focus_visible(|s| s.bg(self.secondary_hover()))
     }
 
     pub(crate) fn secondary_hover(self) -> Hsla {
@@ -411,6 +414,7 @@ impl Palette {
     ) -> Stateful<Div> {
         self.control(id, label)
             .hover(|style| style.bg(self.field_hover()))
+            .focus_visible(|style| style.bg(self.field_hover()).text_color(self.ink))
     }
 
     /// One localized action name for the tooltip and assistive technology.
@@ -430,7 +434,29 @@ impl Palette {
         } else {
             self.active
         };
-        self.control(id, label).hover(|style| style.bg(hover))
+        self.control(id, label)
+            .hover(|style| style.bg(hover))
+            .focus_visible(|style| style.bg(hover).text_color(self.ink))
+    }
+
+    // Keep the hovered row lighter than the saved choice in both themes.
+    pub(crate) fn menu_hover(self) -> Hsla {
+        if self.ink.l > 0.5 {
+            self.ink.opacity(self.active.a + 0.05)
+        } else {
+            self.ink.opacity(0.05)
+        }
+    }
+
+    pub(crate) fn menu_item(
+        self,
+        id: impl Into<ElementId>,
+        label: impl Into<SharedString>,
+    ) -> Stateful<Div> {
+        let hover = self.menu_hover();
+        self.control(id, label)
+            .hover(|style| style.bg(hover))
+            .focus_visible(|style| style.bg(hover).text_color(self.ink))
     }
 
     /// The row owns focus, the accessible name, and the click handler.
@@ -514,17 +540,6 @@ impl Palette {
             .group("checkbox")
             .role(Role::CheckBox)
             .aria_toggled(state)
-            .focus_visible(move |style| {
-                if enabled {
-                    style.bg(self.accent.opacity(0.12)).shadow(vec![
-                        BoxShadow::new(px(0.), px(0.), self.accent)
-                            .spread_radius(EDGE_WIDTH)
-                            .inset(),
-                    ])
-                } else {
-                    style
-                }
-            })
             .when(!enabled, |row| {
                 row.cursor_default().tab_stop(false).text_color(self.muted)
             })
@@ -591,7 +606,7 @@ impl Palette {
                 .cursor_pointer()
                 .text_size(px(13.))
                 .line_height(px(20.))
-                .focus_visible(|style| style.bg(self.accent.opacity(0.12)).text_color(self.accent)),
+                .focus_visible(|style| style.bg(self.active).text_color(self.ink)),
         )
     }
 
@@ -614,7 +629,7 @@ impl Palette {
         close: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     ) -> Div {
         let close_label = if hide {
-            lang.t("Скрыть библиотеку", "Hide library")
+            lang.t("Закрыть окно", "Close window")
         } else {
             lang.t("Выйти из Resona", "Quit Resona")
         };
@@ -624,7 +639,7 @@ impl Palette {
             .ml(px(5.))
             .child(
                 self.icon_button("minimize", lang.t("Свернуть", "Minimize"))
-                    .size(px(32.))
+                    .size(WINDOW_CONTROL)
                     .child(icon(include_bytes!("../art/Minus.svg"), 14.).text_color(self.muted))
                     .on_click(|_, win, _| win.minimize_window()),
             )
@@ -632,7 +647,7 @@ impl Palette {
             .child(
                 self.control("close", close_label)
                     .tooltip(crate::appearance::hint(close_label, self))
-                    .size(px(32.))
+                    .size(WINDOW_CONTROL)
                     .hover(|s| s.bg(rgb(0xbc303e)).text_color(white()))
                     .text_color(self.muted)
                     .child(icon(include_bytes!("../art/X.svg"), 14.))
@@ -685,7 +700,7 @@ impl RenderOnce for WindowSizeButton {
             )
         };
         p.icon_button("zoom", label)
-            .size(px(32.))
+            .size(WINDOW_CONTROL)
             .child(icon(art, 14.).text_color(p.muted))
             .on_click(|_, win, _| {
                 #[cfg(windows)]

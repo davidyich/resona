@@ -57,7 +57,7 @@ impl Resona {
                             .py(px(14.))
                             .gap(px(12.))
                             .rounded(px(14.))
-                            .child(icon(art, 20.).text_color(p.accent))
+                            .child(icon(art, 20.).text_color(p.ink))
                             .child(
                                 div()
                                     .min_w_0()

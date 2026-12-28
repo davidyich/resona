@@ -42,35 +42,69 @@ pub(crate) fn exercise_version(
     use anyhow::{Context as _, ensure};
     use gpui::Keystroke;
     let lang = root.read(cx).lang;
+    let narrow = win.viewport_size().width <= gpui::px(780.);
     let prefs = root.read(cx).profile.library.settings().clone();
     for (language, key, glass, theme) in [
         (Language::Ru, None, false, "dark"),
         (Language::En, Some("enter"), false, "light"),
-        (Language::Ru, Some("space"), true, "dark"),
-        (Language::En, None, true, "light"),
+        (Language::Ru, Some("space"), true, "light"),
+        (Language::En, None, true, "dark"),
     ] {
         root.update(cx, |app, cx| {
             app.lang = language;
+            if !TEST {
+                app.updates.latest = Some(semver::Version::new(1, 2, 3));
+            }
             app.notification = None;
             app.profile
                 .library
                 .update_settings(json!({"glass":glass,"theme":theme}))
                 .unwrap();
             app.collapsed = false;
+            app.drawer = narrow;
             // Hold the local cache scan open. A real check must queue without contacting GitHub.
             app.updates.running = Some((Action::Restore, Arc::new(Job::new(60))));
             cx.notify();
         });
         win.draw(cx).clear(cx);
-        let button = root
-            .read(cx)
-            .appearance
+        if narrow || cfg!(feature = "gpu-probe") {
+            // Finish the drawer entrance and the previous dialog's exit before measuring.
+            std::thread::sleep(Duration::from_millis(280));
+            win.draw(cx).clear(cx);
+        }
+        let observed = &root.read(cx).appearance;
+        let button = observed
             .observed_bounds("sidebar-header", 0)
             .context("missing version button")?;
+        let collapse = observed
+            .observed_bounds("sidebar-header", 1)
+            .context("missing collapse button")?;
         ensure!(
-            button.size.height == gpui::px(26.),
-            "version bounds {button:?}"
+            button.size.height == collapse.size.height
+                && button.right() <= collapse.left()
+                && collapse.top() == gpui::px(216.) - collapse.right(),
+            "version {button:?}, collapse {collapse:?}"
         );
+        let close = observed
+            .observed_bounds("window-buttons", 2)
+            .context("missing close button")?;
+        ensure!(
+            close.top() == win.viewport_size().width - close.right(),
+            "window close {close:?}"
+        );
+        for i in [0, 1] {
+            let other = observed
+                .observed_bounds("window-buttons", i)
+                .context("missing window button")?;
+            ensure!(other.size.height == close.size.height && other.top() == close.top());
+        }
+        #[cfg(feature = "gpu-probe")]
+        if let Some(dir) = std::env::var_os("RESONA_PROBE_OUTPUT") {
+            let size = if narrow { "narrow" } else { "wide" };
+            win.render_to_image()?.save(
+                std::path::PathBuf::from(dir).join(format!("version-{size}-{theme}-{glass}.png")),
+            )?;
+        }
         if let Some(key) = key {
             let keystroke = Keystroke::parse(key)?;
             win.dispatch_keystroke(keystroke.clone(), cx);
@@ -145,8 +179,16 @@ pub(crate) fn exercise_version(
             .update_settings(json!({"glass":prefs["glass"],"theme":prefs["theme"]}))
             .unwrap();
         app.updates.running = None;
+        app.updates.latest = None;
+        app.drawer = false;
         cx.notify();
     });
+    if narrow {
+        // The closing drawer still intercepts clicks on the page behind it.
+        win.draw(cx).clear(cx);
+        std::thread::sleep(Duration::from_millis(280));
+        win.draw(cx).clear(cx);
+    }
     Ok(())
 }
 
@@ -201,6 +243,9 @@ pub(crate) fn exercise(
         cx.notify();
     });
     anyhow::ensure!(!root.read(cx).update_window(win));
+    if !TEST {
+        exercise_version(root, win, cx)?;
+    }
     Ok(())
 }
 fn reference() -> Value {
@@ -253,6 +298,92 @@ impl Feed for Synthetic {
         }
         Ok(())
     }
+}
+
+#[cfg(not(feature = "test-channel"))]
+#[test]
+fn every_launch_checks_but_only_the_first_success_per_profile_counts() {
+    let profile = tempfile::tempdir().unwrap();
+    let other = tempfile::tempdir().unwrap();
+    let mut flags = Vec::new();
+    for path in [profile.path(), profile.path(), other.path()] {
+        let cache = Cache::new(path, Platform::Zip);
+        let result = startup::check(
+            &cache,
+            Some(startup::DEFAULT_ORIGIN),
+            |url, daily| {
+                assert_eq!(url.as_str(), "https://devos.run/resona/v1/latest");
+                flags.push(daily);
+                Some("0.3.5".to_owned())
+            },
+            &mut Synthetic::list(),
+        );
+        assert_eq!(result, Some(semver::Version::new(0, 3, 5)));
+    }
+    assert_eq!(flags, [true, false, true]);
+    let cache = Cache::new(profile.path(), Platform::Zip);
+    let date = std::fs::read_to_string(profile.path().join("updates/daily-check")).unwrap();
+    let today: jiff::civil::Date = date.parse().unwrap();
+    assert_eq!(date, today.to_string());
+    let tomorrow = today.tomorrow().unwrap();
+    assert!(cache.needs_daily_check(tomorrow).unwrap());
+    cache.record_daily_check(tomorrow).unwrap();
+    assert!(!cache.needs_daily_check(tomorrow).unwrap());
+    cache.clear().unwrap();
+    assert!(cache.needs_daily_check(tomorrow).unwrap());
+}
+
+#[cfg(not(feature = "test-channel"))]
+#[test]
+fn launch_falls_back_to_public_releases_without_touching_packages() {
+    let profile = tempfile::tempdir().unwrap();
+    let cache = Cache::new(profile.path(), Platform::Zip);
+    for origin in [
+        None,
+        Some("http://insecure.test"),
+        Some("https://user@unsafe.test"),
+        Some("https://example.org/?token=value"),
+    ] {
+        assert_eq!(
+            startup::check(
+                &cache,
+                origin,
+                |_, _| panic!("unexpected service call"),
+                &mut Synthetic::list()
+            ),
+            Some(release().version)
+        );
+    }
+    assert!(!profile.path().join("updates").exists());
+    let entry = cache.begin(release(), cache::now()).unwrap();
+    let origin = Some("https://updates.example.org");
+    for reply in [
+        None,
+        Some("9.0.0-beta.1"),
+        Some("https://untrusted.test/installer"),
+    ] {
+        assert_eq!(
+            startup::check(
+                &cache,
+                origin,
+                |url, daily| {
+                    assert_eq!(url.as_str(), "https://updates.example.org/v1/latest");
+                    assert!(daily);
+                    reply.map(String::from)
+                },
+                &mut Synthetic::list()
+            ),
+            Some(release().version)
+        );
+        assert!(entry.directory.exists());
+        assert!(!profile.path().join("updates/daily-check").exists());
+    }
+    let mut offline = Synthetic::list();
+    offline.issue = Some(Issue::Network);
+    assert_eq!(
+        startup::check(&cache, origin, |_, _| None, &mut offline),
+        None
+    );
 }
 
 #[test]

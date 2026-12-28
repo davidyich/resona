@@ -34,7 +34,7 @@ impl Cache {
         }
         Ok(None)
     }
-    pub fn check(&self, feed: &mut dyn Feed, job: &Job) -> Result<Offer> {
+    pub fn latest(&self, feed: &mut dyn Feed, job: &Job) -> Result<Release> {
         let mut buf = Vec::new();
         let data = feed
             .stream(None, job, &mut |bytes| {
@@ -46,13 +46,16 @@ impl Cache {
             })
             .and_then(|_| serde_json::from_slice(&buf).map_err(|_| Issue::Network));
         job.check()?;
-        let data = match data {
+        release::latest(&data?, self.platform)
+    }
+
+    pub fn check(&self, feed: &mut dyn Feed, job: &Job) -> Result<Offer> {
+        let mut latest = match self.latest(feed, job) {
             Err(Issue::Network) => {
                 return self.restore(job)?.map(Offer::Ready).ok_or(Issue::Network);
             }
             other => other?,
         };
-        let mut latest = release::latest(&data, self.platform)?;
         let checked_at = cache::now();
         let mut ready = None;
         for mut entry in self.prune()? {

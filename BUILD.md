@@ -1,8 +1,10 @@
-# Build Resona 0.3.3
+# Build Resona 0.3.5
 
-[Русский](BUILD.ru.md) · [Installation](INSTALL.md) · [Release notes](releases/v0.3.3.md#english)
+[Русский](BUILD.ru.md) · [Installation](INSTALL.md) · [Release notes](releases/v0.3.5.md#english)
 
-Use tag `rust-v0.3.3`, Rust 1.100.1 or later, Node.js 24 or later, npm and Git. Run these commands from the repository root. Node prepares the helpers, icons and pinned speech libraries. The application runs without Node or Electron.
+Use tag `rust-v0.3.5`, Rust 1.100.1 or later, Node.js 24 or later, npm and Git. Run these commands from the repository root. Node prepares the helpers, icons and pinned speech libraries. The application runs without Node or Electron.
+
+Stable uses the [update service](update-service/README.md) at `https://devos.run/resona` on both platforms. To override the base URL, set `RESONA_UPDATE_ORIGIN` at build time. The Windows workflow reads the repository variable of the same name. An empty value keeps the default. The client appends `/v1/latest`. Set `RESONA_DISABLE_UPDATE_STATS=1` at launch to check GitHub directly.
 
 ## macOS on Apple silicon
 

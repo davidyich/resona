@@ -239,7 +239,7 @@ impl Resona {
         let imports = dialog.is_none();
         let label = l.t("Расшифровать с помощью…", "Transcribe with…");
         let mut rows = crate::picker::ExitRows::default();
-        let body = div()
+        let body = crate::picker::option_list()
             .id("entry-model-options")
             .w(px(332.))
             .bg(p.card)
@@ -249,8 +249,6 @@ impl Resona {
             .shadow(p.floating_shadow())
             .p(px(5.))
             .rounded(px(12.))
-            .flex()
-            .flex_col()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .children(
                 choices
@@ -266,7 +264,7 @@ impl Resona {
                         };
                         let rating = model_rating(model, self.profile.library.settings(), l);
                         let target = dialog.map(|d| (d.id.clone(), d.revision));
-                        p.button(("entry-model", index), name(model))
+                        p.menu_item(("entry-model", index), name(model))
                             .role(Role::ListBoxOption)
                             .aria_selected(selected)
                             .aria_description(rating.clone())
@@ -279,7 +277,7 @@ impl Resona {
                                 rows.row(option, move |option| {
                                     option
                                         .child(icon(glyph, 16.).text_color(if selected {
-                                            p.accent
+                                            p.ink
                                         } else {
                                             p.muted
                                         }))

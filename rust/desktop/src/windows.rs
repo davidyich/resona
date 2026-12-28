@@ -335,8 +335,8 @@ impl Resona {
         }
     }
 
-    pub fn quit_from_tray(&mut self, win: &mut Window, cx: &mut Context<Self>) {
-        if self.windows.quitting {
+    pub fn request_quit(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        if self.erase.busy() || self.windows.quitting {
             return;
         }
         if self.can_close(cx) {

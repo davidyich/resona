@@ -309,8 +309,8 @@ impl Resona {
                 .into_iter()
                 .map(|(key, label)| {
                     let glyph = match key.as_str() {
-                        "meeting" => (include_bytes!("../../art/Video.svg").as_slice(), p.accent),
-                        "note" => (include_bytes!("../../art/Mic.svg").as_slice(), p.accent),
+                        "meeting" => (include_bytes!("../../art/Video.svg").as_slice(), p.ink),
+                        "note" => (include_bytes!("../../art/Mic.svg").as_slice(), p.ink),
                         _ => self.type_glyph(&key),
                     };
                     OptionRow {

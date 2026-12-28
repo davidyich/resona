@@ -1,4 +1,4 @@
-//! Manual, channel-specific updates. Startup only inspects the local cache.
+//! Startup can suggest a newer version. Only a manual check can authorize a download.
 mod cache;
 mod feed;
 #[cfg(any(
@@ -10,11 +10,16 @@ mod feed;
 ))]
 pub(crate) mod mac;
 mod panel;
-#[cfg(any(test, all(windows, feature = "installed", not(feature = "test-channel"))))]
+#[cfg(any(
+    test,
+    all(windows, feature = "installed", not(feature = "test-channel"))
+))]
 mod payload;
+mod release;
 #[cfg(all(windows, feature = "installed", not(feature = "test-channel")))]
 pub(crate) mod stable;
-mod release;
+#[cfg(not(feature = "test-channel"))]
+mod startup;
 #[cfg(test)]
 mod tests;
 #[cfg(all(test, windows))]
@@ -100,6 +105,7 @@ enum Action {
 #[derive(Default)]
 pub(crate) struct Updates {
     running: Option<(Action, Arc<Job>)>,
+    latest: Option<semver::Version>,
     offer: Option<Offer>,
     issue: Option<Issue>,
     forget: bool,
@@ -116,6 +122,13 @@ impl Drop for Updates {
     }
 }
 impl Updates {
+    pub(crate) fn newer_version(&self) -> Option<&semver::Version> {
+        static INSTALLED: std::sync::LazyLock<semver::Version> = std::sync::LazyLock::new(|| {
+            semver::Version::parse(crate::profile::VERSION).expect("package version")
+        });
+        self.latest.as_ref().filter(|v| **v > *INSTALLED)
+    }
+
     pub(crate) fn busy(&self) -> bool {
         self.running.is_some()
     }
@@ -150,6 +163,11 @@ impl Resona {
     pub(crate) fn restore_updates(&mut self, cx: &mut Context<Self>) {
         if !cfg!(test) && self.updates.offer.is_none() {
             self.update_action(Action::Restore, cx);
+            #[cfg(not(feature = "test-channel"))]
+            if cfg!(feature = "installed") && !self.profile.explicit_profile {
+                static START: std::sync::Once = std::sync::Once::new();
+                START.call_once(|| self.check_on_launch(cx));
+            }
         }
     }
     fn update_window(&self, win: &Window) -> bool {
@@ -292,6 +310,12 @@ impl Resona {
                 } else {
                     match result {
                         Ok(offer) => {
+                            if !release::TEST && action == Action::Check {
+                                app.updates.latest = offer.as_ref().map(|offer| match offer {
+                                    Offer::Available(r, _) | Offer::Current(r) => r.version.clone(),
+                                    Offer::Ready(e) => e.release.version.clone(),
+                                });
+                            }
                             app.updates.offer = offer;
                             match action {
                                 Action::Open(id) => app.open_verified_package(id, cx),

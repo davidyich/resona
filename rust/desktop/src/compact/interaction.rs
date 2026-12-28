@@ -120,6 +120,82 @@ fn file_drop(path: &Path, win: &mut Window, cx: &mut App) {
 }
 
 #[test]
+#[ignore = "uses the hidden Windows GPUI host with a synthetic sidebar and attachments"]
+fn hidden_sidebar_recording_corners() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let mut started = false;
+    hidden_steps(
+        |app, cx| div().w(px(196.)).bg(app.palette.bg).children(app.recording_sidebar(cx)),
+        move |owner, win, cx| {
+            if !started {
+                let paths = (0..4)
+                    .map(|i| temp.path().join(format!("{i}.txt")))
+                    .collect::<Vec<_>>();
+                for path in &paths {
+                    fs::write(path, "fixture")?;
+                }
+                owner.update(cx, |app, cx| {
+                    app.synthetic_recording(cx)?;
+                    app.attach_recording_files(&paths, cx);
+                    anyhow::Ok(())
+                })?;
+                started = true;
+                return Ok(false);
+            }
+            if owner.read(cx).compact.session.as_ref().unwrap().attaching {
+                return Ok(false);
+            }
+            // Measure the resting strip after its slide into the corner.
+            win.draw(cx).clear(cx);
+            std::thread::sleep(std::time::Duration::from_millis(190));
+            for lang in [crate::Language::En, crate::Language::Ru] {
+                for dark in [false, true] {
+                    owner.update(cx, |app, cx| {
+                        app.lang = lang;
+                        app.palette = crate::Palette::new(dark);
+                        cx.notify();
+                    });
+                    win.refresh();
+                    win.draw(cx).clear(cx);
+                    let close = HEADING_ROW.take().pop().context("missing discard button")?;
+                    let mut row = ATTACHMENTS.take();
+                    ensure!(
+                        row.len() == 5,
+                        "expected three previews, more and attach: {row:?}"
+                    );
+                    let attach = row.pop().unwrap();
+                    let expand = row.pop().unwrap();
+                    let stop = FOOTER.take().pop().context("missing stop")?;
+                    let right = px(196.) - close.right();
+                    ensure!(close.top() == right && close.right() == attach.right());
+                    ensure!(
+                        attach.size == close.size
+                            && expand.size == attach.size
+                            && stop.size == attach.size
+                    );
+                    ensure!(
+                        row.last().unwrap().right() < expand.left()
+                            && expand.right() < attach.left()
+                    );
+                    // The host omits the surrounding 6px island. Stop is inset 4px in its bar.
+                    ensure!(
+                        stop.top() - px(4.) - attach.bottom() == right + px(6.),
+                        "{stop:?} {attach:?}"
+                    );
+                    #[cfg(feature = "gpu-probe")]
+                    super::render_test::recording_probe(
+                        win,
+                        gpui::size(px(196.), owner.read(cx).recording_sidebar_height()),
+                        &format!("sidebar-{}-{dark}", lang.code()),
+                    )?;
+                }
+            }
+            Ok(true)
+        },
+    )
+}
+
+#[test]
 #[ignore = "uses the hidden Windows GPUI host and synthetic image attachments"]
 fn hidden_recording_attachment_overlap() -> Result<()> {
     let temp = tempfile::tempdir()?;

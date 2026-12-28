@@ -734,7 +734,7 @@ impl Resona {
                 _ => false,
             };
             let choice = choice.clone();
-            p.button(("task-assignee-option", i), name.clone())
+            p.menu_item(("task-assignee-option", i), name.clone())
                 .role(Role::ListBoxOption)
                 .aria_selected(selected)
                 .tab_stop(false)
@@ -743,7 +743,9 @@ impl Resona {
                 .min_w_0()
                 .px(px(8.))
                 .justify_start()
-                .when(i == active, |row| row.aria_active_descendant().bg(p.active))
+                .when(i == active, |row| {
+                    row.aria_active_descendant().bg(p.menu_hover())
+                })
                 .on_mouse_down(MouseButton::Left, |_, win, cx| {
                     win.prevent_default();
                     cx.stop_propagation();

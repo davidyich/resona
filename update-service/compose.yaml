@@ -1,0 +1,15 @@
+services:
+  updates:
+    build: .
+    restart: unless-stopped
+    cpus: 0.25
+    mem_limit: 256m
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    ports:
+      - "127.0.0.1:8787:8787"
+    volumes:
+      - stats:/data
+volumes:
+  stats:

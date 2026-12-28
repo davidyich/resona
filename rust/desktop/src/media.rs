@@ -187,7 +187,7 @@ impl Resona {
         Ok(id)
     }
 
-    #[cfg(all(test, feature = "gpu-probe", not(feature = "test-channel")))]
+    #[cfg(all(test, feature = "gpu-probe"))]
     pub(crate) fn pause_synthetic_recording(&self) {
         self.media
             .active

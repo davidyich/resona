@@ -47,8 +47,6 @@ pub struct Profile {
     path: PathBuf,
     history: Vec<PathBuf>,
     pub(crate) import_move_pending: bool,
-    #[cfg(all(windows, feature = "installed", not(feature = "test-channel")))]
-    pub(crate) repair_pending: bool,
     #[cfg(target_os = "macos")]
     copy_dates: std::collections::BTreeMap<PathBuf, jiff::Timestamp>,
     cli: Option<resona_cli::CliServer>,
@@ -213,7 +211,25 @@ impl Claim {
         let writer = writer_lock(path)?;
         // A running Test process yields its write lease once pending work
         // finishes. The primary instance lock above announces this launch.
+        #[cfg(not(windows))]
         writer.lock()?;
+        #[cfg(windows)]
+        {
+            // A Test process may still be draining writes. Never block startup
+            // indefinitely before we can display the profile-in-use screen.
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+            loop {
+                match writer.try_lock() {
+                    Ok(()) => break,
+                    Err(std::fs::TryLockError::WouldBlock)
+                        if std::time::Instant::now() < deadline =>
+                    {
+                        std::thread::sleep(std::time::Duration::from_millis(50));
+                    }
+                    Err(err) => return Err(err.into()),
+                }
+            }
+        }
         Ok(Arc::new(Self {
             #[cfg(all(feature = "installed", not(feature = "test-channel")))]
             route: None,
@@ -268,6 +284,8 @@ pub struct Launch {
     locale: String,
     explicit_profile: bool,
     claim: Option<Arc<Claim>>,
+    #[cfg(windows)]
+    pub(crate) copying: Arc<std::sync::Mutex<Option<(usize, usize)>>>,
 }
 
 impl Launch {
@@ -334,6 +352,8 @@ impl Launch {
         let path = std::path::absolute(path)?;
         Ok(Self {
             claim: None,
+            #[cfg(windows)]
+            copying: Default::default(),
             bounds,
             path,
             welcome,
@@ -550,6 +570,8 @@ impl Profile {
     pub fn open(launch: Launch, password: Option<&str>) -> Result<Self> {
         let Launch {
             claim,
+            #[cfg(windows)]
+            copying,
             path,
             bounds,
             welcome,
@@ -619,14 +641,24 @@ impl Profile {
                 )
             }
         };
-        let import_move_pending = cfg!(all(
-            windows,
-            feature = "installed",
-            not(feature = "test-channel")
-        )) && !explicit_profile
-            && library
-                .upgrade_profile_import(&path, dirs::document_dir)
-                .is_err();
+        #[cfg(windows)]
+        let import_move_pending = {
+            let pending = cfg!(all(feature = "installed", not(feature = "test-channel")))
+                && !explicit_profile
+                && library
+                    .upgrade_profile_import_with_progress(
+                        &path,
+                        dirs::document_dir,
+                        |done, total| {
+                            *copying.lock().unwrap() = Some((done, total));
+                        },
+                    )
+                    .is_err();
+            *copying.lock().unwrap() = None;
+            pending
+        };
+        #[cfg(not(windows))]
+        let import_move_pending = false;
         if import_move_pending {
             // An offline drive must not lock users out of their current copy.
             // Never repair a changed or missing pointer by remembering a stale writer.
@@ -730,15 +762,7 @@ impl Profile {
             .collect();
         #[cfg(feature = "test-channel")]
         let local_workspace = Library::test_workspace(&path)?;
-        #[cfg(all(windows, feature = "installed", not(feature = "test-channel")))]
-        let repair_pending = if !explicit_profile && !import_move_pending && !fresh {
-            continuity::finish(&path, &library).is_err()
-        } else {
-            false
-        };
         let profile = Self {
-            #[cfg(all(windows, feature = "installed", not(feature = "test-channel")))]
-            repair_pending,
             library,
             fresh: fresh && !using_original,
             size: bounds,

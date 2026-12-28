@@ -1,4 +1,7 @@
-use super::{draft::prefix, recording::RECORDING_CONTROL};
+use super::{
+    draft::prefix,
+    recording::{RECORDING_CONTROL, SECTION_GAP},
+};
 use crate::{Resona, style::icon};
 use gpui::{prelude::*, *};
 use resona_library::{AttachmentWriter, Library};
@@ -896,10 +899,14 @@ impl Resona {
             .flex()
             .flex_none()
             .h(px(ATTACHMENT_ROW))
-            .pt(px(4.))
-            .items_center()
-            .pl(px(8.))
-            .pr(px(4.))
+            .when(floating, |row| {
+                row.pt(px(4.)).items_center().pl(px(8.)).pr(px(4.))
+            })
+            .when(!floating, |row| {
+                row.items_end()
+                    .pl(px(4.))
+                    .pb(px(crate::workspace::PANEL_EDGE) - SECTION_GAP)
+            })
             .children(cards(preview_count))
             .when(hidden > 0, |row| {
                 row.child(
@@ -909,7 +916,7 @@ impl Resona {
                     )
                     .track_focus(&s.more_focus)
                     .when(floating, |el| el.occlude())
-                    .size(px(24.))
+                    .size(RECORDING_CONTROL)
                     .ml(px(4.))
                     .flex_none()
                     .rounded_full()

@@ -9,6 +9,13 @@ use std::time::{Duration, Instant};
 
 mod motion;
 
+pub(crate) const OPTION_GAP: f32 = 2.;
+
+/// Keep the gap on the list so the first and last rows retain the panel inset.
+pub(crate) fn option_list() -> Div {
+    div().flex().flex_col().gap(px(OPTION_GAP))
+}
+
 pub(crate) fn chevron(open: bool, ink: Hsla) -> AnyElement {
     let glyph = icon(include_bytes!("../art/ChevronDown.svg"), 14.).text_color(ink);
     let target = if open { -1_f32 } else { 1. };
@@ -206,7 +213,10 @@ impl Resona {
                         .child(chevron(shown, p.muted)),
                 )
                 .when(shown, |d| d.bg(p.field_hover()))
-                .when(!disabled, |d| d.hover(|s| s.bg(p.field_hover()))),
+                .when(!disabled, |d| {
+                    d.hover(|s| s.bg(p.field_hover()))
+                        .focus_visible(|s| s.bg(p.field_hover()).text_color(p.ink))
+                }),
         };
         let field = div()
             .relative()
@@ -278,7 +288,7 @@ impl Resona {
             .children(labels.iter().cloned().enumerate().map(|(i, name)| {
                 let choose = choose.clone();
                 select_option(
-                    p.button((id, i), name.clone())
+                    p.menu_item((id, i), name.clone())
                         .role(Role::ListBoxOption)
                         .aria_selected(i == selected)
                         .tab_stop(false)
@@ -313,7 +323,7 @@ impl Resona {
 }
 
 fn select_menu(id: impl Into<ElementId>, p: Palette, width: f32) -> Stateful<Div> {
-    div()
+    option_list()
         .id(id)
         .bg(p.card)
         .w(px(width))
@@ -339,7 +349,8 @@ fn select_option<E: Styled + ParentElement + IntoElement>(
         .text_size(px(13.))
         .line_height(px(20.))
         .text_color(p.ink)
-        .when(highlighted, |d| d.bg(p.active))
+        .when(selected, |d| d.bg(p.active))
+        .when(highlighted, |d| d.bg(p.menu_hover()))
         .w_full()
         .h(px(32.))
         .px(px(10.))

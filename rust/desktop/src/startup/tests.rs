@@ -193,6 +193,70 @@ pub(crate) fn exercise(
 
 #[cfg(all(target_os = "macos", feature = "gpu-probe", feature = "test-channel"))]
 #[gpui::test]
+fn command_q_saves_the_focused_note_before_debounce(cx: &mut gpui::TestAppContext) {
+    use crate::{Phase, Profile, Resona, detail::Tab};
+    use gpui::{AnyWindowHandle, EntityInputHandler, Keystroke, px, size};
+    let temp = tempfile::tempdir().unwrap();
+    let mut profile =
+        Profile::load_with_args([format!("--user-data-dir={}", temp.path().display())]).unwrap();
+    profile.phase = Phase::Library;
+    profile
+        .library
+        .update_settings(serde_json::json!({
+            "quitToTray": false, "listen": false, "cliEnabled": false, "autoSync": false
+        }))
+        .unwrap();
+    let mut note = resona_library::Entry::new("note", "Draft");
+    note.status = "ready".into();
+    let id = note.id.clone();
+    profile.library.put(note).unwrap();
+    cx.update(crate::editor::init);
+    let handle = cx.open_window(size(px(800.), px(600.)), |win, cx| {
+        let mut app = Resona::new(profile, win, cx);
+        app.current = Some(id.clone());
+        app.tab = Tab::Note;
+        app
+    });
+    let window: AnyWindowHandle = handle.into();
+    cx.update(|cx| {
+        crate::tray::mac::bind(window, cx);
+        handle
+            .update(cx, |app, win, cx| {
+                app.edit_note(win, cx);
+                app.editing.as_ref().unwrap().update(cx, |field, cx| {
+                    field.replace_text_in_range(None, "Last edit", win, cx)
+                });
+            })
+            .unwrap();
+    });
+    for key in ["ctrl-q", "cmd-shift-q", "cmd-q"] {
+        cx.update(|cx| {
+            assert!(handle.read(cx).unwrap().pending_note.is_some());
+            window
+                .update(cx, |_, win, cx| {
+                    win.draw(cx).clear(cx);
+                    win.dispatch_keystroke(Keystroke::parse(key).unwrap(), cx);
+                })
+                .unwrap();
+        });
+    }
+    cx.update(|cx| {
+        let app = handle.read(cx).unwrap();
+        assert!(app.pending_note.is_none());
+        assert_eq!(app.profile.library.get(&id).unwrap().notes, "Last edit");
+        let focus = app.focus.clone();
+        window
+            .update(cx, |_, win, cx| {
+                win.focus(&focus, cx);
+                win.draw(cx).clear(cx);
+                assert!(win.dispatch_keystroke(Keystroke::parse("cmd-й").unwrap(), cx));
+            })
+            .unwrap();
+    });
+}
+
+#[cfg(all(target_os = "macos", feature = "gpu-probe", feature = "test-channel"))]
+#[gpui::test]
 fn startup_card_insets(cx: &mut gpui::TestAppContext) {
     use crate::{Phase, Profile, Resona};
     let temp = tempfile::tempdir().unwrap();

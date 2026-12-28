@@ -76,7 +76,9 @@ pub(crate) fn installer_action() -> Option<Result<()>> {
         let exe = std::env::current_exe()?;
         let shell = Shell::new()?;
         if !remove {
-            // Defer replacement of existing Electron links until after unlock.
+            if legacy_present()? {
+                return replace_electron(&shell, &exe);
+            }
             return payload::repair(&shell, links(&shell)?, &exe, None);
         }
         for dir in links(&shell)? {
@@ -91,7 +93,7 @@ pub(crate) fn installer_action() -> Option<Result<()>> {
     })())
 }
 
-pub(crate) fn legacy_present() -> Result<bool> {
+fn legacy_present() -> Result<bool> {
     match CURRENT_USER.open(INSTALL) {
         Ok(key) => Ok(key.values()?.next().is_some()),
         Err(err) if err.code().0 as u32 == 0x80070002 => Ok(false),
@@ -108,10 +110,16 @@ fn remove_fields(key: &Key, fields: &[&str]) -> Result<()> {
     Ok(())
 }
 
-// The caller holds the profile and library leases through the whole operation.
-pub(crate) fn finish(profile: &Path, library: &Path, old_library: &Path) -> Result<()> {
-    ensure!(registered()?);
-    let exe = std::env::current_exe()?;
+// Setup owns program replacement. A previous import and its source can have
+// diverged. Never open, reconcile or delete either library to replace binaries.
+fn replace_electron(shell: &Shell, exe: &Path) -> Result<()> {
+    let destination = exe.parent().context("Missing installation folder")?;
+    let electron = crate::profile::electron_import_profile(false).context("Missing AppData")?;
+    let native = electron.with_file_name("Resona GPUI").join(PRODUCT);
+    ensure!(
+        !resona_dictation::regular_instance(&electron),
+        "Close the previous Resona"
+    );
     let tx = Transaction::new()?;
     let open = |path| {
         CURRENT_USER
@@ -134,16 +142,48 @@ pub(crate) fn finish(profile: &Path, library: &Path, old_library: &Path) -> Resu
     )?;
     let canonical = root.canonicalize()?.to_string_lossy().to_lowercase();
     let canonical = Path::new(&canonical);
-    for protected in [exe.parent().unwrap(), profile, library, old_library] {
-        let other = protected.canonicalize()?.to_string_lossy().to_lowercase();
+    let disjoint = |protected: &Path| -> Result<()> {
+        let other = match protected.canonicalize() {
+            Ok(other) => other,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(error.into()),
+        };
+        let other = other.to_string_lossy().to_lowercase();
         let other = Path::new(&other);
         ensure!(!canonical.starts_with(other) && !other.starts_with(canonical));
+        Ok(())
+    };
+    disjoint(destination)?;
+    for profile in [&native, &electron] {
+        disjoint(profile)?;
+        let pointer = profile.join("library-location.json");
+        if let Some(meta) = regular(&pointer)? {
+            ensure!(meta.is_file() && meta.len() <= 65536);
+            let location: serde_json::Value = serde_json::from_slice(&fs::read(pointer)?)?;
+            let saved = Path::new(
+                location["path"]
+                    .as_str()
+                    .context("Missing library location")?,
+            );
+            ensure!(saved.is_absolute());
+            disjoint(saved)?;
+        }
     }
-    let receipt = profile.join(if version == "0.2.5" {
+    let name = if version == "0.2.5" {
         "retiring-electron-025".to_owned()
     } else {
         format!("retiring-electron-{version}")
-    });
+    };
+    // Resume an interrupted 0.3.3 retirement as well. New receipts belong
+    // to the installation so setup never has to create a user profile.
+    let mut receipt = destination.join(&name);
+    for profile in [&native, &electron] {
+        let prior = profile.join(&name);
+        if regular(&prior)?.is_some() {
+            ensure!(regular(&receipt)?.is_none());
+            receipt = prior;
+        }
+    }
     let retry = regular(&receipt)?.is_some();
     if retry {
         ensure!(fs::read(&receipt)? == path.as_bytes());
@@ -192,20 +232,10 @@ pub(crate) fn finish(profile: &Path, library: &Path, old_library: &Path) -> Resu
     for key in [INSTALL, UNINSTALL] {
         resona_platform::shell_link::remove_empty_key(&tx, key)?;
     }
-    // A renderer or background executor may already be in an MTA.
-    // Shell links require their own short-lived STA.
-    std::thread::scope(|scope| {
-        scope
-            .spawn(|| {
-                let shell = Shell::new()?;
-                payload::repair(&shell, links(&shell)?, &exe, Some(&previous))
-            })
-            .join()
-            .map_err(|_| anyhow::anyhow!("Shortcut repair interrupted"))?
-    })?;
+    payload::repair(shell, links(shell)?, exe, Some(&previous))?;
     if !retry {
         use std::io::Write;
-        let mut flag = tempfile::NamedTempFile::new_in(profile)?;
+        let mut flag = tempfile::NamedTempFile::new_in(destination)?;
         flag.write_all(path.as_bytes())?;
         flag.as_file().sync_all()?;
         flag.persist_noclobber(&receipt)?;

@@ -25,6 +25,7 @@ jobs:
     timeout-minutes: 55
     env:
       RESONA_STABLE_VERSION: ${{ inputs.version }}
+      RESONA_UPDATE_ORIGIN: ${{ vars.RESONA_UPDATE_ORIGIN }}
     steps:
       - uses: actions/checkout@v7
         with:

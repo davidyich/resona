@@ -237,13 +237,6 @@ impl Resona {
                 "Couldn’t copy the library to Documents. Your previous folder is still open. Check permissions and free space, then restart Resona.",
             ).into());
         }
-        #[cfg(all(windows, feature = "installed", not(feature = "test-channel")))]
-        if app.profile.repair_pending {
-            app.error = Some(app.lang.t(
-                "Библиотека открыта. Не удалось завершить удаление старой версии. Закройте обе версии и снова запустите новую Resona.",
-                "Your library is open. Removal of the previous version is incomplete. Quit both versions and reopen the new Resona to retry.",
-            ).into());
-        }
         app.resume_setup(cx);
         if app.phase == Phase::Library {
             // A recovered library can replace the loading view while the
@@ -470,6 +463,10 @@ impl Render for Resona {
         let root = Self::navigation_root(cx)
             .id("resona")
             .track_focus(&self.focus);
+        #[cfg(target_os = "macos")]
+        let root = root.when(self.capturing_shortcut(), |el| {
+            el.key_context("ResonaShortcutCapture")
+        });
         #[cfg(all(windows, feature = "dock-filter"))]
         let root = root.capture_key_down(cx.listener(|app, event, win, cx| {
             if !app.capturing_shortcut() {
@@ -578,9 +575,8 @@ fn main() -> anyhow::Result<()> {
         return result;
     }
     let mut request = profile::Launch::parse(std::env::args().skip(1))?;
-    #[cfg(target_os = "macos")]
-    erase::wait_for_relaunch_parent();
-    let first = request.first_frame();
+    let parent_exited = erase::wait_for_relaunch_parent();
+    let first = unlock::initial_frame(&mut request, cfg!(windows) && parent_exited);
     #[cfg(target_os = "macos")]
     if first.is_err() && request.reopen_owner() {
         return Ok(());

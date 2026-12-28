@@ -305,20 +305,20 @@ pub(crate) fn hint(
 
 impl Palette {
     fn switch_colors(self, enabled: bool) -> (Hsla, Hsla, Hsla) {
-        if self.glass && self.ink.l > 0.5 {
-            // Light thumb, with the selected accent in the track. Keep the
-            // track dense enough to separate the thumb from bright content.
-            let (tone, rest, over) = if enabled {
-                (self.accent, 0.56, 0.61)
-            } else {
-                (self.muted, 0.49, 0.56)
-            };
-            let fill = |alpha| self.bg.blend(tone.opacity(alpha)).opacity(0.95);
-            return (fill(rest), fill(over), self.ink);
-        }
+        let dark_glass = self.glass && self.ink.l > 0.5;
         if enabled {
             let (rest, hover) = self.accent_fills();
-            (rest, hover, self.bg)
+            // Keep the track as bright as a primary action. Tint the thumb
+            // with the same hue for contrast against the translucent track.
+            let thumb = if dark_glass {
+                self.bg.blend(self.accent.opacity(0.30))
+            } else {
+                self.bg
+            };
+            (rest, hover, thumb)
+        } else if dark_glass {
+            let fill = |alpha| self.bg.blend(self.muted.opacity(alpha)).opacity(0.95);
+            (fill(0.49), fill(0.56), self.ink)
         } else {
             (
                 self.bg.blend(self.muted.opacity(0.69)),
@@ -377,15 +377,6 @@ impl Palette {
             .group("switch")
             .when(!available, |el| {
                 el.opacity(0.55).cursor_default().tab_stop(false)
-            })
-            .when(available, |el| {
-                el.focus_visible(move |s| {
-                    s.shadow(vec![
-                        BoxShadow::new(px(0.), px(0.), p.ink.opacity(0.8))
-                            .spread_radius(px(1.5))
-                            .inset(),
-                    ])
-                })
             })
             .child(
                 div()
@@ -579,6 +570,7 @@ impl Resona {
             .map(|control| self.setting_field(control))
             .when(show, |d| d.bg(p.field_hover()))
             .hover(|d| d.bg(p.field_hover()))
+            .focus_visible(|d| d.bg(p.field_hover()).text_color(p.ink))
             .when(menu == Picker::Language, |d| {
                 d.child(icon(include_bytes!("../../art/Globe.svg"), 15.).text_color(p.muted))
             })
@@ -621,13 +613,11 @@ impl Resona {
             let mut rows = crate::picker::ExitRows::default();
             let options = self
                 .appearance
-                .observe("display-options", div())
+                .observe("display-options", crate::picker::option_list())
                 .id("display-options")
                 .role(Role::ListBox)
                 .aria_label(title)
                 .when(!graph, |d| d.w(px(width)))
-                .flex()
-                .flex_col()
                 .p(px(4.))
                 .rounded(px(13.))
                 .bg(p.card)
@@ -639,26 +629,32 @@ impl Resona {
                     }
                 }))
                 .children(values.iter().enumerate().map(|(i, &(value, label))| {
-                    self.picker_option(menu, i, value, p.button(("display-option", i), label), cx)
-                        .aria_selected(i == idx)
-                        .flex_none()
-                        .h(px(32.))
-                        .flex()
-                        .whitespace_nowrap()
-                        .gap(px(if compact_gap { 7. } else { 10. }))
-                        .px(px(8.))
-                        .rounded(px(9.))
-                        .justify_between()
-                        .map(|option| {
-                            rows.row(option, move |option| {
-                                option.child(label).when(i == idx, |d| {
-                                    d.bg(p.active).child(
-                                        icon(include_bytes!("../../art/Check.svg"), 15.)
-                                            .text_color(p.ink),
-                                    )
-                                })
+                    self.picker_option(
+                        menu,
+                        i,
+                        value,
+                        p.menu_item(("display-option", i), label),
+                        cx,
+                    )
+                    .aria_selected(i == idx)
+                    .flex_none()
+                    .h(px(32.))
+                    .flex()
+                    .whitespace_nowrap()
+                    .gap(px(if compact_gap { 7. } else { 10. }))
+                    .px(px(8.))
+                    .rounded(px(9.))
+                    .justify_between()
+                    .map(|option| {
+                        rows.row(option, move |option| {
+                            option.child(label).when(i == idx, |d| {
+                                d.bg(p.active).child(
+                                    icon(include_bytes!("../../art/Check.svg"), 15.)
+                                        .text_color(p.ink),
+                                )
                             })
                         })
+                    })
                 }));
             picker = picker.child(crate::picker::Panel::new(options).key(id).exit_rows(rows));
         }

@@ -412,8 +412,8 @@ impl Resona {
             .justify_center()
             .rounded(px(11.))
             .size(px(36.))
-            .bg(p.accent.opacity(0.13))
-            .child(icon(art, 20.).text_color(p.accent));
+            .bg(p.active)
+            .child(icon(art, 20.).text_color(p.ink));
         let row = div()
             .flex()
             .flex_none()

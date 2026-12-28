@@ -2,6 +2,7 @@
 #include "Clipboard.h"
 #include <atomic>
 #include <chrono>
+#include <cwchar>
 #include <functional>
 #include <mutex>
 #include <optional>
@@ -9,9 +10,10 @@
 
 struct Target {
     HWND window, field;
-    DWORD pid;
+    DWORD pid, thread;
     bool same(const Target& other) const {
-        return window && field && window == other.window && field == other.field && pid == other.pid;
+        return window && field && window == other.window && field == other.field &&
+            pid == other.pid && thread == other.thread;
     }
 };
 inline Target current() {
@@ -19,8 +21,12 @@ inline Target current() {
     DWORD pid = 0;
     const DWORD thread = GetWindowThreadProcessId(hwnd, &pid);
     GUITHREADINFO info{sizeof(info)};
-    if (!thread || !GetGUIThreadInfo(thread, &info)) return {};
-    return {hwnd, info.hwndFocus, pid};
+    if (!thread || !GetGUIThreadInfo(thread, &info) || info.hwndActive != hwnd ||
+        !info.hwndFocus || GetAncestor(info.hwndFocus, GA_ROOT) != hwnd ||
+        (info.flags & (GUI_INMENUMODE | GUI_SYSTEMMENUMODE | GUI_POPUPMENUMODE))) return {};
+    DWORD owner = 0;
+    if (GetWindowThreadProcessId(info.hwndFocus, &owner) != thread || owner != pid) return {};
+    return {hwnd, info.hwndFocus, pid, thread};
 }
 inline bool modifiersHeld() {
     for (const int key : {VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN})
@@ -34,6 +40,19 @@ class Insertion {
     std::mutex mutex;
     HANDLE changed = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     std::optional<Request> pending;
+    // SendInput queues keys for the foreground application. Allow precisely
+    // one paste through the keyboard hook, only while the target still matches.
+    struct Paste {
+        Target target;
+        unsigned generation;
+        DWORD sequence;
+        ULONG_PTR tag;
+        std::optional<bool> accepted;
+    };
+    const bool hasHook;
+    const ULONG_PTR tagPrefix = static_cast<ULONG_PTR>(GetCurrentProcessId()) << 32;
+    DWORD serial = 0;
+    std::optional<Paste> paste;
     std::atomic<unsigned> generation{0};
     std::atomic<bool> stopping{false};
     std::function<void(bool)> complete;
@@ -87,6 +106,44 @@ class Insertion {
         }
         return true;
     }
+    bool dispatchPaste(const Request& request, DWORD sequence) {
+        wchar_t name[64]{};
+        if (!GetClassNameW(request.target.field, name, 64) || !valid(request) || modifiersHeld() ||
+            GetClipboardSequenceNumber() != sequence || GetClipboardOwner() != clipboardWindow)
+            return false;
+        if (!_wcsicmp(name, L"Edit") || !_wcsicmp(name, L"RichEdit") ||
+            !_wcsicmp(name, L"RichEdit20W") || !_wcsicmp(name, L"RichEdit50W")) {
+            DWORD_PTR result = 0;
+            return SendMessageTimeoutW(request.target.field, WM_PASTE, 0, 0,
+                SMTO_ABORTIFHUNG | SMTO_BLOCK | SMTO_ERRORONEXIT, 500, &result) != 0;
+        }
+        if (!hasHook) return false;
+        const ULONG_PTR tag = tagPrefix | ++serial;
+        {
+            std::lock_guard lock(mutex);
+            paste = Paste{request.target, request.generation, sequence, tag, std::nullopt};
+        }
+        INPUT events[4]{};
+        for (auto& event : events) event.type = INPUT_KEYBOARD;
+        events[0].ki.wVk = VK_CONTROL;
+        events[1].ki.wVk = 'V'; events[1].ki.dwExtraInfo = tag;
+        events[2].ki.wVk = 'V'; events[2].ki.dwFlags = KEYEVENTF_KEYUP;
+        events[3].ki.wVk = VK_CONTROL; events[3].ki.dwFlags = KEYEVENTF_KEYUP;
+        const auto count = SendInput(4, events, sizeof(INPUT));
+        if (count == 2) SendInput(2, events + 2, sizeof(INPUT));
+        else if (count == 1 || count == 3) SendInput(1, events + 3, sizeof(INPUT));
+        // The hook can run after SendInput returns. Never keep a permit
+        // alive after the clipboard has been restored.
+        std::unique_lock lock(mutex);
+        for (unsigned i = 0; count >= 2 && !paste->accepted && !stopping && i < 30; ++i) {
+            lock.unlock();
+            wait(10);
+            lock.lock();
+        }
+        const bool sent = paste->accepted.value_or(false);
+        paste.reset();
+        return sent;
+    }
     bool instant(const Request& request) {
         auto previous = ClipboardData::capture(clipboardWindow);
         for (unsigned attempt = 0; !previous && valid(request) && attempt < 30; ++attempt) {
@@ -99,17 +156,7 @@ class Insertion {
         if (!text || !valid(request) || modifiersHeld() || before != GetClipboardSequenceNumber()) return false;
         ClipboardData::Publication publication;
         const bool published = text->publish(clipboardWindow, before, &publication);
-        bool sent = false;
-        if (published && valid(request) && !modifiersHeld() && publication.sequence == GetClipboardSequenceNumber()) {
-            INPUT events[4]{};
-            for (auto& event : events) event.type = INPUT_KEYBOARD;
-            events[0].ki.wVk = VK_CONTROL;
-            events[1].ki.wVk = 'V';
-            events[2].ki.wVk = 'V'; events[2].ki.dwFlags = KEYEVENTF_KEYUP;
-            events[3].ki.wVk = VK_CONTROL; events[3].ki.dwFlags = KEYEVENTF_KEYUP;
-            sent = SendInput(4, events, sizeof(INPUT)) == 4;
-            if (!sent) SendInput(2, events + 2, sizeof(INPUT));
-        }
+        const bool sent = published && dispatchPaste(request, publication.sequence);
         if (sent) wait(650);
         // A copy in another application wins. Never restore over its new data.
         for (unsigned attempt = 0; publication.changed && attempt < 30; ++attempt) {
@@ -134,14 +181,15 @@ class Insertion {
             for (unsigned attempt = 0; modifiersHeld() && valid(request) && attempt < 30; ++attempt)
                 wait(10);
             const bool success = SUCCEEDED(initialized) && valid(request) && !modifiersHeld() &&
-                (request.animated ? animated(request) : instant(request));
+                (request.animated ? animated(request) : clipboardWindow && instant(request));
             if (!stopping) complete(success);
         }
         if (clipboardWindow) DestroyWindow(clipboardWindow);
         if (SUCCEEDED(initialized)) OleUninitialize();
     }
 public:
-    explicit Insertion(std::function<void(bool)> callback) : complete(std::move(callback)), worker([this] { run(); }) {}
+    explicit Insertion(std::function<void(bool)> callback, bool hasHook = false)
+        : hasHook(hasHook), complete(std::move(callback)), worker([this] { run(); }) {}
     ~Insertion() {
         stopping = true;
         SetEvent(changed);
@@ -149,9 +197,22 @@ public:
         CloseHandle(changed);
     }
     void cancel() { ++generation; SetEvent(changed); }
-    void submit(Target target, std::wstring text, bool animated) {
+    bool blocksInjectedKey(const KBDLLHOOKSTRUCT& key, WPARAM message) {
+        if (key.vkCode != 'V' || (message != WM_KEYDOWN && message != WM_SYSKEYDOWN) ||
+            (key.dwExtraInfo >> 32) != GetCurrentProcessId()) return false;
         std::lock_guard lock(mutex);
-        pending = Request{target, std::move(text), animated, ++generation};
+        if (!paste || paste->tag != key.dwExtraInfo || paste->accepted) return true;
+        const bool allowed = !stopping && paste->generation == generation &&
+            paste->target.same(current()) && GetClipboardOwner() == clipboardWindow &&
+            GetClipboardSequenceNumber() == paste->sequence;
+        paste->accepted = allowed;
+        return !allowed;
+    }
+    bool submit(Target target, std::wstring text, bool animated) {
+        std::lock_guard lock(mutex);
+        if (stopping || pending) return false;
+        pending = Request{target, std::move(text), animated, generation.load()};
         SetEvent(changed);
+        return true;
     }
 };

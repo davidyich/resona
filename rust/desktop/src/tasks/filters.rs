@@ -282,12 +282,10 @@ impl Resona {
             wrapper = wrapper.on_children_prepainted(move |children, _, _| {
                 anchor.set(children.first().copied())
             });
-            let popup = div()
+            let popup = crate::picker::option_list()
                 .id(reset)
                 .role(Role::ListBox)
                 .aria_label(label)
-                .flex()
-                .flex_col()
                 .w(px(208.))
                 .rounded(px(13.))
                 .shadow(p.floating_shadow())
@@ -307,7 +305,7 @@ impl Resona {
                     |(i, ((key, name), focus))| {
                         let key = key.clone();
                         let name = name.clone();
-                        p.button(("filter-choice", i), name.clone())
+                        p.menu_item(("filter-choice", i), name.clone())
                             .role(Role::ListBoxOption)
                             .aria_selected(i == selected)
                             .track_focus(focus)

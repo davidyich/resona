@@ -13,6 +13,18 @@
 #include "Insertion.h"
 std::unique_ptr<Insertion> insertion;
 
+// A swallowed Alt shortcut otherwise looks like a lone Alt press to the
+// application, opening its menu and taking focus away from the editor.
+void maskAltMenu() {
+    INPUT mask[2]{};
+    for (auto& event : mask) {
+        event.type = INPUT_KEYBOARD;
+        event.ki.wVk = 0xe8; // unassigned virtual key, no text or command
+    }
+    mask[1].ki.dwFlags = KEYEVENTF_KEYUP;
+    if (SendInput(2, mask, sizeof(INPUT)) == 1) SendInput(1, mask + 1, sizeof(INPUT));
+}
+
 std::map<int,Target> targets;
 int serial = 0;
 int trigger = -1, triggerMask = 0, handsFree = -1, handsFreeMask = 0;
@@ -45,7 +57,8 @@ LRESULT CALLBACK hook(int n, WPARAM w, LPARAM l) {
     const auto pass = [=] { return CallNextHookEx(nullptr, n, w, l); };
     if (n != HC_ACTION) return pass();
     const auto key = reinterpret_cast<const KBDLLHOOKSTRUCT*>(l);
-    if (key->flags & LLKHF_INJECTED) return pass();
+    if (key->flags & LLKHF_INJECTED)
+        return insertion && insertion->blocksInjectedKey(*key, w) ? 1 : pass();
 
     const bool down = w == WM_KEYDOWN || w == WM_SYSKEYDOWN;
     const int code = key->scanCode | ((key->flags & LLKHF_EXTENDED) ? 0x100 : 0);
@@ -95,6 +108,7 @@ LRESULT CALLBACK hook(int n, WPARAM w, LPARAM l) {
     };
     if (matches(handsFree, handsFreeMask)) {
         swallowed.insert(code);
+        if (mask == 1) maskAltMenu();
         if (handsFree == -1) {
             if (pressedKeys.count(VK_LWIN)) swallowed.insert(0x15b);
             if (pressedKeys.count(VK_RWIN)) swallowed.insert(0x15c);
@@ -107,6 +121,7 @@ LRESULT CALLBACK hook(int n, WPARAM w, LPARAM l) {
     if (matches(trigger, triggerMask)) {
         held = true;
         swallowed.insert(code);
+        if (mask == 1) maskAltMenu();
         // A Windows key pressed first must not open Start when the chord ends.
         if (trigger == -1) {
             if (pressedKeys.count(VK_LWIN)) swallowed.insert(0x15b);
@@ -143,8 +158,7 @@ bool insert(const std::string& line) {
     std::wstring text(count,L'\0');
     MultiByteToWideChar(CP_UTF8,0,utf8,length,text.data(),count);
     if (!target.mapped().same(current())) return false;
-    insertion->submit(target.mapped(), std::move(text), animated);
-    return true;
+    return insertion->submit(target.mapped(), std::move(text), animated);
 }
 
 void readKeys(const char* list, std::set<int>& allowed) {
@@ -163,6 +177,7 @@ void command(const std::string& line) {
         input >> nextTrigger >> nextMask >> nextHandsFree >> nextHandsFreeMask;
         if (trigger != nextTrigger || triggerMask != nextMask || handsFree != nextHandsFree || handsFreeMask != nextHandsFreeMask) {
             if (held) std::cout << "cancel" << std::endl;
+            targets.clear();
             held = false;
             trigger = nextTrigger;
             triggerMask = nextMask;
@@ -171,6 +186,7 @@ void command(const std::string& line) {
         }
     } else if (verb == "capture") {
         insertion->cancel();
+        targets.clear();
         if (held) std::cout << "cancel" << std::endl;
         held = false;
         captureSession = 0;
@@ -202,7 +218,7 @@ int main(int argc, char** argv) {
     const DWORD mainThread = GetCurrentThreadId();
     insertion = std::make_unique<Insertion>([mainThread](bool success) {
         if (!success) PostThreadMessage(mainThread, WM_APP+2, 0, 0);
-    });
+    }, true);
     HHOOK mouse = SetWindowsHookExW(WH_MOUSE_LL, [](int n, WPARAM w, LPARAM l) -> LRESULT {
         const auto event = reinterpret_cast<const MSLLHOOKSTRUCT*>(l);
         if (n == HC_ACTION && !(event->flags & LLMHF_INJECTED) &&

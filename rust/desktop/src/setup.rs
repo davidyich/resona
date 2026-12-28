@@ -247,13 +247,11 @@ pub(crate) trait WelcomeHost: crate::appearance::PickerHost {
         let language = if self.language_list() {
             let mut rows = crate::picker::ExitRows::default();
             let options =
-                div()
+                crate::picker::option_list()
                     .id("setup-languages")
                     .role(Role::ListBox)
                     .aria_label(label)
                     .occlude()
-                    .flex()
-                    .flex_col()
                     .w(px(150.))
                     .p(px(4.))
                     .rounded(px(13.))
@@ -271,7 +269,7 @@ pub(crate) trait WelcomeHost: crate::appearance::PickerHost {
                                 Picker::Setup,
                                 i,
                                 lang.code(),
-                                p.button(lang.code(), lang.label()),
+                                p.menu_item(lang.code(), lang.label()),
                                 cx,
                             )
                             .aria_selected(lang == l)

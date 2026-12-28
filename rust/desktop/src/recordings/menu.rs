@@ -166,7 +166,7 @@ impl Resona {
         let menu = self.catalog.menu.as_ref()?;
         let p = self.palette;
         let l = self.lang;
-        let panel = div()
+        let panel = crate::picker::option_list()
             .id("recording-menu")
             .map(|d| crate::motion::popup(d, "recording-menu-motion", 0., 0., 0.05))
             .role(Role::Menu)
@@ -206,7 +206,7 @@ impl Resona {
             .children(menu.actions.iter().enumerate().map(|(i, (action, focus))| {
                 let action = *action;
                 let (title, glyph) = action.info(l);
-                p.button(("recording-action", i), title)
+                p.menu_item(("recording-action", i), title)
                     .role(Role::MenuItem)
                     .track_focus(focus)
                     .w_full()

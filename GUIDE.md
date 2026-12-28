@@ -1,4 +1,4 @@
-# Using Resona 0.3.3
+# Using Resona 0.3.5
 
 [Русский](GUIDE.ru.md) · [Installation](INSTALL.md) · [Установка](INSTALL.ru.md)
 
@@ -31,11 +31,11 @@ Choose speech models and confirm the download size with **Download**. You can sk
 
 Finish recording, processing and syncing. If your version has **Check for updates**, use it and choose **Download**. For earlier builds without an updater, download the package below. Quit the old app before you start the new one.
 
-- **Windows installer**. Run setup in the suggested folder. Resona replaces old shortcuts and removes the previous per-user installation only after verifying the library and program files. If verification fails, close both apps and reopen the new Resona.
+- **Windows installer**. On Windows, setup verifies and replaces the previous app and updates the Start menu and desktop shortcuts. If you have two libraries, your current one stays active and the other stays in its folder. Setup does not merge recordings. If opening takes too long, choose **Restart Resona** in the app window.
 - **Portable Windows copy**. Choose **Open ZIP**, extract the entire archive to a new folder and run **resona.exe**.
 - **Mac**. Choose **Open disk image**, drag Resona to Applications, confirm replacement and reopen the app.
 
-You can also [download 0.3.3 directly](https://github.com/davidyich/resona/releases/tag/rust-v0.3.3).
+You can also [download 0.3.5 directly](https://github.com/davidyich/resona/releases/tag/rust-v0.3.5).
 
 Resona opens your previous library automatically, including folders you chose yourself. If you already use the Rust app, your current library stays active. If the drive is offline, reconnect it and retry. To import a separate copy, choose **Settings → Data → Manage… → Import…**. Check the source folder and choose **Create copy**.
 
@@ -125,7 +125,9 @@ If a meeting or voice note is already using the microphone, dictation takes a co
 
 The panel at the bottom of the screen shows microphone activity and recognition progress. After stopping, Resona inserts the result into the focused text field when possible. If focus changed or insertion failed, the text is kept in **Dictations**. Click the text to copy it, or use the playback control to listen when audio is available. **Dictate here** lets you check the microphone and model without a global shortcut. If the model detects no speech, the panel shows **No speech detected**.
 
-Under **Settings → Voice → Dictation insertion**, choose **Instantly** or **Gradually, letter by letter**. **Instantly** is the default: the finished text is pasted in one operation. This changes insertion speed, not speech recognition time. Gradual insertion stops if you type or switch fields; the complete text remains in **Dictations**.
+Under **Settings → Voice → Dictation insertion**, choose **Instantly** or **Gradually, letter by letter**. By default, Resona pastes the finished text in one operation. The setting controls insertion speed. Recognition takes the same time. Gradual insertion stops if you type or switch fields. The complete text remains in **Dictations**.
+
+On Mac, keep the cursor in the ChatGPT draft and hold **Fn** again to add another phrase. Resona briefly retries if the editor disappears during a redraw. It pastes multiline text in one operation so that Return won’t send the message. If Resona can’t confirm the original field, copy the text from **Dictations**.
 
 In **Settings → Analysis → Dictation cleanup**, enable **Polish dictation with AI** to correct punctuation and small recognition errors. Cleanup is off by default. Choose a provider and a fast model, enter your API key and click **Test** to measure response time on a sample phrase. Save the settings to use it for dictation.
 
@@ -286,6 +288,10 @@ You can use [your own Cloudflare Worker with R2](sync/cloudflare-worker/README.m
 Each local library has one active sync connection. Disconnect before switching services; local and remote data remain. A new Cloudflare archive receives the local library, without GitHub history. Download any remote-only audio first if you want to move it. The status bar shows **Cloudflare** when connected. The server has a 16 MiB object limit, and Cloudflare quotas can limit large uploads. The deployment guide explains token rotation, backup needs and other limits. The Git archive reader `sync/read.mjs` does not read Cloudflare; use the local Resona CLI for an agent.
 
 ## Update Resona
+
+Starting with 0.3.5, Resona checks for a stable release in the background each time you launch the app and open your profile. When a newer version is available, **Update** replaces the version number in the sidebar. Nothing downloads until you choose **Download**.
+
+Resona saves the date of the last successful startup check on your device. On the first check each UTC day, it sends the same flag as every other installation. The update service keeps a daily total to estimate how many installations were active. The request contains no device or user ID, recordings, notes or account details. The service does not log IP addresses. Manual checks and fallback checks go directly to GitHub and do not count. Set `RESONA_DISABLE_UPDATE_STATS=1` before launch to always check GitHub directly.
 
 Click the version in the sidebar, or click **?** in the bottom right and select **Check for updates**. You can also use the menu bar or tray icon. Releases are published at [Resona releases](https://github.com/davidyich/resona/releases). Downloads and update checks do not require a GitHub token or GitHub CLI.
 

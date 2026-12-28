@@ -261,17 +261,14 @@ impl Editor {
             };
             let current = menu.active == i;
             list = list.child(
-                p.control(
+                p.menu_item(
                     ("reference-choice", i),
                     format!("{} · {}", item.title, item.detail),
                 )
                 .role(Role::ListBoxOption)
                 .aria_selected(current)
                 .tab_stop(false)
-                .when(current, |el| {
-                    el.aria_active_descendant().bg(p.accent.opacity(0.14))
-                })
-                .when(!current, |el| el.hover(|s| s.bg(p.active)))
+                .when(current, |el| el.aria_active_descendant().bg(p.menu_hover()))
                 .w_full()
                 .h(px(48.))
                 .flex_none()
@@ -279,7 +276,7 @@ impl Editor {
                 .gap(px(10.))
                 .rounded(px(8.))
                 .justify_start()
-                .child(icon(item.glyph, 14.).text_color(p.accent).flex_none())
+                .child(icon(item.glyph, 14.).text_color(p.ink).flex_none())
                 .child(
                     div()
                         .min_w_0()
@@ -343,7 +340,7 @@ impl Editor {
                     .bg(p.active)
                     .child(
                         icon(include_bytes!("../../art/Search.svg"), 16.)
-                            .text_color(p.accent)
+                            .text_color(p.muted)
                             .flex_none(),
                     )
                     .child(

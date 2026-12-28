@@ -422,7 +422,7 @@ impl Library {
         transfer: impl Fn(&mut fs::File, &mut fs::File) -> Result<[u8; 32]> + Sync,
     ) -> Result<bool> {
         let target = library_destination(selected, self.root(), profile, app_dir)?;
-        self.transfer_to(profile, target, false, workers, transfer)
+        self.transfer_to(profile, target, false, workers, transfer, |_, _| {})
     }
 
     /// Called only after the installed Windows writer has authenticated the
@@ -432,6 +432,17 @@ impl Library {
         &mut self,
         profile: &Path,
         documents: impl FnOnce() -> Option<PathBuf>,
+    ) -> Result<()> {
+        self.upgrade_profile_import_with_progress(profile, documents, |_, _| {})
+    }
+
+    /// Report verified files only. The original remains authoritative until
+    /// the complete copy has been published and its location committed.
+    pub fn upgrade_profile_import_with_progress(
+        &mut self,
+        profile: &Path,
+        documents: impl FnOnce() -> Option<PathBuf>,
+        progress: impl Fn(usize, usize) + Sync,
     ) -> Result<()> {
         let Some(location) = saved_location(profile)? else {
             return Ok(());
@@ -450,7 +461,7 @@ impl Library {
         }
         // Keep the original as an untouched recovery copy. Reuse relocation's
         // hash checks, lease handoff, pointer commit and partial-file rollback.
-        self.transfer_to(profile, target, true, 2, copy_digest)?;
+        self.transfer_to(profile, target, true, 2, copy_digest, progress)?;
         Ok(())
     }
 
@@ -461,6 +472,7 @@ impl Library {
         preserve_source: bool,
         workers: usize,
         transfer: impl Fn(&mut fs::File, &mut fs::File) -> Result<[u8; 32]> + Sync,
+        progress: impl Fn(usize, usize) + Sync,
     ) -> Result<bool> {
         self.ensure_primary()?;
         self.storage.assert_writable()?;
@@ -510,6 +522,9 @@ impl Library {
         }
         // Only a bounded number of open files and buffers are needed for a
         // long meeting. The pool joins all workers on error before rollback.
+        let total = inventory.len();
+        let verified = std::sync::Mutex::new(0);
+        progress(0, total);
         let mut copy = || -> Result<()> {
             pool.install(|| {
                 inventory.par_iter_mut().try_for_each(|plan| -> Result<()> {
@@ -529,6 +544,9 @@ impl Library {
                     if digest(&target, name)? != expected {
                         return Err(Error::Changed);
                     }
+                    let mut count = verified.lock().unwrap();
+                    *count += 1;
+                    progress(*count, total);
                     Ok(())
                 })
             })?;

@@ -898,7 +898,19 @@ fn upgrade_existing_profile_import_after_unlock_is_idempotent() -> Result<()> {
             assert!(!docs.join("Resona (2)").exists());
             drop(blocked);
         }
-        current.upgrade_profile_import(&f.profile, || Some(docs.clone()))?;
+        let progress = std::sync::Mutex::new(Vec::new());
+        current.upgrade_profile_import_with_progress(
+            &f.profile,
+            || Some(docs.clone()),
+            |done, total| progress.lock().unwrap().push((done, total)),
+        )?;
+        let progress = progress.into_inner().unwrap();
+        let total = progress[0].1;
+        assert!(total > 0);
+        assert_eq!(
+            progress,
+            (0..=total).map(|i| (i, total)).collect::<Vec<_>>()
+        );
         let path = docs.join("Resona (2)");
         assert_eq!(current.root(), path);
         assert_eq!(snapshot(&legacy)?, before);

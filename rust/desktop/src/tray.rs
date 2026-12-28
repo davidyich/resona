@@ -6,6 +6,86 @@ use tray_icon::{
     menu::{Menu, MenuEvent, MenuItem},
 };
 
+#[cfg(target_os = "macos")]
+pub(crate) mod mac {
+    use super::{Language, PRODUCT, Resona};
+    use gpui::{AnyWindowHandle, App, KeyBinding, Menu, MenuItem, NoAction, actions};
+
+    actions!(resona, [CloseApplication, QuitApplication]);
+
+    pub fn bind(window: AnyWindowHandle, cx: &mut App) {
+        // A window without a focused editor may have no GPUI key context.
+        // Bind globally, then let shortcut assignment handle the raw key.
+        let capture = Some("ResonaShortcutCapture");
+        cx.bind_keys([
+            KeyBinding::new("cmd-q", CloseApplication, None),
+            KeyBinding::new("cmd-й", CloseApplication, None),
+            KeyBinding::new("cmd-q", NoAction {}, capture),
+            KeyBinding::new("cmd-й", NoAction {}, capture),
+        ]);
+        cx.on_action(move |_: &CloseApplication, cx| close(window, false, cx));
+        cx.on_action(move |_: &QuitApplication, cx| close(window, true, cx));
+    }
+
+    fn close(window: AnyWindowHandle, explicit_quit: bool, cx: &mut App) {
+        // The key window may be the recorder. Resolve the main window's current
+        // root after key dispatch, including when Unlock was replaced in place.
+        cx.defer(move |cx| {
+            let _ = window.update(cx, |root, win, cx| {
+                if let Ok(owner) = root.downcast::<Resona>() {
+                    owner.update(cx, |app, cx| {
+                        if !explicit_quit && app.capturing_shortcut() {
+                            return;
+                        }
+                        if !explicit_quit && app.close_to_tray() {
+                            app.request_close(win, cx);
+                        } else {
+                            app.request_quit(win, cx);
+                        }
+                    });
+                } else {
+                    win.remove_window();
+                }
+            });
+        });
+    }
+
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    pub enum CommandQ {
+        Quit,
+        Hide,
+        Capture,
+    }
+
+    pub fn state(app: &Resona) -> (Language, CommandQ) {
+        let command = if app.capturing_shortcut() {
+            CommandQ::Capture
+        } else if app.close_to_tray() {
+            CommandQ::Hide
+        } else {
+            CommandQ::Quit
+        };
+        (app.lang, command)
+    }
+
+    pub fn menu((lang, command): (Language, CommandQ), cx: &App) {
+        let quit = lang.t("Выйти из Resona", "Quit Resona");
+        let items = match command {
+            CommandQ::Hide => vec![
+                MenuItem::action(
+                    lang.t("Свернуть в строку меню", "Hide in Menu Bar"),
+                    CloseApplication,
+                ),
+                MenuItem::action(quit, QuitApplication),
+            ],
+            CommandQ::Quit => vec![MenuItem::action(quit, CloseApplication)],
+            // AppKit still matches native menu shortcuts when GPUI defers to raw input.
+            CommandQ::Capture => vec![MenuItem::action(quit, QuitApplication)],
+        };
+        cx.set_menus([Menu::new(PRODUCT).items(items)]);
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Status {
     setup: bool,
@@ -193,8 +273,17 @@ impl Resona {
         })
         .detach();
         self.update_tray(win.appearance());
-        cx.observe_self(|app, cx| {
+        #[cfg(target_os = "macos")]
+        let mut menu = mac::state(self);
+        #[cfg(target_os = "macos")]
+        mac::menu(menu, cx);
+        cx.observe_self(move |app, cx| {
             app.update_tray(cx.window_appearance());
+            #[cfg(target_os = "macos")]
+            if menu != mac::state(app) {
+                menu = mac::state(app);
+                mac::menu(menu, cx);
+            }
         })
         .detach();
     }
@@ -237,7 +326,7 @@ impl Resona {
             "toggle" if self.windows.prefer_mini => self.open_mini(false, win, cx),
             "library" | "toggle" => self.show_library(win, cx),
             "hide" => self.hide_windows(win, cx),
-            "quit" => self.quit_from_tray(win, cx),
+            "quit" => self.request_quit(win, cx),
             "mini" if ready => self.open_mini(false, win, cx),
             "meeting" | "note" if ready => {
                 self.tray_record(command == "note", cx);

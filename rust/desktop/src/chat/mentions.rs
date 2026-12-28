@@ -367,10 +367,16 @@ impl Resona {
             .windows(2)
             .filter(|pair| m.catalog[pair[0]].day_key != m.catalog[pair[1]].day_key)
             .count();
-        let content_height = m.rows.len() * 54 + m.recipes.len() * 36 + 24 + day_breaks * 30;
-        let has_scroll = px(content_height as f32) > height;
+        let header_height = if m.rows.is_empty() {
+            0
+        } else {
+            24 + day_breaks * 30
+        };
+        let content_height = (m.rows.len() * 54 + m.recipes.len() * 36 + header_height) as f32
+            + m.len().saturating_sub(1) as f32 * crate::picker::OPTION_GAP;
+        let has_scroll = px(content_height) > height;
         let body = div().relative().py(px(10.)).px(px(6.));
-        let mut menu = div()
+        let mut menu = crate::picker::option_list()
             .id("chat-mentions")
             .role(Role::ListBox)
             .aria_label(if m.recipes.is_empty() {
@@ -393,8 +399,9 @@ impl Resona {
         menu = menu.children(m.recipes.iter().enumerate().map(|(index, recipe)| {
             let current = index == m.active;
             let label = format!("{} · {}", recipe.title, l.t("Рецепт", "Recipe"));
-            p.button(("mention-recipe", index), label)
+            p.menu_item(("mention-recipe", index), label)
                 .role(Role::ListBoxOption)
+                .flex_none()
                 .aria_selected(current)
                 .tab_stop(false)
                 .gap(px(8.))
@@ -402,7 +409,7 @@ impl Resona {
                 .px(px(10.))
                 .w_full()
                 .justify_start()
-                .when(current, |el| el.bg(p.active))
+                .when(current, |el| el.bg(p.menu_hover()))
                 .child(icon(include_bytes!("../../art/BookOpen.svg"), 16.).text_color(p.muted))
                 .child(
                     div()
@@ -440,7 +447,7 @@ impl Resona {
             let date = i == 0 || m.catalog[m.rows[i - 1]].day_key != row.day_key;
             let label = format!("{} · {} · {}", row.title, row.detail, row.date);
             let option = p
-                .button(("chat-mention", i), label)
+                .menu_item(("chat-mention", i), label)
                 .role(Role::ListBoxOption)
                 .aria_selected(current)
                 .tab_stop(false)
@@ -451,10 +458,10 @@ impl Resona {
                 .w_full()
                 .justify_start()
                 .tooltip(crate::appearance::hint(row.title.clone(), p))
-                .when(current, |el| el.bg(p.active))
+                .when(current, |el| el.bg(p.menu_hover()))
                 .child(
                     icon(glyph, 17.)
-                        .text_color(if current { p.accent } else { p.muted })
+                        .text_color(if current { p.ink } else { p.muted })
                         .flex_none(),
                 )
                 .child(
@@ -490,6 +497,7 @@ impl Resona {
                 .on_click(cx.listener(move |app, _, win, cx| app.choose_mention(index, win, cx)));
             menu = menu.child(
                 div()
+                    .flex_none()
                     .when(date, |d| {
                         d.child(
                             div()

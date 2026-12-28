@@ -1,5 +1,4 @@
-//! GitHub is queried only after the user asks for an update. Private
-//! credentials never cross a redirect or enter an error/status message.
+//! Private credentials never cross a redirect or enter an error/status message.
 use super::{Issue, Job, Result, release::REPO};
 use std::{io::Read, time::Duration};
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
@@ -81,6 +80,23 @@ pub(super) fn exchange(
     Ok(reply.body)
 }
 
+pub(super) fn client(timeout: Duration) -> ureq::Agent {
+    let tls = TlsConfig::builder()
+        .provider(TlsProvider::NativeTls)
+        .root_certs(RootCerts::PlatformVerifier)
+        .build();
+    ureq::Agent::config_builder()
+        .https_only(true)
+        .tls_config(tls)
+        .http_status_as_error(false)
+        .max_redirects(0)
+        .timeout_connect(Some(Duration::from_secs(20)))
+        .timeout_recv_body(Some(Duration::from_secs(20)))
+        .timeout_global(Some(timeout))
+        .build()
+        .new_agent()
+}
+
 impl Feed for Github {
     fn stream(&mut self, id: Option<u64>, job: &Job, sink: &mut Sink<'_>) -> Result<()> {
         job.check()?;
@@ -92,20 +108,7 @@ impl Feed for Github {
             #[cfg(feature = "test-channel")]
             Self::Private(None) => return cli(id, job, sink),
         };
-        let tls = TlsConfig::builder()
-            .provider(TlsProvider::NativeTls)
-            .root_certs(RootCerts::PlatformVerifier)
-            .build();
-        let client = ureq::Agent::config_builder()
-            .https_only(true)
-            .tls_config(tls)
-            .http_status_as_error(false)
-            .max_redirects(0)
-            .timeout_connect(Some(Duration::from_secs(20)))
-            .timeout_recv_body(Some(Duration::from_secs(20)))
-            .timeout_global(Some(job.remaining()?))
-            .build()
-            .new_agent();
+        let client = client(job.remaining()?);
         let mut reader = exchange(id, token, |url, accept, token| {
             job.check()?;
             let mut request = client

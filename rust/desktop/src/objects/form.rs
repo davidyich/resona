@@ -970,7 +970,7 @@ impl Resona {
             let topic = own.map_or(g.primary.id(), |o| o.id()).to_owned();
             let entry = id.to_owned();
             form = form.child(
-                p.button(("object-link", i), name.clone())
+                p.menu_item(("object-link", i), name.clone())
                     .h(px(34.))
                     .flex_none()
                     .px(px(8.))
@@ -978,9 +978,7 @@ impl Resona {
                     .child(self.object_symbol(g.primary.topic, 15.))
                     .child(div().flex_1().truncate().child(name))
                     .when(linked, |d| {
-                        d.child(
-                            icon(include_bytes!("../../art/Check.svg"), 15.).text_color(p.accent),
-                        )
+                        d.child(icon(include_bytes!("../../art/Check.svg"), 15.).text_color(p.ink))
                     })
                     .on_click(cx.listener(move |app, _, win, cx| {
                         match app
