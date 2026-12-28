@@ -24,8 +24,22 @@ DWORD foreground = 42;
 LRESULT CallNextHookEx(void *, int, WPARAM, LPARAM) { return 0; }
 int GetForegroundWindow() { return 1; }
 void GetWindowThreadProcessId(int, DWORD *id) { *id = foreground; }
-struct Target { DWORD field; };
-Target current() { return {foreground}; }
+using HWND = void*;
+using UINT = unsigned;
+using UINT_PTR = std::uintptr_t;
+using ULONGLONG = std::uint64_t;
+ULONGLONG clockMs = 0;
+ULONGLONG GetTickCount64() { return clockMs; }
+UINT_PTR nextTimer = 0;
+UINT_PTR SetTimer(HWND, UINT_PTR, UINT, void(*)(HWND,UINT,UINT_PTR,DWORD)) {return ++nextTimer;}
+void KillTimer(HWND, UINT_PTR) {}
+bool missing = false;
+struct Target {
+    DWORD window, field;
+    bool sameWindow(const Target& t) const {return window && t.window == window;}
+    bool waitingForFocus(const Target& t) const {return sameWindow(t) && !t.field;}
+};
+Target current() { return {foreground, missing ? 0 : foreground}; }
 int menuMasks = 0;
 void maskAltMenu() { ++menuMasks; }
 struct Receiver {
@@ -124,5 +138,38 @@ int main() {
     assert(!key(VK_LMENU, 56, WM_KEYUP));
     expect("");
     assert(menuMasks == 2);
+
+    missing=true;
+    rememberTarget();
+    const auto timer = focusTimer;
+    assert(timer && !targets.at(serial).field);
+    retryFocus(nullptr, 0, timer, 0);
+    assert(focusTimer == timer);
+    missing=false;
+    retryFocus(nullptr, 0, timer, 0);
+    assert(!focusTimer && targets.at(serial).field == foreground);
+    // A user action can change the logical field without changing its HWND.
+    assert(!key('X', 45, WM_KEYDOWN));
+    assert(!key('X', 45, WM_KEYUP));
+    assert(targets.empty());
+    missing=true;
+    rememberTarget();
+    missing=false;
+    foreground=99;
+    retryFocus(nullptr, 0, focusTimer, 0);
+    assert(!focusTimer && !targets.at(serial).field);
+    missing=true;
+    rememberTarget();
+    missing=false;
+    clockMs+=300;
+    retryFocus(nullptr, 0, focusTimer, 0);
+    assert(!focusTimer && !targets.at(serial).field);
+    missing=true;
+    rememberTarget();
+    const auto canceled=focusTimer;
+    cancelTargets();
+    missing=false;
+    retryFocus(nullptr, 0, canceled, 0);
+    assert(!focusTimer && targets.empty());
     std::cout.rdbuf(output);
 }

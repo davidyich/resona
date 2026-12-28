@@ -29,7 +29,7 @@ int window, another_window, original, other, app, owner;
 HWND foreground = &window;
 HWND focus = &original;
 std::wstring field, secondary;
-std::function<void()> after_character, after_paste, before_paste_dispatch;
+std::function<void()> after_character, after_paste, before_paste_dispatch, during_retry;
 std::function<bool(const KBDLLHOOKSTRUCT&, WPARAM)> blocks_key;
 unsigned pastes, addressed_pastes, input_batches, released, newline_down, newline_up;
 bool native_edit, reject_addressed_paste, reject_character, modifier, menu;
@@ -61,6 +61,7 @@ inline DWORD MsgWaitForMultipleObjects(int, HANDLE*, bool, DWORD wait, UINT) {
     }
     fixture::time += wait;
     if (wait == 650 && fixture::after_paste) fixture::after_paste();
+    if (wait == 10 && fixture::during_retry) fixture::during_retry();
     return WAIT_TIMEOUT;
 }
 inline bool PeekMessageW(MSG*, HWND, UINT, UINT, UINT) {return false;}
@@ -242,6 +243,16 @@ int main() {
     assert(field.empty() && addressed_pastes==2 && input_batches==batches);
 
     reject_addressed_paste=false;
+    focus=nullptr;
+    const auto priorSequence=board.sequence;
+    assert(!insert(false, L"no focus") && board.sequence == priorSequence);
+    during_retry=[] {focus=&other;};
+    assert(!insert(false, L"wrong field") && field.empty() && secondary.empty() && board.sequence == priorSequence);
+    focus=nullptr;
+    during_retry=[] {focus=&original;};
+    assert(insert(false, L"focus restored") && field==L"focus restored" && secondary.empty());
+    during_retry=nullptr;
+    field.clear();
     std::promise<bool> drained;
     auto answer=drained.get_future();
     unsigned finished=0;

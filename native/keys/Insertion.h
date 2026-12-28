@@ -11,9 +11,14 @@
 struct Target {
     HWND window, field;
     DWORD pid, thread;
+    bool sameWindow(const Target& other) const {
+        return window && window == other.window && pid == other.pid && thread == other.thread;
+    }
     bool same(const Target& other) const {
-        return window && field && window == other.window && field == other.field &&
-            pid == other.pid && thread == other.thread;
+        return field && field == other.field && sameWindow(other);
+    }
+    bool waitingForFocus(const Target& other) const {
+        return !other.field && sameWindow(other);
     }
 };
 inline Target current() {
@@ -22,8 +27,11 @@ inline Target current() {
     const DWORD thread = GetWindowThreadProcessId(hwnd, &pid);
     GUITHREADINFO info{sizeof(info)};
     if (!thread || !GetGUIThreadInfo(thread, &info) || info.hwndActive != hwnd ||
-        !info.hwndFocus || GetAncestor(info.hwndFocus, GA_ROOT) != hwnd ||
         (info.flags & (GUI_INMENUMODE | GUI_SYSTEMMENUMODE | GUI_POPUPMENUMODE))) return {};
+    // Distinguish a brief gap in the same window from a different target.
+    // A window without a field is never a valid paste destination.
+    if (!info.hwndFocus) return {hwnd, nullptr, pid, thread};
+    if (GetAncestor(info.hwndFocus, GA_ROOT) != hwnd) return {};
     DWORD owner = 0;
     if (GetWindowThreadProcessId(info.hwndFocus, &owner) != thread || owner != pid) return {};
     return {hwnd, info.hwndFocus, pid, thread};
@@ -61,11 +69,25 @@ class Insertion {
     bool valid(const Request& request) const {
         return !stopping && request.generation == generation && request.target.same(current());
     }
+    bool ready(const Request& request) {
+        for (unsigned attempt = 0; !stopping && request.generation == generation; ++attempt) {
+            const auto focused = current();
+            if (request.target.same(focused)) {
+                if (!modifiersHeld()) return true;
+            } else if (!request.target.waitingForFocus(focused)) {
+                return false;
+            }
+            if (attempt == 30) return false;
+            wait(10);
+        }
+        return false;
+    }
     void wait(DWORD milliseconds) {
         const auto end = GetTickCount64() + milliseconds;
         do {
+            const auto now = GetTickCount64();
             const auto remaining = milliseconds == INFINITE ? INFINITE :
-                static_cast<DWORD>(end > GetTickCount64() ? end - GetTickCount64() : 0);
+                static_cast<DWORD>(end > now ? end - now : 0);
             const DWORD reason = MsgWaitForMultipleObjects(1, &changed, FALSE, remaining, QS_ALLINPUT);
             if (reason == WAIT_OBJECT_0) ResetEvent(changed);
             MSG message{};
@@ -176,11 +198,9 @@ class Insertion {
             auto request = std::move(*pending);
             pending.reset();
             lock.unlock();
-            // Let the shortcut's physical modifiers be released without faking
-            // their key-up state. Any new key-down cancels this request.
-            for (unsigned attempt = 0; modifiersHeld() && valid(request) && attempt < 30; ++attempt)
-                wait(10);
-            const bool success = SUCCEEDED(initialized) && valid(request) && !modifiersHeld() &&
+            // Wait off the hook thread, before touching the clipboard. Once
+            // dispatch starts never retry a paste that might have succeeded.
+            const bool success = SUCCEEDED(initialized) && ready(request) &&
                 (request.animated ? animated(request) : clipboardWindow && instant(request));
             if (!stopping) complete(success);
         }

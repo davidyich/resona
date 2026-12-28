@@ -28,6 +28,15 @@ var targets = [Int: InsertionTarget]()
 var interaction = 0
 let insertion = TextInsertion()
 
+// A click or a non-shortcut key can switch logical editors even when the
+// host reuses the same accessibility element. Invalidate in-flight speech
+// as well as a paste that has already reached the helper.
+func cancelTargets() {
+    interaction += 1
+    targets.removeAll(keepingCapacity: true)
+    insertion.cancel()
+}
+
 func send(_ message: String) {
     FileHandle.standardOutput.write(Data((message + "\n").utf8))
 }
@@ -72,8 +81,7 @@ func handle(
 ) -> Unmanaged<CGEvent>? {
     let passed = Unmanaged.passUnretained(event)
     if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-        interaction += 1
-        insertion.cancel()
+        cancelTargets()
         if let port = tap { CGEvent.tapEnable(tap: port, enable: true) }
         held = false
         swallowed.removeAll()
@@ -86,15 +94,13 @@ func handle(
     if event.getIntegerValueField(.eventSourceUnixProcessID) == Int64(getpid()) { return passed }
 
     if type == .leftMouseDown || type == .rightMouseDown || type == .otherMouseDown || type == .scrollWheel {
-        interaction += 1
-        insertion.cancel()
+        cancelTargets()
         return passed
     }
     let code = Int(event.getIntegerValueField(.keyboardEventKeycode))
     defer {
         if type == .keyDown && !swallowed.contains(code) {
-            interaction += 1
-            insertion.cancel()
+            cancelTargets()
         }
     }
     let isFn = type == .flagsChanged && code == fnKey
@@ -179,16 +185,15 @@ func insert(_ line: String) {
 func command(_ line: String) {
     let parts = line.split(separator: " ")
     if parts.first == "listen" {
-        insertion.cancel()
         let next: Shortcut?
         if parts.count == 5, let code = Int(parts[1]), let mask = Int(parts[2]), let handsFree = Int(parts[3]), let handsFreeMask = Int(parts[4]) {
             next = Shortcut(code: code, mask: mask, handsFree: handsFree, handsFreeMask: handsFreeMask)
         } else {
             next = nil
         }
-        if shortcut != next { cancelHold(); shortcut = next }
+        if shortcut != next { cancelTargets(); cancelHold(); shortcut = next }
     } else if parts.first == "capture" {
-        insertion.cancel()
+        cancelTargets()
         cancelHold()
         if parts.count == 3, let session = Int(parts[1]), let pid = pid_t(parts[2]) {
             capture = Capture(session: session, pid: pid)

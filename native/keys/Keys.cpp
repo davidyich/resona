@@ -34,6 +34,43 @@ std::set<DWORD> pressedKeys;
 std::set<int> captureKeys, functionKeys, typingKeys;
 int captureSession = 0;
 DWORD capturePid = 0;
+UINT_PTR focusTimer = 0;
+ULONGLONG focusDeadline = 0;
+
+void stopFocusTimer() {
+    if (focusTimer) KillTimer(nullptr, focusTimer);
+    focusTimer = 0;
+}
+
+void cancelTargets() {
+    stopFocusTimer();
+    targets.clear();
+    if (insertion) insertion->cancel();
+}
+
+// Retry a missing field only while the same window stays active and before
+// any intervening user input. Do not block the low-level keyboard hook.
+void CALLBACK retryFocus(HWND, UINT, UINT_PTR timer, DWORD) {
+    if (!focusTimer || timer != focusTimer) return;
+    auto it = targets.find(serial);
+    if (it != targets.end() && GetTickCount64() < focusDeadline) {
+        const auto now = current();
+        if (it->second.waitingForFocus(now)) return;
+        if (it->second.sameWindow(now)) it->second = now;
+    }
+    stopFocusTimer();
+}
+
+void rememberTarget() {
+    stopFocusTimer();
+    const auto target = current();
+    targets[++serial] = target;
+    targets.erase(serial - 16);
+    if (target.window && !target.field) {
+        focusDeadline = GetTickCount64() + 250;
+        focusTimer = SetTimer(nullptr, 0, 20, retryFocus);
+    }
+}
 
 int modifiers(DWORD changed, bool down) {
     // The low-level hook runs before Windows updates the state of this key.
@@ -66,7 +103,6 @@ LRESULT CALLBACK hook(int n, WPARAM w, LPARAM l) {
     if (down) pressedKeys.insert(key->vkCode);
     else pressedKeys.erase(key->vkCode);
     const int mask = modifiers(key->vkCode, down);
-    if (down && insertion) insertion->cancel();
     if (held && !down && (code == trigger || (modifiers(key->vkCode, down) & triggerMask) != triggerMask)) {
         held = false;
         std::cout << "up" << std::endl;
@@ -113,8 +149,7 @@ LRESULT CALLBACK hook(int n, WPARAM w, LPARAM l) {
             if (pressedKeys.count(VK_LWIN)) swallowed.insert(0x15b);
             if (pressedKeys.count(VK_RWIN)) swallowed.insert(0x15c);
         }
-        targets[++serial] = current();
-        targets.erase(serial - 16);
+        rememberTarget();
         std::cout << "toggle " << serial << std::endl;
         return 1;
     }
@@ -127,11 +162,15 @@ LRESULT CALLBACK hook(int n, WPARAM w, LPARAM l) {
             if (pressedKeys.count(VK_LWIN)) swallowed.insert(0x15b);
             if (pressedKeys.count(VK_RWIN)) swallowed.insert(0x15c);
         }
-        targets[++serial] = current();
-        targets.erase(serial - 16);
+        rememberTarget();
         std::cout << "down " << serial << std::endl;
         return 1;
     }
+    // Modern editors can share a single HWND between multiple fields.
+    // A real key press invalidates the remembered field even before the
+    // transcription result has reached the insertion worker.
+    if (!modifierKey && key->vkCode != VK_LMENU && key->vkCode != VK_RMENU &&
+        key->vkCode != VK_LSHIFT && key->vkCode != VK_RSHIFT) cancelTargets();
     return pass();
 }
 
@@ -157,7 +196,9 @@ bool insert(const std::string& line) {
     if (!count) return false;
     std::wstring text(count,L'\0');
     MultiByteToWideChar(CP_UTF8,0,utf8,length,text.data(),count);
-    if (!target.mapped().same(current())) return false;
+    const auto focused = current();
+    if (!target.mapped().field || (!target.mapped().same(focused) &&
+        !target.mapped().waitingForFocus(focused))) return false;
     return insertion->submit(target.mapped(), std::move(text), animated);
 }
 
@@ -172,12 +213,11 @@ void command(const std::string& line) {
     std::string verb;
     input >> verb;
     if (verb == "listen") {
-        insertion->cancel();
         int nextTrigger = -2, nextMask = 0, nextHandsFree = -2, nextHandsFreeMask = 0;
         input >> nextTrigger >> nextMask >> nextHandsFree >> nextHandsFreeMask;
         if (trigger != nextTrigger || triggerMask != nextMask || handsFree != nextHandsFree || handsFreeMask != nextHandsFreeMask) {
             if (held) std::cout << "cancel" << std::endl;
-            targets.clear();
+            cancelTargets();
             held = false;
             trigger = nextTrigger;
             triggerMask = nextMask;
@@ -185,8 +225,7 @@ void command(const std::string& line) {
             handsFreeMask = nextHandsFreeMask;
         }
     } else if (verb == "capture") {
-        insertion->cancel();
-        targets.clear();
+        cancelTargets();
         if (held) std::cout << "cancel" << std::endl;
         held = false;
         captureSession = 0;
@@ -223,7 +262,7 @@ int main(int argc, char** argv) {
         const auto event = reinterpret_cast<const MSLLHOOKSTRUCT*>(l);
         if (n == HC_ACTION && !(event->flags & LLMHF_INJECTED) &&
             (w == WM_LBUTTONDOWN || w == WM_RBUTTONDOWN || w == WM_MBUTTONDOWN || w == WM_MOUSEWHEEL))
-            insertion->cancel();
+            cancelTargets();
         return CallNextHookEx(nullptr, n, w, l);
     }, GetModuleHandleW(nullptr), 0);
     std::thread([id=GetCurrentThreadId()] {
@@ -242,7 +281,9 @@ int main(int argc, char** argv) {
         } else if (msg.message == WM_APP+2) std::cout << "miss" << std::endl;
         else {TranslateMessage(&msg);DispatchMessageW(&msg);}
     }
+    stopFocusTimer();
     UnhookWindowsHookEx(listener);
     if (mouse) UnhookWindowsHookEx(mouse);
     insertion.reset();
+    return 0;
 }

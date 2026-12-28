@@ -17,7 +17,7 @@ func send(_ message: String) {
 enum NSWorkspace {
     static var shared = Workspace()
     struct Workspace {
-        var frontmostApplication: (processIdentifier: pid_t, bundleIdentifier: String)? = (1, "com.openai.chat")
+        var frontmostApplication: (processIdentifier: pid_t, bundleIdentifier: String)? = (1, "example.editor")
     }
 }
 
@@ -33,8 +33,28 @@ func AXUIElementGetPid(_ element: AXUIElement, _ pid: inout pid_t) -> AXError {
 var focused: NSString? = "A"
 var window: NSString = "main", parent: NSString = "scroll", editorID: NSString? = "composer"
 var electron = false, manualAX = false
+var marked = [NSString](), focusRequests = 0
+var secure = false, denyFocus = false, groupOnly = false, busySystem = false
+var enhanced: Bool?
+var customEditor = false
+func AXUIElementIsAttributeSettable(_ element: AXUIElement, _ key: CFString, _ writable: inout DarwinBoolean) -> AXError {
+    precondition(key as String == kAXSelectedTextAttribute)
+    writable = DarwinBoolean(customEditor && element == "custom")
+    return .success
+}
 func AXUIElementSetAttributeValue(_ element: AXUIElement, _ key: CFString, _ value: CFTypeRef) -> AXError {
-    precondition(electron && element == "app" && key as String == "AXManualAccessibility")
+    if key as String == kAXFocusedAttribute {
+        precondition(marked == [element] && !secure && fieldPID == 1)
+        focusRequests += 1
+        if !denyFocus { focused = element }
+        return .success
+    }
+    if key as String == "AXEnhancedUserInterface" {
+        enhanced = value as? Bool
+        return .notImplemented
+    }
+    precondition(element == "app" && key as String == "AXManualAccessibility")
+    guard electron else { return .attributeUnsupported }
     manualAX = true
     return .success
 }
@@ -42,14 +62,23 @@ var removed = Set<NSString>()
 func AXUIElementCopyAttributeValue(_ element: AXUIElement, _ key: CFString, _ value: inout CFTypeRef?) -> AXError {
     if removed.contains(element) { return .invalidUIElement }
     switch key as String {
+    case "AXEnhancedUserInterface": value = enhanced.map { $0 as CFTypeRef }
     case kAXFocusedUIElementAttribute:
+        if busySystem && element == "system" { return .cannotComplete }
+        if groupOnly && element == "system" { value = "group" as NSString; break }
         if electron && element == "system" { return .noValue }
         value = electron && !manualAX ? "group" as NSString : focused
     case kAXRoleAttribute:
-        if element == "group" { value = kAXGroupRole as NSString }
+        if element == window { value = kAXWindowRole as NSString }
+        else if element == "group" || element == "custom" { value = kAXGroupRole as NSString }
         else if electron { value = kAXTextFieldRole as NSString }
         else { value = (element == parent ? kAXScrollAreaRole : kAXTextAreaRole) as NSString }
-    case kAXSubroleAttribute: return .noValue
+    case kAXChildrenAttribute: value = marked as NSArray
+    case kAXEnabledAttribute: value = kCFBooleanTrue
+    case kAXFocusedAttribute: value = marked.contains(element) as CFTypeRef
+    case kAXSelectedTextRangeAttribute: value = NSValue(range: NSRange(location: 0, length: 0))
+    case kAXSubroleAttribute:
+        if secure { value = kAXSecureTextFieldSubrole as NSString }
     case kAXParentAttribute: value = parent
     case kAXWindowAttribute, kAXFocusedWindowAttribute: value = window
     case kAXIdentifierAttribute: value = editorID
@@ -172,10 +201,10 @@ struct TestInsertion {
         precondition(board.text == "four") // the old timer must not restore over a newer paste
         insertion.shutdown()
         precondition(board.text == "new copy")
-        NSWorkspace.shared.frontmostApplication = (2, "com.openai.chat")
+        NSWorkspace.shared.frontmostApplication = (2, "example.editor")
         insertion.insert("must not paste", target: third, animated: false)
         precondition(misses == 1 && CGEvent.pasted.count == 4)
-        NSWorkspace.shared.frontmostApplication = (1, "com.openai.codex")
+        NSWorkspace.shared.frontmostApplication = (1, "example.web")
         electron = true
         let web = InsertionTarget.capture(1, interaction: interaction)!
         precondition(manualAX && web.focus(interaction: interaction) == .unavailable)
@@ -188,6 +217,57 @@ struct TestInsertion {
         insertion.insert("wrong owner", target: web, animated: false)
         RunLoop.main.run(until: Date().addingTimeInterval(0.5))
         precondition(misses == 2 && CGEvent.pasted.count == 4 && board.text == "new copy")
+        fieldPID = 1
+        electron = false
+        focused = nil
+        marked = ["E"]
+        let isolated = InsertionTarget.capture(1, interaction: interaction)!
+        precondition(focusRequests == 1 && isolated.focus(interaction: interaction) == .same)
+        groupOnly = true
+        precondition(isolated.focus(interaction: interaction) == .same)
+        groupOnly = false
+        busySystem = true
+        precondition(isolated.focus(interaction: interaction) == .same)
+        busySystem = false
+        secure = true
+        precondition(isolated.focus(interaction: interaction) != .same)
+        secure = false
+        // A recovered field can itself be rebuilt on the next render. Do not
+        // allow a second live element with the same identity to steal the text.
+        removed.insert("E")
+        focused = "E2"
+        precondition(isolated.focus(interaction: interaction) == .same)
+        focused = "E3"
+        precondition(isolated.focus(interaction: interaction) == .changed)
+        removed.insert("E2")
+        precondition(isolated.focus(interaction: interaction) == .same)
+        focused = nil
+        marked = ["F"]
+        precondition(isolated.focus(interaction: interaction) != .same && focusRequests == 1)
+        denyFocus = true
+        let unconfirmed = InsertionTarget.capture(1, interaction: interaction)!
+        RunLoop.main.run(until: Date().addingTimeInterval(0.32))
+        precondition(focusRequests == 2 && unconfirmed.focus(interaction: interaction) != .same)
+        denyFocus = false
+        marked = ["F", "G"]
+        let ambiguous = InsertionTarget.capture(1, interaction: interaction)!
+        RunLoop.main.run(until: Date().addingTimeInterval(0.32))
+        precondition(focusRequests == 2 && ambiguous.focus(interaction: interaction) != .same)
+        enhanced = false
+        marked = []
+        let cold = InsertionTarget.capture(1, interaction: interaction)!
+        precondition(enhanced == true)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.32))
+        focused = "G"
+        precondition(cold.focus(interaction: interaction) == .changed)
+        insertion.shutdown()
+        precondition(enhanced == false)
+        focused = "custom"
+        customEditor = true
+        let custom = InsertionTarget.capture(1, interaction: interaction)!
+        precondition(custom.focus(interaction: interaction) == .same)
+        customEditor = false
+        precondition(custom.focus(interaction: interaction) != .same)
         print("PASS: consecutive Fn, target identity, stale and transient AX, multiline paste, conditional restore")
     }
 }

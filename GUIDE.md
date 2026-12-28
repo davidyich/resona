@@ -1,4 +1,4 @@
-# Using Resona 0.3.5
+# Using Resona 0.3.6
 
 [Русский](GUIDE.ru.md) · [Installation](INSTALL.md) · [Установка](INSTALL.ru.md)
 
@@ -35,7 +35,7 @@ Finish recording, processing and syncing. If your version has **Check for update
 - **Portable Windows copy**. Choose **Open ZIP**, extract the entire archive to a new folder and run **resona.exe**.
 - **Mac**. Choose **Open disk image**, drag Resona to Applications, confirm replacement and reopen the app.
 
-You can also [download 0.3.5 directly](https://github.com/davidyich/resona/releases/tag/rust-v0.3.5).
+You can also [download 0.3.6 directly](https://github.com/davidyich/resona/releases/tag/rust-v0.3.6).
 
 Resona opens your previous library automatically, including folders you chose yourself. If you already use the Rust app, your current library stays active. If the drive is offline, reconnect it and retry. To import a separate copy, choose **Settings → Data → Manage… → Import…**. Check the source folder and choose **Create copy**.
 
@@ -127,7 +127,7 @@ The panel at the bottom of the screen shows microphone activity and recognition 
 
 Under **Settings → Voice → Dictation insertion**, choose **Instantly** or **Gradually, letter by letter**. By default, Resona pastes the finished text in one operation. The setting controls insertion speed. Recognition takes the same time. Gradual insertion stops if you type or switch fields. The complete text remains in **Dictations**.
 
-On Mac, keep the cursor in the ChatGPT draft and hold **Fn** again to add another phrase. Resona briefly retries if the editor disappears during a redraw. It pastes multiline text in one operation so that Return won’t send the message. If Resona can’t confirm the original field, copy the text from **Dictations**.
+To add another phrase in ChatGPT or another editor, leave the cursor in the same field and use the dictation shortcut again. On Mac, hold **Fn** again. Resona checks for the same field if the app redraws it. It pastes multiline text on Mac in one operation so that Return won’t send the message. On Windows, Resona briefly waits for focus to return. If the editor is still opening or Resona can’t confirm the original field, copy the text from **Dictations**.
 
 In **Settings → Analysis → Dictation cleanup**, enable **Polish dictation with AI** to correct punctuation and small recognition errors. Cleanup is off by default. Choose a provider and a fast model, enter your API key and click **Test** to measure response time on a sample phrase. Save the settings to use it for dictation.
 

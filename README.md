@@ -11,20 +11,20 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/davidyich/resona/releases/download/rust-v0.3.5/Resona-0.3.5-mac-arm64.dmg"><img src="assets/download-macos.png" width="230" alt="Download for macOS on Apple silicon"></a>
+  <a href="https://github.com/davidyich/resona/releases/download/rust-v0.3.6/Resona-0.3.6-mac-arm64.dmg"><img src="assets/download-macos.png" width="230" alt="Download for macOS on Apple silicon"></a>
   &nbsp;
-  <a href="https://github.com/davidyich/resona/releases/download/rust-v0.3.5/Resona-Setup-0.3.5-win-x64.exe"><img src="assets/download-windows.png" width="230" alt="Download for Windows x64"></a>
+  <a href="https://github.com/davidyich/resona/releases/download/rust-v0.3.6/Resona-Setup-0.3.6-win-x64.exe"><img src="assets/download-windows.png" width="230" alt="Download for Windows x64"></a>
 </p>
 <p align="center">
-  <a href="https://github.com/davidyich/resona/releases/tag/rust-v0.3.5"><b>Resona 0.3.5</b></a> ·
-  <a href="https://github.com/davidyich/resona/releases/download/rust-v0.3.5/Resona-0.3.5-mac-arm64.zip">macOS ZIP</a> ·
-  <a href="https://github.com/davidyich/resona/releases/download/rust-v0.3.5/Resona-0.3.5-win-x64.zip">Portable Windows ZIP</a> ·
-  <a href="https://github.com/davidyich/resona/releases/download/rust-v0.3.5/SHA256SUMS.txt">SHA-256</a>
+  <a href="https://github.com/davidyich/resona/releases/tag/rust-v0.3.6"><b>Resona 0.3.6</b></a> ·
+  <a href="https://github.com/davidyich/resona/releases/download/rust-v0.3.6/Resona-0.3.6-mac-arm64.zip">macOS ZIP</a> ·
+  <a href="https://github.com/davidyich/resona/releases/download/rust-v0.3.6/Resona-0.3.6-win-x64.zip">Portable Windows ZIP</a> ·
+  <a href="https://github.com/davidyich/resona/releases/download/rust-v0.3.6/SHA256SUMS.txt">SHA-256</a>
 </p>
 <p align="center">
   <a href="INSTALL.md">Install or update</a> ·
   <a href="GUIDE.md">User guide</a> ·
-  <a href="releases/v0.3.5.md#english">Release notes</a> ·
+  <a href="releases/v0.3.6.md#english">Release notes</a> ·
   <a href="#electron-archive">Electron archive</a> ·
   <a href="#documentation">All documentation</a>
 </p>
@@ -36,18 +36,13 @@
 **Already using Resona 0.2.5?** Click the version in the sidebar and choose **Download**. [How to switch to Rust and import your library](INSTALL.md#moving-from-electron).
 
 <!-- latest-release -->
-## Latest changes · 0.3.5
+## Latest changes · 0.3.6
 
-- On Mac, Resona rechecks the ChatGPT editor if it briefly disappears between two Fn dictations. Multiline text is pasted without pressing Return. If Resona can’t confirm the original field, the text stays in Dictations.
-- On Windows, a second dictation can wait for the clipboard to be restored. Resona checks the destination again before pasting, and dictation shortcuts with Alt no longer open the app menu.
-- The sidebar and window buttons now have even corner spacing. While recording, the paperclip and attachment previews sit closer to the bottom corners. The Windows close button now says “Close window” when Resona stays in the tray.
-- Resona checks for a new version at launch. Choose Update in the sidebar to read the changes. Downloads still start only when you choose Download.
-- Windows setup replaces the old Electron app and its shortcuts even if your two libraries contain different recordings. Both libraries stay on disk.
-- Windows shows progress when moving a library to Documents. If opening takes too long, you can restart Resona from the same window. On restart, Resona waits briefly for the previous process to release the profile.
-- On Mac, ⌘Q saves your edits and follows your choice to quit or keep Resona in the menu bar.
-- Menu items have more space between them, with clearer highlighting on hover and keyboard focus. Switches are brighter in dark mode with translucency on.
+- On Mac, Resona can find the same text field again when an app redraws it. In ChatGPT and other editors, you can keep dictating without clicking the field again between phrases.
+- On Windows, Resona briefly waits for focus to return to the original field before pasting. This makes consecutive dictations more reliable.
+- If you switch fields or Resona can’t confirm where to paste, the text stays in Dictations. This can also happen if you start dictating while an app is still opening.
 
-[All changes and downloads](https://github.com/davidyich/resona/releases/tag/rust-v0.3.5)
+[All changes and downloads](https://github.com/davidyich/resona/releases/tag/rust-v0.3.6)
 <!-- end-latest-release -->
 
 ## Working with meetings
@@ -77,7 +72,7 @@ Place the cursor in a text field in another app. Resona saves a copy in **Dictat
 
 ## Local transcription performance
 
-These measurements come from the earlier Electron release. Processing times in 0.3.5 may differ.
+These measurements come from the earlier Electron release. Processing times in 0.3.6 may differ.
 
 Recognition time and word error rate (WER) on an Apple M5 with Metal. Each sample contains 100 clips of read speech. Lower WER means fewer errors.
 
@@ -110,6 +105,6 @@ The last Electron build is [Resona 0.2.5](https://github.com/davidyich/resona/re
 | Build from source | [English](BUILD.md) | [Русский](BUILD.ru.md) |
 | Audio capture | [English](native/capture/README.md) | [Русский](native/capture/README.ru.md) |
 | Third-party notices | [English](THIRD_PARTY_NOTICES.md) | [Русский](THIRD_PARTY_NOTICES.ru.md) |
-| Release notes · 0.3.5 | [English](releases/v0.3.5.md#english) | [Русский](releases/v0.3.5.md#русский) |
+| Release notes · 0.3.6 | [English](releases/v0.3.6.md#english) | [Русский](releases/v0.3.6.md#русский) |
 
 Resona is available under the [MIT License](LICENSE). · [All releases](https://github.com/davidyich/resona/releases)
