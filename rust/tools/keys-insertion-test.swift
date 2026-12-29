@@ -8,10 +8,9 @@ var interaction = 0, heldMask = 16, fnKey = 63
 var held = false, fnDown = false, swallowed = Set<Int>()
 struct Shortcut { let code = 63 }
 let shortcut: Shortcut? = Shortcut()
-var misses = 0
+var misses = [String]()
 func send(_ message: String) {
-    precondition(message == "miss")
-    misses += 1
+    misses.append(message)
 }
 
 enum NSWorkspace {
@@ -141,8 +140,12 @@ struct TestInsertion {
         precondition(clicked.focus(interaction: interaction) == .changed)
         focused = nil
         let expired = InsertionTarget.capture(1, interaction: interaction)!
-        RunLoop.main.run(until: Date().addingTimeInterval(0.35))
+        // A late editor must not revive an expired target. A fresh capture
+        // can still recover when the editor takes longer than 350 ms.
+        RunLoop.main.run(until: Date().addingTimeInterval(0.8))
+        precondition(expired.focus(interaction: interaction) == .changed)
         let first = InsertionTarget.capture(1, interaction: interaction)!
+        RunLoop.main.run(until: Date().addingTimeInterval(0.4))
         precondition(first.focus(interaction: interaction) == .unavailable)
         focused = "A"
         RunLoop.main.run(until: Date().addingTimeInterval(0.08))
@@ -194,7 +197,7 @@ struct TestInsertion {
         precondition(CGEvent.pasted == ["one", "two\nlines", "three"])
         board.setString("new copy", forType: .string)
         insertion.shutdown()
-        precondition(board.text == "new copy" && misses == 0)
+        precondition(board.text == "new copy" && misses.isEmpty)
         RunLoop.main.run(until: Date().addingTimeInterval(0.2))
         insertion.insert("four", target: third, animated: false)
         RunLoop.main.run(until: Date().addingTimeInterval(0.45))
@@ -203,7 +206,7 @@ struct TestInsertion {
         precondition(board.text == "new copy")
         NSWorkspace.shared.frontmostApplication = (2, "example.editor")
         insertion.insert("must not paste", target: third, animated: false)
-        precondition(misses == 1 && CGEvent.pasted.count == 4)
+        precondition(misses == ["miss"] && CGEvent.pasted.count == 4)
         NSWorkspace.shared.frontmostApplication = (1, "example.web")
         electron = true
         let web = InsertionTarget.capture(1, interaction: interaction)!
@@ -215,8 +218,11 @@ struct TestInsertion {
         precondition(web.focus(interaction: interaction) == .same)
         fieldPID = 2
         insertion.insert("wrong owner", target: web, animated: false)
-        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
-        precondition(misses == 2 && CGEvent.pasted.count == 4 && board.text == "new copy")
+        let timeout = Date().addingTimeInterval(2)
+        while misses.count == 1 && Date() < timeout {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+        }
+        precondition(misses == ["miss", "miss focus"] && CGEvent.pasted.count == 4 && board.text == "new copy")
         fieldPID = 1
         electron = false
         focused = nil
@@ -257,7 +263,7 @@ struct TestInsertion {
         marked = []
         let cold = InsertionTarget.capture(1, interaction: interaction)!
         precondition(enhanced == true)
-        RunLoop.main.run(until: Date().addingTimeInterval(0.32))
+        RunLoop.main.run(until: Date().addingTimeInterval(0.8))
         focused = "G"
         precondition(cold.focus(interaction: interaction) == .changed)
         insertion.shutdown()
