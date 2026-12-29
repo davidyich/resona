@@ -20,6 +20,7 @@ pub use models::{ModelId, ModelInfo, ModelSpec, ModelStore};
 pub use performance::Measurement;
 pub use trash::recycle_directory;
 pub use worker::activity_worker;
+pub use worker::tinyasr::TinyAsr;
 
 const FRAME: usize = SAMPLE_RATE / 25;
 const MAX_INPUT: usize = SAMPLE_RATE * 300;
@@ -50,7 +51,7 @@ pub enum SpeechError {
     Missing(&'static str),
     #[error("Model download did not match its expected SHA-256 and size")]
     Checksum,
-    #[error("GigaAM v3 E2E RNNT supports Russian")]
+    #[error("The selected model does not support this speech language")]
     Language,
     #[error(transparent)]
     Io(#[from] std::io::Error),

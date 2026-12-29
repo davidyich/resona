@@ -708,7 +708,7 @@ impl Resona {
                     })
                     .text_size(px(13.))
                     .text_color(if self.archive.failed {
-                        self.archive_error_color()
+                        self.palette.danger_text()
                     } else {
                         p.muted
                     })
@@ -835,15 +835,6 @@ impl Resona {
         section.child(form)
     }
 
-    fn archive_error_color(&self) -> Hsla {
-        rgb(if self.palette.ink.l > 0.5 {
-            0xff767e
-        } else {
-            0xce3844
-        })
-        .into()
-    }
-
     pub fn archive_status(&self, cx: &Context<Self>) -> Div {
         let p = self.palette;
         let l = self.lang;
@@ -886,11 +877,7 @@ impl Resona {
         } else {
             l.t("На устройстве", "On device")
         };
-        let color = if failed {
-            self.archive_error_color()
-        } else {
-            p.muted
-        };
+        let color = if failed { p.danger_text() } else { p.muted };
         let (glyph, detail): (AnyElement, String) = if busy {
             (crate::style::spinner(color), progress.into())
         } else if failed {
@@ -911,8 +898,9 @@ impl Resona {
             let schedule = match super::interval(prefs) {
                 0 => l.t("Вручную", "Manual").into(),
                 1440 => l.t("Ежедневно", "Daily").into(),
-                n if l == crate::Language::Ru => format!("Каждые {n} мин"),
-                n => format!("Every {n} min"),
+                n => l
+                    .t("Каждые {} мин", "Every {} min")
+                    .replace("{}", &n.to_string()),
             };
             (
                 icon(include_bytes!("../../art/Cloud.svg"), 16.)
@@ -982,7 +970,13 @@ impl Resona {
             .text_size(px(12.))
             .line_height(px(18.))
             .text_color(color)
-            .hover(move |el| el.bg(p.active).text_color(p.ink))
+            .map(|button| {
+                if failed {
+                    p.danger_secondary(button, true).bg(transparent_black())
+                } else {
+                    button.hover(move |el| el.bg(p.active).text_color(p.ink))
+                }
+            })
             .child(glyph)
             .child(
                 div()

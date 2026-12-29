@@ -65,7 +65,8 @@ fn upload(pcm: &[u8], model: &str, language: &str) -> Result<Upload> {
         "Invalid PCM"
     );
     ensure!(
-        matches!(language, "ru" | "en" | "auto") && matches!(model, "whisper-1" | "gpt-transcribe"),
+        resona_library::valid_speech_languages(language)
+            && matches!(model, "whisper-1" | "gpt-transcribe"),
         "Unsupported transcription options"
     );
     let boundary = format!("----Resona{}", Uuid::new_v4().simple());
@@ -86,16 +87,15 @@ fn upload(pcm: &[u8], model: &str, language: &str) -> Result<Upload> {
     if model == "whisper-1" {
         field("response_format", "verbose_json")?;
         field("timestamp_granularities[]", "segment")?;
-        if language != "auto" {
+        if language != "auto" && !language.contains(',') {
             field("language", language)?;
         }
     } else {
         field("response_format", "json")?;
-        if language == "auto" {
-            field("languages[]", "ru")?;
-            field("languages[]", "en")?;
-        } else {
-            field("languages[]", language)?;
+        if language != "auto" {
+            for code in language.split(',') {
+                field("languages[]", code)?;
+            }
         }
     }
     write!(body, "\r\n--{boundary}--\r\n")?;
@@ -277,7 +277,9 @@ mod tests {
     #[test]
     fn mock_transport_checks_wav_framing_both_form_dialects_and_retry_policy() -> Result<()> {
         for model in ["whisper-1", "gpt-transcribe"] {
-            for language in ["ru", "en", "auto"] {
+            for language in [
+                "ru", "en", "auto", "uk", "zh", "es", "pt", "ru,en", "zh,es,pt",
+            ] {
                 let mut input = vec![];
                 frame(
                     &mut input,
@@ -303,13 +305,29 @@ mod tests {
                             body.contains("verbose_json")
                                 && body.contains("timestamp_granularities[]")
                         );
-                        assert_eq!(body.contains("name=\"language\""), language != "auto");
+                        assert_eq!(
+                            body.contains("name=\"language\""),
+                            language != "auto" && !language.contains(',')
+                        );
                         assert!(!body.contains("languages[]"));
                     } else {
                         assert_eq!(
                             body.matches("languages[]").count(),
-                            if language == "auto" { 2 } else { 1 }
+                            if language == "auto" {
+                                0
+                            } else {
+                                language.split(',').count()
+                            }
                         );
+                        if language != "auto" {
+                            for code in language.split(',') {
+                                assert!(
+                                    body.contains(&format!(
+                                        "name=\"languages[]\"\r\n\r\n{code}\r\n"
+                                    ))
+                                );
+                            }
+                        }
                         assert!(body.contains("name=\"response_format\"\r\n\r\njson"));
                         assert!(!body.contains("timestamp_granularities[]"));
                     }

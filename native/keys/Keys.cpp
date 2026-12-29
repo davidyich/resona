@@ -26,16 +26,26 @@ void maskAltMenu() {
 }
 
 std::map<int,Target> targets;
+struct OverlayClick {
+    DWORD owner;
+    Target field;
+};
+OverlayClick overlayClick{};
 int serial = 0;
 int trigger = -1, triggerMask = 0, handsFree = -1, handsFreeMask = 0;
 bool held = false;
 std::set<int> swallowed;
-std::set<DWORD> pressedKeys;
+// A suppressed key-down is invisible to GetAsyncKeyState. Remember which
+// presses we passed to Windows, independently of suppressing their key-up.
+struct Press { int scan; bool suppressed = false; };
+std::map<DWORD, Press> pressedKeys;
+constexpr DWORD modifierKeys[] = {VK_LMENU, VK_RMENU, VK_LCONTROL, VK_RCONTROL,
+    VK_LWIN, VK_RWIN, VK_LSHIFT, VK_RSHIFT};
+UINT_PTR modifierTimer = 0;
 std::set<int> captureKeys, functionKeys, typingKeys;
 int captureSession = 0;
 DWORD capturePid = 0;
 UINT_PTR focusTimer = 0;
-ULONGLONG focusDeadline = 0;
 
 void stopFocusTimer() {
     if (focusTimer) KillTimer(nullptr, focusTimer);
@@ -44,6 +54,7 @@ void stopFocusTimer() {
 
 void cancelTargets() {
     stopFocusTimer();
+    overlayClick = {};
     targets.clear();
     if (insertion) insertion->cancel();
 }
@@ -53,36 +64,76 @@ void cancelTargets() {
 void CALLBACK retryFocus(HWND, UINT, UINT_PTR timer, DWORD) {
     if (!focusTimer || timer != focusTimer) return;
     auto it = targets.find(serial);
-    if (it != targets.end() && GetTickCount64() < focusDeadline) {
+    if (it != targets.end() && GetTickCount64() < it->second.focusDeadline) {
         const auto now = current();
         if (it->second.waitingForFocus(now)) return;
         if (it->second.sameWindow(now)) it->second = now;
+        else it->second.focusDeadline = 0;
     }
     stopFocusTimer();
 }
 
 void rememberTarget() {
     stopFocusTimer();
+    overlayClick = {};
     const auto target = current();
     targets[++serial] = target;
     targets.erase(serial - 16);
     if (target.window && !target.field) {
-        focusDeadline = GetTickCount64() + 250;
+        targets.at(serial).focusDeadline = GetTickCount64() + 650;
         focusTimer = SetTimer(nullptr, 0, 20, retryFocus);
     }
 }
 
-int modifiers(DWORD changed, bool down) {
-    // The low-level hook runs before Windows updates the state of this key.
-    const auto pressed = [changed, down](int key) {
-        return changed == static_cast<DWORD>(key) ? down : pressedKeys.count(key) != 0;
-    };
+int modifiers() {
+    const auto pressed = [](int key) { return pressedKeys.count(key) != 0; };
     int mask = 0;
     if (pressed(VK_LMENU) || pressed(VK_RMENU)) mask |= 1;
     if (pressed(VK_LCONTROL) || pressed(VK_RCONTROL)) mask |= 2;
     if (pressed(VK_LWIN) || pressed(VK_RWIN)) mask |= 4;
     if (pressed(VK_LSHIFT) || pressed(VK_RSHIFT)) mask |= 8;
     return mask;
+}
+
+void stopModifierTimer() {
+    if (modifierTimer) KillTimer(nullptr, modifierTimer);
+    modifierTimer = 0;
+}
+
+void resetShortcuts() {
+    stopModifierTimer();
+    pressedKeys.clear();
+    swallowed.clear();
+    cancelTargets();
+    if (held) std::cout << "cancel" << std::endl;
+    held = false;
+}
+
+// Another hook or a desktop switch can hide a release. Check only modifiers
+// seen by this listener, outside the hook, after Windows updates their state.
+void CALLBACK checkModifiers(HWND, UINT, UINT_PTR timer, DWORD) {
+    if (!modifierTimer || timer != modifierTimer) return;
+    for (DWORD vk : modifierKeys) {
+        const auto key = pressedKeys.find(vk);
+        if (key == pressedKeys.end()) continue;
+        if (!key->second.suppressed) {
+            if (GetAsyncKeyState(vk) & 0x8000) continue;
+        } else {
+            // Only Ctrl+Win consumes a modifier down. Once its partner is
+            // gone, a missing release must not poison the next shortcut.
+            if ((modifiers() & 6) == 6) continue;
+        }
+        swallowed.erase(key->second.scan);
+        pressedKeys.erase(key);
+    }
+    const int mask = modifiers();
+    if (held && (mask & triggerMask) != triggerMask) resetShortcuts();
+    else if (!mask) stopModifierTimer();
+}
+
+void watchModifiers(int mask) {
+    if (!mask) stopModifierTimer();
+    else if (!modifierTimer) modifierTimer = SetTimer(nullptr, 0, 120, checkModifiers);
 }
 
 void finishCapture(const std::string& result) {
@@ -100,17 +151,23 @@ LRESULT CALLBACK hook(int n, WPARAM w, LPARAM l) {
     const bool down = w == WM_KEYDOWN || w == WM_SYSKEYDOWN;
     const int code = key->scanCode | ((key->flags & LLKHF_EXTENDED) ? 0x100 : 0);
     const bool repeated = down && pressedKeys.count(key->vkCode);
-    if (down) pressedKeys.insert(key->vkCode);
+    if (down) pressedKeys.try_emplace(key->vkCode, Press{code});
     else pressedKeys.erase(key->vkCode);
-    const int mask = modifiers(key->vkCode, down);
-    if (held && !down && (code == trigger || (modifiers(key->vkCode, down) & triggerMask) != triggerMask)) {
+    const int mask = modifiers();
+    watchModifiers(mask);
+    if (held && !down && (code == trigger || (mask & triggerMask) != triggerMask)) {
         held = false;
-        std::cout << "up" << std::endl;
+        rememberTarget();
+        std::cout << "up " << serial << std::endl;
     }
     if (swallowed.count(code)) {
         if (!down) swallowed.erase(code);
         return 1;
     }
+    const auto suppress = [&] {
+        pressedKeys.at(key->vkCode).suppressed = true;
+        swallowed.insert(code);
+    };
     if (captureSession) {
         DWORD foreground = 0;
         GetWindowThreadProcessId(GetForegroundWindow(), &foreground);
@@ -130,7 +187,7 @@ LRESULT CALLBACK hook(int n, WPARAM w, LPARAM l) {
             } else {
                 return pass();
             }
-            swallowed.insert(code);
+            suppress();
             return 1;
         }
         return pass();
@@ -143,7 +200,7 @@ LRESULT CALLBACK hook(int n, WPARAM w, LPARAM l) {
         return mask == configuredMask && (configuredCode == code || (configuredCode == -1 && modifierKey));
     };
     if (matches(handsFree, handsFreeMask)) {
-        swallowed.insert(code);
+        suppress();
         if (mask == 1) maskAltMenu();
         if (handsFree == -1) {
             if (pressedKeys.count(VK_LWIN)) swallowed.insert(0x15b);
@@ -155,7 +212,7 @@ LRESULT CALLBACK hook(int n, WPARAM w, LPARAM l) {
     }
     if (matches(trigger, triggerMask)) {
         held = true;
-        swallowed.insert(code);
+        suppress();
         if (mask == 1) maskAltMenu();
         // A Windows key pressed first must not open Start when the chord ends.
         if (trigger == -1) {
@@ -196,10 +253,10 @@ bool insert(const std::string& line) {
     if (!count) return false;
     std::wstring text(count,L'\0');
     MultiByteToWideChar(CP_UTF8,0,utf8,length,text.data(),count);
-    const auto focused = current();
-    if (!target.mapped().field || (!target.mapped().same(focused) &&
-        !target.mapped().waitingForFocus(focused))) return false;
-    return insertion->submit(target.mapped(), std::move(text), animated);
+    if (id == serial) stopFocusTimer();
+    // The insertion worker checks the same window and field even if the
+    // transcript arrives before Windows has assigned keyboard focus.
+    return insertion->submit(id, target.mapped(), std::move(text), animated);
 }
 
 void readKeys(const char* list, std::set<int>& allowed) {
@@ -224,6 +281,16 @@ void command(const std::string& line) {
             handsFree = nextHandsFree;
             handsFreeMask = nextHandsFreeMask;
         }
+    } else if (verb == "overlay") {
+        int id = 0;
+        DWORD owner = 0;
+        input >> id >> owner;
+        // Only a confirmed Stop click can attach this snapshot. Never
+        // fetch a new foreground field on receipt of the transcript.
+        targets.erase(id);
+        if (id > 0 && id <= serial && owner && owner == overlayClick.owner &&
+            overlayClick.field.same(current())) targets[id] = overlayClick.field;
+        overlayClick = {};
     } else if (verb == "capture") {
         cancelTargets();
         if (held) std::cout << "cancel" << std::endl;
@@ -232,7 +299,9 @@ void command(const std::string& line) {
         capturePid = 0;
         input >> captureSession >> capturePid;
     } else if (!insert(line)) {
-        std::cout << "miss" << std::endl;
+        const int id = std::atoi(verb.c_str());
+        if (id > 0) std::cout << "delivery " << id << " focus" << std::endl;
+        else std::cout << "miss" << std::endl;
     }
 }
 
@@ -245,8 +314,8 @@ int main(int argc, char** argv) {
     }
     MSG msg{};
     PeekMessageW(&msg,nullptr,0,0,PM_NOREMOVE);
-    for (const int code : {VK_LMENU, VK_RMENU, VK_LCONTROL, VK_RCONTROL, VK_LWIN, VK_RWIN, VK_LSHIFT, VK_RSHIFT})
-        if (GetAsyncKeyState(code) & 0x8000) pressedKeys.insert(code);
+    for (DWORD vk : modifierKeys)
+        if (GetAsyncKeyState(vk) & 0x8000) pressedKeys.emplace(vk, Press{-1});
     HHOOK listener = SetWindowsHookExW(WH_KEYBOARD_LL,hook,GetModuleHandleW(nullptr),0);
     if (!listener) { std::cout << "denied failed" << std::endl; return 2; }
     std::cout << "ready" << std::endl;
@@ -254,15 +323,27 @@ int main(int argc, char** argv) {
         UnhookWindowsHookEx(listener);
         return 0;
     }
+    watchModifiers(modifiers());
+    HWINEVENTHOOK desktop = SetWinEventHook(EVENT_SYSTEM_DESKTOPSWITCH, EVENT_SYSTEM_DESKTOPSWITCH,
+        nullptr, [](HWINEVENTHOOK, DWORD, HWND, LONG, LONG, DWORD, DWORD) { resetShortcuts(); },
+        0, 0, WINEVENT_OUTOFCONTEXT);
     const DWORD mainThread = GetCurrentThreadId();
-    insertion = std::make_unique<Insertion>([mainThread](bool success) {
-        if (!success) PostThreadMessage(mainThread, WM_APP+2, 0, 0);
+    insertion = std::make_unique<Insertion>([mainThread](int id, InsertResult result) {
+        PostThreadMessage(mainThread, WM_APP+2, static_cast<WPARAM>(result), id);
     }, true);
     HHOOK mouse = SetWindowsHookExW(WH_MOUSE_LL, [](int n, WPARAM w, LPARAM l) -> LRESULT {
         const auto event = reinterpret_cast<const MSLLHOOKSTRUCT*>(l);
         if (n == HC_ACTION && !(event->flags & LLMHF_INJECTED) &&
-            (w == WM_LBUTTONDOWN || w == WM_RBUTTONDOWN || w == WM_MBUTTONDOWN || w == WM_MOUSEWHEEL))
+            (w == WM_LBUTTONDOWN || w == WM_RBUTTONDOWN || w == WM_MBUTTONDOWN)) {
             cancelTargets();
+            if (w == WM_LBUTTONDOWN) {
+                const HWND popup = GetAncestor(WindowFromPoint(event->pt), GA_ROOT);
+                if (popup && (GetWindowLongPtrW(popup, GWL_EXSTYLE) & WS_EX_NOACTIVATE)) {
+                    GetWindowThreadProcessId(popup, &overlayClick.owner);
+                    overlayClick.field = current();
+                }
+            }
+        }
         return CallNextHookEx(nullptr, n, w, l);
     }, GetModuleHandleW(nullptr), 0);
     std::thread([id=GetCurrentThreadId()] {
@@ -278,10 +359,18 @@ int main(int argc, char** argv) {
             auto input = reinterpret_cast<std::string*>(msg.lParam);
             command(*input);
             delete input;
-        } else if (msg.message == WM_APP+2) std::cout << "miss" << std::endl;
+        } else if (msg.message == WM_APP+2) {
+            const auto reason = static_cast<InsertResult>(msg.wParam);
+            std::cout << "delivery " << msg.lParam << " " <<
+                (reason == InsertResult::Sent ? "sent" : reason == InsertResult::Modifier ? "modifier" :
+                reason == InsertResult::Clipboard ? "clipboard" :
+                reason == InsertResult::Delivery ? "delivery" : "focus") << std::endl;
+        }
         else {TranslateMessage(&msg);DispatchMessageW(&msg);}
     }
     stopFocusTimer();
+    stopModifierTimer();
+    if (desktop) UnhookWinEvent(desktop);
     UnhookWindowsHookEx(listener);
     if (mouse) UnhookWindowsHookEx(mouse);
     insertion.reset();

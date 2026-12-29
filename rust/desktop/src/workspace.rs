@@ -10,6 +10,7 @@ use gpui::{prelude::*, *};
 pub const TOOLBAR_OVERLAP: f32 = 20.;
 const TOOLBAR_HEIGHT: f32 = 52.;
 pub(crate) const STATUS_HEIGHT: f32 = 30.;
+const FOOTER_BOTTOM: Pixels = px(4.);
 const TAB_OVERLAP: f32 = 32.;
 const SIDEBAR_WIDTH: f32 = 216.;
 const SIDEBAR_MARGIN: f32 = 4.;
@@ -318,6 +319,9 @@ impl Resona {
         let label = match self.lang {
             Language::Ru => format!("Нет речи {minutes} мин · Показать запись"),
             Language::En => format!("No speech for {minutes} min · Show recorder"),
+            Language::Es => format!("{minutes} min sin voz · Mostrar grabadora"),
+            Language::Pt => format!("{minutes} min sem fala · Mostrar gravador"),
+            Language::Zh => format!("{minutes} 分钟未检测到语音 · 显示录音面板"),
         };
         let button = p
             .button("show-quiet-meeting", label.clone())
@@ -375,7 +379,7 @@ impl Resona {
             } else {
                 24. + 62. * opener
             }))
-            .pr(if cfg!(windows) {
+            .pr(if cfg!(any(windows, target_os = "macos")) {
                 (px(TOOLBAR_HEIGHT) - crate::style::WINDOW_CONTROL) / 2.
             } else {
                 px(if narrow { 10. } else { 18. })
@@ -429,7 +433,7 @@ impl Resona {
             .when(can_record, |row| {
                 row.child(
                     p.icon_button("mini", l.t("Свернуть в панель", "Collapse to bar"))
-                        .size(px(32.))
+                        .size(crate::style::WINDOW_CONTROL)
                         .child(
                             icon(include_bytes!("../art/Minimize2.svg"), 16.).text_color(p.muted),
                         )
@@ -479,9 +483,13 @@ impl Resona {
             .justify_end()
             .h(px(STATUS_HEIGHT))
             .pt(px(2.))
-            .pb(px(4.))
+            .pb(FOOTER_BOTTOM)
             .pl(px(if compact_status { 10. } else { 20. }))
-            .pr(px(if compact_status { 10. } else { 12. }))
+            .pr(if cfg!(windows) {
+                FOOTER_BOTTOM
+            } else {
+                px(if compact_status { 10. } else { 12. })
+            })
             .gap(px(4.))
             .text_size(px(12.))
             .line_height(px(18.))
@@ -555,7 +563,9 @@ impl Resona {
             };
             (self.detail(entry, cx), scroll)
         } else if self.page == Page::Settings {
-            (self.settings(cx), MainScroll::Document(None))
+            let scroll =
+                (self.settings_tab == crate::settings::Tab::Voice).then(|| self.voice_scroll());
+            (self.settings(cx), MainScroll::Document(scroll))
         } else if self.page == Page::Dictionary {
             (self.words(cx), MainScroll::Document(None))
         } else if self.page == Page::Calendar {

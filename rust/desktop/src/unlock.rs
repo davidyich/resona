@@ -320,11 +320,10 @@ impl PickerHost for Unlock {
     }
     fn commit_choice(&mut self, menu: Picker, value: &'static str, cx: &mut Context<Self>) {
         if menu == Picker::Setup && !self.busy {
-            self.lang = if value == "ru" {
-                Language::Ru
-            } else {
-                Language::En
+            let Some(lang) = Language::from_code(value) else {
+                return;
             };
+            self.lang = lang;
             #[cfg(target_os = "macos")]
             crate::tray::mac::menu((self.lang, crate::tray::mac::CommandQ::Quit), cx);
             if let Some(choice) = &mut self.choice {
@@ -884,6 +883,9 @@ impl Render for Unlock {
                             let text = match l {
                                 Language::Ru => format!("Проверено {done} из {total}"),
                                 Language::En => format!("Checked {done} of {total}"),
+                                Language::Es => format!("Verificados {done} de {total}"),
+                                Language::Pt => format!("Verificados {done} de {total}"),
+                                Language::Zh => format!("已检查 {done}/{total}"),
                             };
                             el.child(
                                 div()

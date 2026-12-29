@@ -24,6 +24,7 @@ impl Period {
     fn value(self, date: Date, l: Language) -> String {
         match self {
             Self::Month => month(date, l, true).into(),
+            Self::Year if l == Language::Zh => format!("{}年", date.year()),
             Self::Year => date.year().to_string(),
         }
     }

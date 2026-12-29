@@ -260,7 +260,7 @@ fn label(t: &CatalogType, l: Language) -> String {
     if t.key.starts_with("custom:") {
         t.label.clone()
     } else {
-        type_label(&t.key, l == Language::Ru, false).to_owned()
+        l.object_type(&t.key, false).to_owned()
     }
 }
 
@@ -495,10 +495,7 @@ impl Resona {
         let mut types = vec![(String::new(), all_types.to_owned())];
         for key in ["project", "person", "term", "fact", "task"] {
             if key != "task" || self.profile.library.settings()["showTasks"] != false {
-                types.push((
-                    key.into(),
-                    type_label(key, l == Language::Ru, false).to_owned(),
-                ));
+                types.push((key.into(), l.object_type(key, false).to_owned()));
             }
         }
         types.extend(

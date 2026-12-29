@@ -199,7 +199,6 @@ Section
   WriteRegDWORD HKCU "${APP_KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${APP_KEY}" "NoRepair" 1
   IfErrors failed
-!if "${CHANNEL}" == "Stable"
   register_links:
   ClearErrors
   ExecWait '"$INSTDIR\resona.exe" --setup-links' $0
@@ -209,7 +208,6 @@ Section
   MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(ReplaceFailed)" IDRETRY register_links
   Abort
   links_ready:
-!endif
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
   Goto complete
 

@@ -15,28 +15,33 @@ pub(super) struct Meeting {
     pub measured: Measurement,
 }
 
+fn format_seconds(ms: f64, l: Language) -> String {
+    let value = format!("{:.2}", ms / 1000.);
+    let value = value.trim_end_matches('0').trim_end_matches('.');
+    match l {
+        Language::Ru => format!("{} с", value.replace('.', ",")),
+        Language::Es | Language::Pt => format!("{} s", value.replace('.', ",")),
+        Language::En => format!("{value} s"),
+        Language::Zh => format!("{value} 秒"),
+    }
+}
+
 impl Meeting {
     fn elapsed(&self, l: Language) -> String {
-        let seconds = format!("{:.2}", self.elapsed_ms / 1000.);
-        let seconds = seconds.trim_end_matches('0').trim_end_matches('.');
+        let duration = format_seconds(self.elapsed_ms, l);
         let clip = time(self.duration_ms);
         match l {
-            Language::Ru => format!("{clip} за {} с", seconds.replace('.', ",")),
-            Language::En => format!("{clip} in {seconds} s"),
+            Language::Ru => format!("{clip} за {duration}"),
+            Language::En => format!("{clip} in {duration}"),
+            Language::Es => format!("{clip} en {duration}"),
+            Language::Pt => format!("{clip} em {duration}"),
+            Language::Zh => format!("{clip} 用时 {duration}"),
         }
     }
 
     fn details(&self, l: Language) -> String {
         let stats = &self.measured;
-        let seconds = |ms: f64| {
-            let value = format!("{:.2}", ms / 1000.);
-            let value = value.trim_end_matches('0').trim_end_matches('.');
-            if l == Language::Ru {
-                format!("{} с", value.replace('.', ","))
-            } else {
-                format!("{value} s")
-            }
-        };
+        let seconds = |ms| format_seconds(ms, l);
         let mut lines = Vec::with_capacity(9);
         if stats.vad_ms > 0. {
             lines.push(format!(
@@ -83,6 +88,9 @@ impl Meeting {
                 .into(),
             (Language::Ru, false) => format!("Память распознавания до {rss} МиБ"),
             (Language::En, false) => format!("Recognizer memory up to {rss} MiB"),
+            (Language::Es, false) => format!("Memoria del reconocedor de voz hasta {rss} MiB"),
+            (Language::Pt, false) => format!("Memória do reconhecedor de voz até {rss} MiB"),
+            (Language::Zh, false) => format!("语音识别内存峰值 {rss} MiB"),
         });
         lines.push(
             l.t("Этапы могут идти параллельно.", "Stages can overlap.")

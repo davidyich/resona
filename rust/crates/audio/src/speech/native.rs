@@ -515,8 +515,10 @@ impl Session<'_> {
     pub fn language(&mut self, code: &str) -> Result<()> {
         self.language = match code {
             "auto" => None,
-            "ru" | "en" => Some(CString::new(code).unwrap()),
-            _ => return Err(SpeechError::Window),
+            code if super::models::SPEECH_LANGUAGES.contains(&code) => {
+                Some(CString::new(code).map_err(|_| SpeechError::Language)?)
+            }
+            _ => return Err(SpeechError::Language),
         };
         Ok(())
     }

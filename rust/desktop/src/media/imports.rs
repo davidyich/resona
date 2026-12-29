@@ -457,25 +457,37 @@ impl Resona {
 }
 
 fn localized(l: Language, error: String) -> String {
-    let ru = match error.as_str() {
-        "This file has no audio track." => "В файле нет звуковой дорожки.",
-        "Cannot open the file. Check read permissions." => {
-            "Не удалось открыть файл. Проверьте права на чтение."
-        }
-        "Unsupported audio codec. Export the recording as WAV or FLAC." => {
-            "Неподдерживаемый аудиокодек. Сохраните запись в WAV или FLAC."
-        }
-        "The file header is invalid. Choose the full recording from the beginning." => {
-            "Повреждено начало файла. Выберите полную запись с самого начала."
-        }
-        "The decoder stopped responding. Retry the import." => {
-            "Декодер перестал отвечать. Повторите импорт."
-        }
-        _ => return error,
-    };
-    if matches!(l, Language::Ru) {
-        ru.into()
-    } else {
-        error
+    match error.as_str() {
+        "This file has no audio track." => l
+            .t(
+                "В файле нет звуковой дорожки.",
+                "This file has no audio track.",
+            )
+            .into(),
+        "Cannot open the file. Check read permissions." => l
+            .t(
+                "Не удалось открыть файл. Проверьте права на чтение.",
+                "Cannot open the file. Check read permissions.",
+            )
+            .into(),
+        "Unsupported audio codec. Export the recording as WAV or FLAC." => l
+            .t(
+                "Неподдерживаемый аудиокодек. Сохраните запись в WAV или FLAC.",
+                "Unsupported audio codec. Export the recording as WAV or FLAC.",
+            )
+            .into(),
+        "The file header is invalid. Choose the full recording from the beginning." => l
+            .t(
+                "Повреждено начало файла. Выберите полную запись с самого начала.",
+                "The file header is invalid. Choose the full recording from the beginning.",
+            )
+            .into(),
+        "The decoder stopped responding. Retry the import." => l
+            .t(
+                "Декодер перестал отвечать. Повторите импорт.",
+                "The decoder stopped responding. Retry the import.",
+            )
+            .into(),
+        _ => error,
     }
 }

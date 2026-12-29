@@ -28,29 +28,6 @@ fn label(period: &str, l: Language) -> &'static str {
         l.t("Каждую неделю", "Weekly")
     }
 }
-fn weekday_name(n: usize, l: Language) -> &'static str {
-    let n = n % 7;
-    l.t(
-        [
-            "воскресенье",
-            "понедельник",
-            "вторник",
-            "среда",
-            "четверг",
-            "пятница",
-            "суббота",
-        ][n],
-        [
-            "Sunday",
-            "Monday",
-            "Tuesday",
-            "Wednesday",
-            "Thursday",
-            "Friday",
-            "Saturday",
-        ][n],
-    )
-}
 fn schedule(prefs: &Value, period: &str) -> Value {
     let mut slot = json!({"enabled":false,"since":0,"time":"18:00","weekday":5,"provider":"openai","model":"","prompt":""});
     if let Some(stored) = prefs["schedules"][period].as_object() {

@@ -1,0 +1,73 @@
+{
+  "dataset": "google/fleurs/test",
+  "hardware": {
+    "windows_i7": "Windows x64, Intel Core i7-14700KF, 4 threads",
+    "apple_m5": "Apple M5, Metal"
+  },
+  "weights": {
+    "gigaam": "78d63b47723b7f8d78c6113a6ef983b5a86e2a86f6c273e1f5cb6967b1c4467a",
+    "gigaam4": "debd6179b9948beba5c60c0944285e577f732610dd50dee1233884e4b46e3e29",
+    "parakeet": "007a59761e9258779f189df396b50d12b83bb5b79e66df4b955c230d2f2a0a59",
+    "tinyasr": "b5dd7cfca2f1683b7ab94b9cd555908af40a3ee6c12f6eb0db9095c2f1e63b9c",
+    "whisper": "2fa1a5f179f8a511a53e2108db270aa4af3ce08cd976af4180e2854666bb4ba3",
+    "whisperSmall": "9b9c8811bbcc82a7766f0fb0925614bdacb0923b2cc630daeac17108b655b860",
+    "whisperTurbo": "06fc9923c09fb3ae878ea12c34d1be3ed18fad039ab14b4b045c7b6c40af56b2"
+  },
+  "samples": {
+    "ru": {
+      "locale": "ru_ru",
+      "clips": 100,
+      "words": 1984,
+      "audio_seconds": 1208.46,
+      "windows_i7": {
+        "gigaam4": {
+          "fixed": { "errors": 72, "seconds": 37.771 },
+          "auto": { "errors": 72, "seconds": 37.656 }
+        },
+        "parakeet": {
+          "fixed": { "errors": 86, "seconds": 63.747 },
+          "auto": { "errors": 86, "seconds": 63.492 }
+        },
+        "tinyasr": {
+          "fixed": { "errors": 97, "seconds": 10.721 },
+          "auto": { "errors": 97, "seconds": 19.544 }
+        }
+      },
+      "apple_m5": {
+        "gigaam": { "errors": 84, "seconds": 10.21 },
+        "gigaam4": { "errors": 73, "seconds": 10.413 },
+        "parakeet": { "errors": 86, "seconds": 27.533 },
+        "whisper": { "errors": 71, "seconds": 238.537 },
+        "whisperSmall": { "errors": 211, "seconds": 64.78 },
+        "whisperTurbo": { "errors": 75, "seconds": 109.628 }
+      }
+    },
+    "en": {
+      "locale": "en_us",
+      "clips": 100,
+      "words": 2177,
+      "audio_seconds": 993.94,
+      "windows_i7": {
+        "gigaam4": {
+          "fixed": { "errors": 125, "seconds": 30.398 },
+          "auto": { "errors": 125, "seconds": 32.224 }
+        },
+        "parakeet": {
+          "fixed": { "errors": 114, "seconds": 51.355 },
+          "auto": { "errors": 114, "seconds": 50.391 }
+        },
+        "tinyasr": {
+          "fixed": { "errors": 190, "seconds": 8.696 },
+          "auto": { "errors": 190, "seconds": 15.771 }
+        }
+      },
+      "apple_m5": {
+        "gigaam4": { "errors": 125, "seconds": 9.019 },
+        "parakeet": { "errors": 115, "seconds": 19.568 },
+        "whisper": { "errors": 113, "seconds": 194.265 },
+        "whisperSmall": { "errors": 164, "seconds": 50.733 },
+        "whisperTurbo": { "errors": 118, "seconds": 90.382 }
+      }
+    }
+  }
+}

@@ -1,7 +1,7 @@
 use super::{
     Dialog, Language, Resona, TypeFilter, cache, icon, icons,
     layout::{Camera, FitArea, Layout, Pos},
-    object_controls_bottom, string, type_label,
+    object_controls_bottom, string,
 };
 use crate::appearance::Picker;
 use gpui::{prelude::*, *};
@@ -448,7 +448,7 @@ impl Graph {
             let topic = g.primary.topic;
             let label = topic["customType"]
                 .as_str()
-                .unwrap_or_else(|| type_label(g.kind, lang == Language::Ru, false));
+                .unwrap_or_else(|| lang.object_type(g.kind, false));
             let mut links = Vec::with_capacity(g.links.len());
             for k in g.links {
                 if let Some(&j) = by_key.get(k.as_str()) {

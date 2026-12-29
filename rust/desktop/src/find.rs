@@ -1,5 +1,5 @@
 use crate::{
-    Language, Page, Resona,
+    Page, Resona,
     detail::Tab,
     editor::{Editor, EditorEvent},
     player::time,
@@ -8,7 +8,7 @@ use crate::{
 };
 use gpui::{prelude::*, *};
 use resona_cli::{LibraryIndex, SearchHit};
-use resona_library::objects::{topic_enabled, type_label};
+use resona_library::objects::topic_enabled;
 use std::{
     path::PathBuf,
     sync::Arc,
@@ -588,7 +588,7 @@ impl Resona {
             let key = topic["type"].as_str().unwrap_or_default();
             let label = topic["customType"]
                 .as_str()
-                .unwrap_or_else(|| type_label(key, l == Language::Ru, false));
+                .unwrap_or_else(|| l.object_type(key, false));
             meta = meta
                 .child(self.object_symbol(topic, 14.))
                 .child(label.to_owned())

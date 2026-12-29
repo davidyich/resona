@@ -1,6 +1,6 @@
 use crate::{
     Resona,
-    calendar::{day_offset, local, monday, month, weekday},
+    calendar::{day_offset, local, monday, month_year, weekday},
     editor::{Editor, EditorEvent},
     style::icon,
 };
@@ -368,11 +368,7 @@ impl Resona {
                     .gap(px(4.))
                     .pl(px(4.))
                     .font_weight(FontWeight::MEDIUM)
-                    .child(div().flex_1().child(format!(
-                        "{} {}",
-                        month(cursor, l, true),
-                        cursor.year()
-                    )))
+                    .child(div().flex_1().child(month_year(cursor, l)))
                     .child(move_month(false))
                     .child(move_month(true)),
             )

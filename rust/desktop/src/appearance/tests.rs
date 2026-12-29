@@ -36,6 +36,30 @@ impl Appearance {
         );
         Ok(())
     }
+
+    #[cfg(any(windows, feature = "test-channel"))]
+    pub(crate) fn exercise_language_picker(
+        root: &Entity<Resona>,
+        menu: Picker,
+        win: &mut Window,
+        cx: &mut App,
+    ) -> anyhow::Result<()> {
+        use anyhow::{Context as _, ensure};
+        let trigger = root.read(cx).appearance.picker_focus[menu as usize]
+            .get()
+            .context("missing language picker")?[0]
+            .clone();
+        trigger.focus(win, cx);
+        win.draw(cx).clear(cx);
+        for (key, expected) in [("end", Language::Zh), ("home", Language::Ru)] {
+            for key in ["down", key, "enter"] {
+                ensure!(win.dispatch_keystroke(Keystroke::parse(key)?, cx));
+                win.draw(cx).clear(cx);
+            }
+            ensure!(root.read(cx).lang == expected && trigger.is_focused(win));
+        }
+        Ok(())
+    }
 }
 
 /// Called by the hidden first-run probe after the installation is complete.
@@ -50,7 +74,12 @@ pub(crate) fn exercise(
     use anyhow::ensure;
     let before = root.read(cx).profile.library.settings()["language"].clone();
     let rows = root.read(cx).appearance.rows.clone();
-    for lang in [Language::Ru, Language::En] {
+    let original = root.read(cx).lang;
+    for lang in Language::ALL
+        .into_iter()
+        .filter(|l| *l != original)
+        .chain([original])
+    {
         for theme in ["light", "dark"] {
             rows.borrow_mut().clear();
             root.update(cx, |app, cx| {
@@ -83,8 +112,12 @@ pub(crate) fn exercise(
             }
             ensure!(
                 root.read(cx).lang == lang
+                    && root.read(cx).profile.library.settings()["uiLanguage"] == lang.code()
                     && root.read(cx).profile.library.settings()["language"] == before
             );
+            if lang == Language::Ru && theme == "light" {
+                Appearance::exercise_language_picker(root, Picker::Language, win, cx)?;
+            }
             let position = rows.borrow()["theme"][1].center();
             ensure!(
                 position.y > px(0.) && position.y < win.viewport_size().height,

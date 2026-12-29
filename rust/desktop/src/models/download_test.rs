@@ -10,6 +10,20 @@ use std::{
     time::Duration,
 };
 
+#[test]
+#[ignore = "downloads the pinned TinyASR files from Hugging Face into a disposable store"]
+fn tinyasr_download_verifies_one_complete_model() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let store = super::ModelStore::new(tmp.path());
+    let job = super::Download::default();
+    let id = ModelId::Tinyasr;
+    super::fetch_model(store.clone(), id, &job)?;
+    ensure!(job.percent() == 100);
+    ensure!(store.verified(id, &job.cancel)?.is_some());
+    ensure!(fs::read_dir(tmp.path())?.count() == 1);
+    Ok(())
+}
+
 // Pause after four writes, when a nonzero transfer rate has been published.
 // This reader provides no network, disk capacity changes or usable weights.
 struct Body {

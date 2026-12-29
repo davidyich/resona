@@ -73,20 +73,20 @@ fn key_sentences(text: &str) -> String {
 }
 
 fn day_title(day: Date, l: Language) -> String {
-    let m = month(day, l, false);
-    match l {
-        Language::En => format!("Summary · {m} {}, {}", day.day(), day.year()),
-        Language::Ru => format!("Выжимка · {} {m} {} г.", day.day(), day.year()),
-    }
+    format!(
+        "{} · {}",
+        l.t("Выжимка", "Summary"),
+        date_label(day, l, true, false)
+    )
 }
 
 fn label(tz: &TimeZone, ms: i64, l: Language) -> String {
     let Some(t) = date_time(tz, ms) else {
-        return "Invalid Date".into();
+        return l.t("Некорректная дата", "Invalid Date").into();
     };
     let (h, m) = (t.hour(), t.minute());
     match l {
-        Language::Ru => format!("{h:02}:{m:02}"),
+        Language::Ru | Language::Es | Language::Pt | Language::Zh => format!("{h:02}:{m:02}"),
         Language::En => format!(
             "{:02}:{m:02} {}",
             (h + 11) % 12 + 1,

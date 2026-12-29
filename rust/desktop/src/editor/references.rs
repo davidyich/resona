@@ -3,7 +3,7 @@ use crate::style::{Language, Palette};
 use gpui::{App, Context, Window};
 use resona_library::{
     Library, normalize_topic_text as normalize,
-    objects::{default_icon, topic_key, topic_type_key, type_label},
+    objects::{default_icon, topic_key, topic_type_key},
 };
 use serde_json::Value;
 use std::{
@@ -118,7 +118,7 @@ impl References {
                 let detail = topic["customType"]
                     .as_str()
                     .filter(|s| !s.is_empty())
-                    .unwrap_or_else(|| type_label(&key, lang == Language::Ru, false));
+                    .unwrap_or_else(|| lang.object_type(&key, false));
                 let mut search = vec![normalize(title)];
                 search.extend(
                     topic["aliases"]

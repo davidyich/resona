@@ -42,6 +42,15 @@ int main(int argc, char** argv) {
     assert(board.items.size() == 2);
     assert(*board.items.at(html) == rich && *board.items.at(CF_UNICODETEXT) == plain);
 
+    // A clipboard watcher opens the freshly published text before us.
+    board.busyOnPublish=2;
+    previous=ClipboardData::capture(&app);
+    publication={};
+    assert(text->publish(&app,previous->sequence,&publication));
+    assert(publication.sequence==board.sequence && previous->restore(&app,publication));
+    assert(*board.items.at(html)==rich && *board.items.at(CF_UNICODETEXT)==plain);
+    board.busyOnPublish=0;
+
     // A copy racing the publication or the deferred restore always wins.
     previous = ClipboardData::capture(&app);
     copy(other);

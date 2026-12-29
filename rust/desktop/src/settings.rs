@@ -118,6 +118,9 @@ impl Resona {
     }
 
     fn enter_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
+        if tab == Tab::Voice && self.models.missing_dictation_model {
+            self.voice_scroll().set_offset(point(px(0.), px(0.)));
+        }
         #[cfg(feature = "test-channel")]
         if tab == Tab::Testing && self.settings_tab != tab {
             self.test_tools.select_current(&self.profile);
@@ -156,6 +159,19 @@ impl Resona {
                         let title = tab.label(l);
                         let current = self.settings_tab == tab;
                         p.tab(("settings-tab", tab as usize), title, current)
+                            .when(
+                                tab == Tab::Voice && self.models.missing_dictation_model,
+                                |item| {
+                                    item.gap(px(5.)).child(
+                                        div()
+                                            .id("voice-model-needed")
+                                            .flex_none()
+                                            .size(px(6.))
+                                            .rounded_full()
+                                            .bg(p.accent),
+                                    )
+                                },
+                            )
                             .flex_none()
                             .whitespace_nowrap()
                             .h(px(ACTION_HEIGHT))

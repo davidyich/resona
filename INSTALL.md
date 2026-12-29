@@ -1,4 +1,4 @@
-# Install Resona 0.3.6
+# Install Resona 0.3.8
 
 [Русский](INSTALL.ru.md) · [Guide](GUIDE.md) · [Руководство](GUIDE.ru.md)
 
@@ -26,7 +26,7 @@ Finish recording, processing and syncing. If your version has **Check for update
 - **Portable Windows copy**. Choose **Open ZIP**, extract the entire archive to a new folder and run **resona.exe**.
 - **Mac**. Choose **Open disk image**, drag Resona to Applications, confirm replacement and reopen the app.
 
-You can also [download 0.3.6 directly](https://github.com/davidyich/resona/releases/tag/rust-v0.3.6).
+You can also [download 0.3.8 directly](https://github.com/davidyich/resona/releases/tag/rust-v0.3.8).
 
 Resona opens your previous library automatically, including folders you chose yourself. If you already use the Rust app, your current library stays active. If the drive is offline, reconnect it and retry. To import a separate copy, choose **Settings → Data → Manage… → Import…**. Check the source folder and choose **Create copy**.
 
@@ -44,18 +44,18 @@ The original stays in its folder. You can reopen your previous library under **S
 
 ## Download and build origin
 
-Open the public [Resona releases](https://github.com/davidyich/resona/releases) page and expand **Assets** for version **0.3.6**. Downloading, installing, and checking for updates do not require a GitHub account, a token, Git, or GitHub CLI. Use the **Source code** archives to build the application yourself.
+Open the public [Resona releases](https://github.com/davidyich/resona/releases) page and expand **Assets** for version **0.3.8**. Downloading, installing, and checking for updates do not require a GitHub account, a token, Git, or GitHub CLI. Use the **Source code** archives to build the application yourself.
 
 Choose the package for your computer.
 
 | Computer                      | Package                           |
 | ----------------------------- | --------------------------------- |
-| Windows x64, installer        | `Resona-Setup-0.3.6-win-x64.exe` |
-| Windows x64, portable copy    | `Resona-0.3.6-win-x64.zip`       |
-| Apple Silicon Mac, disk image | `Resona-0.3.6-mac-arm64.dmg`     |
-| Apple Silicon Mac, archive    | `Resona-0.3.6-mac-arm64.zip`     |
+| Windows x64, installer        | `Resona-Setup-0.3.8-win-x64.exe` |
+| Windows x64, portable copy    | `Resona-0.3.8-win-x64.zip`       |
+| Apple Silicon Mac, disk image | `Resona-0.3.8-mac-arm64.dmg`     |
+| Apple Silicon Mac, archive    | `Resona-0.3.8-mac-arm64.zip`     |
 
-Compare the SHA-256 of your download with [SHA256SUMS.txt](https://github.com/davidyich/resona/releases/download/rust-v0.3.6/SHA256SUMS.txt). Use `Get-FileHash` in PowerShell or `shasum -a 256` in Terminal on Mac.
+Compare the SHA-256 of your download with [SHA256SUMS.txt](https://github.com/davidyich/resona/releases/download/rust-v0.3.8/SHA256SUMS.txt). Use `Get-FileHash` in PowerShell or `shasum -a 256` in Terminal on Mac.
 
 Resona is not yet signed by a trusted publisher. Windows may show an unknown-publisher notice. Mac builds use a local signature and are not notarized by Apple. Follow the platform steps below for the package you downloaded from the release page.
 
@@ -77,9 +77,9 @@ Use a Mac with an **M-series processor** and **macOS 13 or later**. Open the **D
 
 ### Gatekeeper
 
-If Resona opens, continue to permissions below. Version 0.3.6 uses a persistent self-signed certificate. Apple has not notarized the app, so macOS may say it cannot verify Resona when you first open it.
+If Resona opens, continue to permissions below. Version 0.3.8 uses a persistent self-signed certificate. Apple has not notarized the app, so macOS may say it cannot verify Resona when you first open it.
 
-1. Make sure the package came from the [0.3.6 release](https://github.com/davidyich/resona/releases/tag/rust-v0.3.6). In the warning that Apple cannot verify the app, click **Done**.
+1. Make sure the package came from the [0.3.8 release](https://github.com/davidyich/resona/releases/tag/rust-v0.3.8). In the warning that Apple cannot verify the app, click **Done**.
 2. Open **Apple menu → System Settings → Privacy & Security**. Scroll down to **Security** and find the message about **Resona** being blocked.
 3. Click **Open Anyway**. Use Touch ID or your Mac password if prompted. When the warning appears again, click **Open**.
 4. If the button is missing, try opening **Resona** from **Applications** again and return to this settings pane right away.
@@ -137,6 +137,7 @@ You can manage these options later in **Settings → Voice**.
 | Multilingual meetings | Whisper Small Q8 | 270 MB |
 | Multilingual meetings | Whisper Large v3 Q8 | 1.67 GB |
 | Multilingual dictation | Parakeet Ultra Q8 | 740 MB |
+| Russian, English and Ukrainian dictation on CPU | Telegram TinyASR INT4 with Silero VAD and TinyLID | 39 MB |
 | Skip silence                  | Silero VAD          | 1.24 MB              |
 | Detect speaker changes        | Sortformer          | 139 MB               |
 

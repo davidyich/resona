@@ -42,6 +42,13 @@
     "url": "https://huggingface.co/handy-computer/parakeet-ultra-gguf/resolve/39eeb55181f0d354fd934f06e92fd8d5037fed8e/parakeet-ultra-Q8_0.gguf"
   },
   {
+    "id": "cohereNano",
+    "filename": "cohere-transcribe-2.0-nano-Q8_0.gguf",
+    "bytes": 527797280,
+    "sha256": "2afb16bce03e75f2c25aefc3dbc0eaba8734a98a6ddb3bba50147d6b6fcbcd89",
+    "url": "https://huggingface.co/handy-computer/cohere-transcribe-2.0-nano-gguf/resolve/e964315c3683c5c767418452ccce0819f455ac11/cohere-transcribe-2.0-nano-Q8_0.gguf"
+  },
+  {
     "id": "gigaam",
     "filename": "gigaam-v3-e2e-rnnt-Q8_0.gguf",
     "bytes": 273724832,
@@ -54,5 +61,16 @@
     "bytes": 255076352,
     "sha256": "debd6179b9948beba5c60c0944285e577f732610dd50dee1233884e4b46e3e29",
     "url": "https://huggingface.co/handy-computer/gigaam-v4-e2e-rnnt-gguf/resolve/442d9ac7b0e71f6db48ad8021600a51bf48509c8/gigaam-v4-e2e-rnnt-Q8_0.gguf"
+  },
+  {
+    "id": "tinyasr",
+    "filename": "tinyasr-en-ru-uk.tzf.gz",
+    "bytes": 39215792,
+    "sha256": "b5dd7cfca2f1683b7ab94b9cd555908af40a3ee6c12f6eb0db9095c2f1e63b9c",
+    "url": "https://huggingface.co/TelegramMessenger/TinyASR/resolve/7a22af6ecb5b28aab96afb92be6b528b079a4d7d/models/en-ru-uk.tzf.gz",
+    "append": [
+      "https://huggingface.co/TelegramMessenger/TinyASR/resolve/7a22af6ecb5b28aab96afb92be6b528b079a4d7d/models/silero_vad.onnx.gz",
+      "https://huggingface.co/TelegramMessenger/TinyASR/resolve/7a22af6ecb5b28aab96afb92be6b528b079a4d7d/models/tinylid.bin.gz"
+    ]
   }
 ]

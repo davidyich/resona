@@ -4,6 +4,31 @@ use serde_json::{Value, json};
 use std::collections::HashSet;
 use unicode_normalization::UnicodeNormalization;
 
+pub(crate) const TINYASR_LANGUAGES: &[&str] = &[
+    "inherit", "auto", "ru", "en", "uk", "ru,en", "en,uk", "ru,uk",
+];
+
+/// Canonical order keeps a selection stable across click order and sync.
+pub const SPEECH_LANGUAGES: [&str; 6] = ["ru", "en", "uk", "zh", "es", "pt"];
+
+pub fn valid_speech_languages(selection: &str) -> bool {
+    let mut remaining = SPEECH_LANGUAGES.into_iter();
+    selection == "auto"
+        || selection
+            .split(',')
+            .all(|code| remaining.any(|item| item == code))
+}
+
+/// Older libraries have only the shared speech language.
+pub fn tinyasr_languages(settings: &Value) -> &'static str {
+    let value = settings["tinyasrLanguages"].as_str();
+    TINYASR_LANGUAGES
+        .iter()
+        .copied()
+        .find(|&code| Some(code) == value)
+        .unwrap_or("inherit")
+}
+
 pub(super) const SECTIONS: &[&str] = &[
     "all",
     "dictation",

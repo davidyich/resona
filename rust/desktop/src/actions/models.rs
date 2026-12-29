@@ -262,7 +262,8 @@ impl Resona {
                         } else {
                             include_bytes!("../../art/AudioLines.svg").as_slice()
                         };
-                        let rating = model_rating(model, self.profile.library.settings(), l);
+                        let rating =
+                            model_rating(model, Kind::Meeting, self.profile.library.settings(), l);
                         let target = dialog.map(|d| (d.id.clone(), d.revision));
                         p.menu_item(("entry-model", index), name(model))
                             .role(Role::ListBoxOption)

@@ -118,7 +118,7 @@ impl Resona {
             form.status.clone()
         };
         let reset = l.t("Вернуть исходный", "Restore default");
-        let standard = cleanup::standard(l == Language::Ru);
+        let standard = cleanup::standard(l);
         let changed = form.prompt.read(cx).value() != standard;
         let restore = self
             .setting_field(
@@ -161,6 +161,15 @@ impl Resona {
             ),
             Language::En => format!(
                 "The check waits up to {check_seconds} seconds. Dictation cleanup waits up to {dictation_seconds} seconds. If the model times out or returns an error, Resona inserts the original text. Long dictations are skipped. Provider charges apply."
+            ),
+            Language::Es => format!(
+                "La prueba espera hasta {check_seconds} segundos y la corrección del dictado hasta {dictation_seconds} segundos. Si el modelo tarda más o devuelve un error, Resona inserta el texto original. Los dictados largos no se corrigen. Se aplican las tarifas del proveedor."
+            ),
+            Language::Pt => format!(
+                "O teste aguarda até {check_seconds} segundos e a correção do ditado até {dictation_seconds} segundos. Se o modelo demorar mais ou retornar um erro, o Resona insere o texto original. Ditados longos não são corrigidos. Aplicam-se as tarifas do provedor."
+            ),
+            Language::Zh => format!(
+                "测试最多等待 {check_seconds} 秒，听写校正最多等待 {dictation_seconds} 秒。如果模型超时或返回错误，Resona 会插入原文。过长的听写将跳过校正。服务商按其费率收费。"
             ),
         };
         group()

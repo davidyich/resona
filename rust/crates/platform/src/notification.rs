@@ -6,23 +6,37 @@ use objc2::{
 };
 use objc2_foundation::{NSArray, NSError, NSObject, NSObjectProtocol, NSString};
 use objc2_user_notifications::{
-    UNAuthorizationOptions, UNMutableNotificationContent, UNNotificationRequest,
-    UNNotificationResponse, UNUserNotificationCenter, UNUserNotificationCenterDelegate,
+    UNAuthorizationOptions, UNMutableNotificationContent, UNNotification,
+    UNNotificationPresentationOptions, UNNotificationRequest, UNNotificationResponse,
+    UNUserNotificationCenter, UNUserNotificationCenterDelegate,
 };
-use std::sync::{Arc, Mutex};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+};
 
-struct Callback {
-    id: String,
-    activate: Box<dyn Fn() + Send + Sync>,
-}
+type Callback = Arc<dyn Fn() + Send + Sync>;
+type Actions = Mutex<HashMap<String, Callback>>;
 
 define_class!(
     #[unsafe(super(NSObject))]
     #[name = "ResonaReminderDelegate"]
-    #[ivars = Callback]
+    #[ivars = Actions]
     struct Delegate;
     unsafe impl NSObjectProtocol for Delegate {}
     unsafe impl UNUserNotificationCenterDelegate for Delegate {
+        #[unsafe(method(userNotificationCenter:willPresentNotification:withCompletionHandler:))]
+        fn foreground(
+            &self,
+            _: &UNUserNotificationCenter,
+            _: &UNNotification,
+            completion: &DynBlock<dyn Fn(UNNotificationPresentationOptions)>,
+        ) {
+            completion
+                .call((UNNotificationPresentationOptions::Banner
+                    | UNNotificationPresentationOptions::List,));
+        }
+
         #[unsafe(method(userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:))]
         fn clicked(
             &self,
@@ -30,21 +44,60 @@ define_class!(
             response: &UNNotificationResponse,
             completion: &DynBlock<dyn Fn()>,
         ) {
-            if response.notification().request().identifier().to_string() == self.ivars().id {
-                (self.ivars().activate)();
+            let id = response.notification().request().identifier().to_string();
+            let action = self
+                .ivars()
+                .lock()
+                .ok()
+                .and_then(|actions| actions.get(&id).cloned());
+            if let Some(activate) = action {
+                activate();
             }
             completion.call(());
         }
     }
 );
 
+// UNUserNotificationCenter has one weak delegate. Keep it alive on the GPUI
+// thread so a second notice can't replace the first notice's click handler.
+thread_local! {
+    static DELEGATE: Retained<Delegate> = {
+        let delegate = Delegate::alloc().set_ivars(Actions::default());
+        // SAFETY: Delegate is an NSObject subclass with initialized ivars.
+        let delegate: Retained<Delegate> = unsafe { msg_send![super(delegate), init] };
+        UNUserNotificationCenter::currentNotificationCenter()
+            .setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+        delegate
+    };
+}
+
 pub struct Reminder {
+    id: String,
     delegate: Retained<Delegate>,
     active: Arc<Mutex<bool>>,
 }
 
 impl Reminder {
+    pub fn dictation_model(
+        app: &str,
+        title: &str,
+        body: &str,
+        activate: impl Fn() + Send + Sync + 'static,
+    ) -> std::io::Result<Self> {
+        Self::tagged("model", app, title, body, activate)
+    }
+
     pub fn show(
+        app: &str,
+        title: &str,
+        body: &str,
+        activate: impl Fn() + Send + Sync + 'static,
+    ) -> std::io::Result<Self> {
+        Self::tagged("quiet", app, title, body, activate)
+    }
+
+    fn tagged(
+        tag: &str,
         app: &str,
         title: &str,
         body: &str,
@@ -57,15 +110,15 @@ impl Reminder {
         {
             return Err(std::io::Error::other("No application bundle"));
         }
-        let id = format!("{app}.quiet");
+        let id = format!("{app}.{tag}");
         let center = UNUserNotificationCenter::currentNotificationCenter();
-        let delegate = Delegate::alloc().set_ivars(Callback {
-            id: id.clone(),
-            activate: Box::new(activate),
-        });
-        // SAFETY: Delegate is an NSObject subclass with initialized ivars.
-        let delegate: Retained<Delegate> = unsafe { msg_send![super(delegate), init] };
-        center.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+        let delegate = DELEGATE.with(Clone::clone);
+        delegate
+            .ivars()
+            .lock()
+            .map_err(|_| std::io::Error::other("Notification actions unavailable"))?
+            .insert(id.clone(), Arc::new(activate));
+        let request_id = id.clone();
         let active = Arc::new(Mutex::new(true));
         let current = active.clone();
         let title = title.to_owned();
@@ -79,7 +132,7 @@ impl Reminder {
             content.setTitle(&NSString::from_str(&title));
             content.setBody(&NSString::from_str(&body));
             let request = UNNotificationRequest::requestWithIdentifier_content_trigger(
-                &NSString::from_str(&id),
+                &NSString::from_str(&request_id),
                 &content,
                 None,
             );
@@ -90,7 +143,11 @@ impl Reminder {
             UNAuthorizationOptions::Alert,
             &granted,
         );
-        Ok(Self { delegate, active })
+        Ok(Self {
+            id,
+            delegate,
+            active,
+        })
     }
 }
 
@@ -99,10 +156,12 @@ impl Drop for Reminder {
         if let Ok(mut active) = self.active.lock() {
             *active = false;
         }
-        let ids = NSArray::from_retained_slice(&[NSString::from_str(&self.delegate.ivars().id)]);
+        if let Ok(mut actions) = self.delegate.ivars().lock() {
+            actions.remove(&self.id);
+        }
+        let ids = NSArray::from_retained_slice(&[NSString::from_str(&self.id)]);
         let center = UNUserNotificationCenter::currentNotificationCenter();
         center.removePendingNotificationRequestsWithIdentifiers(&ids);
         center.removeDeliveredNotificationsWithIdentifiers(&ids);
-        center.setDelegate(None);
     }
 }

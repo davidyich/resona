@@ -287,23 +287,24 @@ pub(crate) fn isolated_bundle() -> anyhow::Result<tempfile::TempDir> {
 }
 
 #[cfg(all(test, windows))]
-pub(crate) fn isolated_pool() -> anyhow::Result<(tempfile::TempDir, Pool, Vec<i16>)> {
-    use std::fs;
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .ancestors()
-        .nth(2)
-        .unwrap();
-    let tmp = isolated_bundle()?;
-    let exe = tmp.path().join("resona.exe");
+fn built_program(name: &str) -> PathBuf {
     let profile = if cfg!(debug_assertions) {
         "debug"
     } else {
         "release"
     };
-    fs::copy(
-        root.join("rust/target").join(profile).join("resona.exe"),
-        &exe,
-    )?;
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../target")
+        .join(profile)
+        .join(name)
+}
+
+#[cfg(all(test, windows))]
+pub(crate) fn isolated_pool() -> anyhow::Result<(tempfile::TempDir, Pool, Vec<i16>)> {
+    use std::fs;
+    let tmp = isolated_bundle()?;
+    let exe = tmp.path().join("resona.exe");
+    fs::copy(built_program("resona.exe"), &exe)?;
     // Never start an old GUI executable that cannot handle our worker argument.
     assert!(regex::bytes::Regex::new(ARG)?.is_match(&fs::read(&exe)?));
     let samples = crate::speech::probe::samples("ru")?;
@@ -330,6 +331,89 @@ mod tests {
         assert_eq!(super::read(&mut input, 2).unwrap(), b"ok");
         assert!(super::read(&mut &pipe[..], 4).is_err());
         assert!(super::read(&mut &pipe[..7], 8).is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "requires fresh resona and resona-tinyasr binaries plus isolated RESONA_MODELS"]
+    fn tinyasr_dictates_in_both_languages_and_auto() -> anyhow::Result<()> {
+        use super::{Config, Job, ModelId, ModelStore};
+        use resona_audio::{Channel, encode};
+        use resona_library::{Entry, Library};
+        use serde_json::json;
+        let (tmp, pool, _) = super::isolated_pool()?;
+        let helper = super::built_program("resona-tinyasr.exe");
+        std::fs::copy(helper, tmp.path().join("resona-tinyasr.exe"))?;
+        let store = ModelStore::new(std::env::var("RESONA_MODELS")?);
+        let mut lib = Library::open_writable(tmp.path().join("vault"))?;
+        for (code, expected) in [("ru", "глаголы"), ("en", "verbs")] {
+            let samples = crate::speech::probe::tinyasr_sample(code)?;
+            let duration = samples.len() as f64 / 16.;
+            let entry = Entry::new("dictation", "FLEURS");
+            let id = entry.id.clone();
+            lib.put(entry)?;
+            let file = "mic-000000.flac";
+            lib.write_audio(&id, file, &encode(&samples)?)?;
+            lib.update(&id, json!({"duration":duration,"tracks":[{"name":file,"channel":"mic","start":0,"samples":samples.len()}]}))?;
+            let source = lib.audio_source(&id)?;
+            let with_ukrainian = if code == "ru" { "ru,uk" } else { "en,uk" };
+            for language in [code, "auto", "ru,en", with_ukrainian] {
+                let config = Config {
+                    store: store.clone(),
+                    model: ModelId::Tinyasr,
+                    language: language.into(),
+                    silence: language == "auto",
+                };
+                let run = || pool.recognize(config.clone(), &source, duration, &Job::default());
+                let result = run()?;
+                assert_eq!(result, run()?);
+                assert!(
+                    result
+                        .iter()
+                        .any(|s| s.text.to_lowercase().contains(expected)),
+                    "{code}/{language} {result:?}"
+                );
+                assert!(result.iter().all(|s| s.channel == Channel::Mic
+                    && s.start >= 0.
+                    && s.start < s.end
+                    && s.end <= duration + 1.));
+            }
+            // A live draft may commit the first phrase before the user stops.
+            // The final pass must preserve the offset and not repeat that text.
+            let second = "mic-000001.flac";
+            lib.write_audio(&id, second, &encode(&samples)?)?;
+            let duration = 24_000. + duration;
+            lib.update(
+                &id,
+                json!({"duration":duration,"tracks":[
+                    {"name":file,"channel":"mic","start":0,"samples":samples.len()},
+                    {"name":second,"channel":"mic","start":24000,"samples":samples.len()}
+                ]}),
+            )?;
+            let source = lib.audio_source(&id)?;
+            let config = Config {
+                store: store.clone(),
+                model: ModelId::Tinyasr,
+                language: "ru,en".into(),
+                silence: true,
+            };
+            let mut pass = super::DictationPass {
+                through: 0,
+                preparing: true,
+            };
+            let job = Job::default();
+            let (through, mut segments) =
+                pool.recognize_pass(config.clone(), &source, duration, pass, &job)?;
+            assert!(!segments.is_empty() && through > samples.len());
+            pass.through = through;
+            pass.preparing = false;
+            let (_, tail) = pool.recognize_pass(config.clone(), &source, duration, pass, &job)?;
+            assert!(tail.first().is_some_and(|s| s.start >= 24_000.));
+            segments.extend(tail);
+            assert_eq!(segments, pool.recognize(config, &source, duration, &job)?);
+        }
+        pool.release();
+        Ok(())
     }
 
     #[cfg(windows)]

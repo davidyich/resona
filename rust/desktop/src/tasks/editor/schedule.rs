@@ -2,7 +2,7 @@
 use super::Form;
 use crate::{
     Resona,
-    calendar::{day_offset, month, weekday},
+    calendar::{day_offset, month_year, numeric_date, weekday},
     editor::{Editor, EditorEvent},
     picker::Panel,
     scrollbar::Scrollbar,
@@ -150,11 +150,7 @@ fn move_day(day: Date, key: &str, shift: bool) -> Option<Date> {
 }
 
 fn date_label(day: Date, l: Language) -> String {
-    let name = month(day, l, false);
-    match l {
-        Language::Ru => format!("{} {name} {}", day.day(), day.year()),
-        Language::En => format!("{name} {}, {}", day.day(), day.year()),
-    }
+    crate::calendar::date_label(day, l, true, false)
 }
 
 impl Resona {
@@ -382,7 +378,7 @@ impl Resona {
             |start| {
                 format!(
                     "{} · {}",
-                    start.strftime(l.t("%d.%m.%Y", "%m/%d/%Y")),
+                    start.strftime(numeric_date(l)),
                     start.strftime("%H:%M")
                 )
             },
@@ -606,11 +602,7 @@ impl PanelFace {
                     .min_w_0()
                     .text_center()
                     .font_weight(FontWeight::MEDIUM)
-                    .child(format!(
-                        "{} {}",
-                        month(self.cursor, self.l, true),
-                        self.cursor.year()
-                    )),
+                    .child(month_year(self.cursor, self.l)),
             )
             .child(button(true))
     }

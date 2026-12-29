@@ -2,6 +2,7 @@
 mod download_test;
 mod stream;
 mod voice;
+pub(crate) const DICTATION_HINT: &str = "dictation-model-needed";
 use crate::Resona;
 use gpui::{AppContext, Context, TaskExt};
 use resona_audio::{
@@ -47,8 +48,10 @@ pub const fn name(id: ModelId) -> &'static str {
         ModelId::WhisperTurbo => "Whisper Turbo",
         ModelId::WhisperSmall => "Whisper Small",
         ModelId::Parakeet => "Parakeet Ultra",
+        ModelId::CohereNano => "Cohere Transcribe 2 Nano",
         ModelId::Gigaam => "GigaAM v3",
         ModelId::Gigaam4 => "GigaAM v4",
+        ModelId::Tinyasr => "Telegram TinyASR",
         ModelId::Sortformer => "Sortformer",
         ModelId::Openai => "OpenAI API",
     }
@@ -71,6 +74,7 @@ struct Transfer {
 #[derive(Default)]
 pub struct Inventory {
     available: Vec<ModelInfo>,
+    pub(crate) missing_dictation_model: bool,
     panel: voice::Panel,
     loading: Vec<Transfer>,
     polling: bool,
@@ -113,8 +117,16 @@ fn install(store: ModelStore, id: ModelId, job: &Download) -> anyhow::Result<()>
         return Ok(());
     }
     anyhow::ensure!(!cfg!(test), "Network disabled for model tests");
+    fetch_model(store, id, job)
+}
+
+fn fetch_model(store: ModelStore, id: ModelId, job: &Download) -> anyhow::Result<()> {
     let spec = id.spec().ok_or(resona_audio::speech::SpeechError::Model)?;
-    job.save(store, id, job.fetch(&spec.url)?)
+    let urls = std::iter::once(&spec.url)
+        .chain(&spec.append)
+        .cloned()
+        .collect();
+    job.save(store, id, job.fetch_all(urls)?)
 }
 
 impl Download {
@@ -127,12 +139,17 @@ impl Download {
         }
     }
 
+    #[cfg(windows)]
     fn fetch(&self, url: &str) -> std::io::Result<stream::Body<'_>> {
+        self.fetch_all(vec![url.to_owned()])
+    }
+
+    fn fetch_all(&self, urls: Vec<String>) -> std::io::Result<stream::Body<'_>> {
         let client = self.client.get_or_init(download_client);
         if self.cancel.load(Ordering::Acquire) {
             return Err(std::io::ErrorKind::Interrupted.into());
         }
-        stream::Body::open(client.clone(), url.to_owned(), &self.cancel)
+        stream::Body::open(client.clone(), urls, &self.cancel)
     }
 
     fn publish(&self, progress: f64, speed: f64) {
@@ -204,7 +221,34 @@ fn download_client() -> ureq::Agent {
 }
 
 impl Resona {
+    // This is a device-local hint. Model availability doesn't travel with a synced library.
+    pub(crate) fn mark_missing_dictation_model(&mut self) {
+        if !self.models.missing_dictation_model {
+            self.models.missing_dictation_model = true;
+            let _ = std::fs::File::create_new(self.profile.path().join(DICTATION_HINT));
+        }
+    }
+
+    pub(crate) fn clear_missing_dictation_model(&mut self) {
+        if self.models.missing_dictation_model {
+            self.models.missing_dictation_model = false;
+            self.clear_model_notice();
+            let _ = std::fs::remove_file(self.profile.path().join(DICTATION_HINT));
+        }
+    }
+
+    fn check_dictation_hint(&mut self) {
+        if self.models.missing_dictation_model {
+            let id = crate::speech::selected(self.profile.library.settings(), Kind::Dictation);
+            if matches!(self.profile.model_store().resolve(id), Ok(Some(_))) {
+                self.clear_missing_dictation_model();
+            }
+        }
+    }
+
     pub fn refresh_models(&mut self) {
+        self.models.missing_dictation_model |= self.profile.path().join(DICTATION_HINT).is_file();
+        self.check_dictation_hint();
         let store = self.profile.model_store();
         #[cfg(all(windows, target_arch = "x86_64"))]
         self.refresh_cuda(&store);

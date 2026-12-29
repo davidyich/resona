@@ -20,6 +20,7 @@ pub use media::{
     AttachmentSource, AttachmentWriter, AudioSource, MarkdownAttachment, PendingMarkdown,
 };
 pub use objects::valid_recording_mentions;
+pub use preferences::{SPEECH_LANGUAGES, tinyasr_languages, valid_speech_languages};
 #[cfg(feature = "test-channel")]
 pub use preview::{OriginalArchive, select_preview, selected_preview};
 use serde_json::{Value, json};

@@ -122,14 +122,13 @@ impl Resona {
         }
         if let Some(target) = target.filter(|target| access.repair == Some(*target)) {
             let app = crate::profile::PRODUCT;
-            let question = match l {
-                crate::style::Language::Ru => {
-                    format!("Сбросить разрешение «{section}» для {app} и запросить его снова?")
-                }
-                crate::style::Language::En => {
-                    format!("Reset “{section}” for {app} and request it again?")
-                }
-            };
+            let question = l
+                .t(
+                    "Сбросить разрешение «{section}» для {app} и запросить его снова?",
+                    "Reset “{section}” for {app} and request it again?",
+                )
+                .replace("{section}", section)
+                .replace("{app}", app);
             return body
                 .child(div().text_color(self.palette.muted).child(question))
                 .child(
@@ -154,16 +153,12 @@ impl Resona {
                 );
         }
         let instruction = if open_directly {
-            match l {
-                crate::style::Language::Ru => format!(
-                    "В разделе «{section}» включите {} и вернитесь в это окно.",
-                    crate::profile::PRODUCT
-                ),
-                crate::style::Language::En => format!(
-                    "Enable {} under “{section}” and return to this window.",
-                    crate::profile::PRODUCT
-                ),
-            }
+            l.t(
+                "В разделе «{section}» включите {app} и вернитесь в это окно.",
+                "Enable {app} under “{section}” and return to this window.",
+            )
+            .replace("{section}", section)
+            .replace("{app}", crate::profile::PRODUCT)
         } else {
             l.t(
                 "Подтвердите запрос macOS и вернитесь в это окно.",

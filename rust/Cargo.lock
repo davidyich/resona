@@ -5055,7 +5055,7 @@ checksum = "19b30a45b0cd0bcca8037f3d0dc3421eaf95327a17cad11964fb8179b4fc4832"
 
 [[package]]
 name = "resona"
-version = "0.3.6"
+version = "0.3.8"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -5135,7 +5135,7 @@ dependencies = [
 
 [[package]]
 name = "resona-cli"
-version = "0.3.6"
+version = "0.3.8"
 dependencies = [
  "getrandom 0.3.4",
  "indexmap",
@@ -5215,6 +5215,15 @@ dependencies = [
  "windows 0.62.2",
  "windows-registry",
  "windows-sys 0.59.0",
+]
+
+[[package]]
+name = "resona-tinyasr"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "serde_json",
+ "tinyasr",
 ]
 
 [[package]]
@@ -6122,6 +6131,12 @@ dependencies = [
  "bytemuck",
  "strict-num",
 ]
+
+[[package]]
+name = "tinyasr"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "535bb570b41437c9e33f180bcd2a36182c0c6a312b115cfb6cdaa7f48ab85a22"
 
 [[package]]
 name = "tinystr"

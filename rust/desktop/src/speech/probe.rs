@@ -1,5 +1,4 @@
-//! Same synthetic phrase and scoring as desktop/voice-check.ts. A probe
-//! never opens a microphone, recording, or playback device.
+//! Probes use built-in clips and never open a microphone or a personal recording.
 use super::{Job, openai};
 use crate::Language;
 use anyhow::{Result, bail, ensure};
@@ -8,7 +7,7 @@ use flate2::read::GzDecoder;
 use resona_audio::{
     Kind, pcm_from_le,
     speech::{
-        Backend, CloudDecoder, ModelId, ModelStore, decode_window,
+        Backend, CloudDecoder, ModelId, ModelStore, TinyAsr, decode_window,
         native::{Role, Runtime},
         samples_from_pcm,
     },
@@ -25,7 +24,32 @@ pub(crate) fn samples(language: &str) -> Result<Vec<i16>> {
     Ok(pcm_from_le(&pcm)?)
 }
 
+// TinyASR returns no words for the legacy synthesized voice. Use two
+// readings of the same sentence from FLEURS (see THIRD_PARTY_NOTICES.md).
+pub(crate) fn tinyasr_sample(language: &str) -> Result<Vec<i16>> {
+    Ok(if language == "en" {
+        resona_audio::decode(
+            include_bytes!("../../../../assets/voice-test-en.flac"),
+            72_000,
+        )?
+    } else {
+        resona_audio::decode(
+            include_bytes!("../../../../assets/voice-test-ru.flac"),
+            72_960,
+        )?
+    })
+}
+
 fn score(text: &str, english: bool, l: Language) -> Result<String> {
+    let expected = if english {
+        ["speech", "recognition", "test"]
+    } else {
+        ["здравств", "добр", "утр"]
+    };
+    check_words(text, expected, l)
+}
+
+fn check_words(text: &str, expected: [&str; 3], l: Language) -> Result<String> {
     ensure!(
         !text.trim().is_empty(),
         "{}",
@@ -34,11 +58,6 @@ fn score(text: &str, english: bool, l: Language) -> Result<String> {
             "No speech detected in the test recording."
         )
     );
-    let expected = if english {
-        ["speech", "recognition", "test"]
-    } else {
-        ["здравств", "добр", "утр"]
-    };
     let normalized = text.to_lowercase();
     let excerpt = text.chars().take(180).collect::<String>();
     if expected.iter().filter(|w| normalized.contains(*w)).count() < 2 {
@@ -149,7 +168,11 @@ pub(crate) struct Probe {
 }
 impl Probe {
     pub fn new(id: ModelId, prefs: &Value, locale: Language) -> Self {
-        let language = if prefs["language"] == "en" && id != ModelId::Gigaam {
+        let language = if id == ModelId::Tinyasr {
+            super::tinyasr_language(prefs)
+        } else if id == ModelId::CohereNano
+            || (super::speech_languages(prefs) == "en" && id != ModelId::Gigaam)
+        {
             "en"
         } else {
             "ru"
@@ -173,6 +196,39 @@ impl Probe {
         if matches!(id, ModelId::Silero | ModelId::Sortformer) {
             return activity(&Runtime::bundled()?, &store, id, l);
         }
+        if id == ModelId::Tinyasr {
+            // Only English and Russian reference clips ship with the app.
+            // For a Ukrainian-only preference test the model separately.
+            let reference = if l == Language::Ru { "ru" } else { "en" };
+            let (mode, sample_language) = match self.language {
+                "en,uk" => (self.language, "en"),
+                "ru,uk" => (self.language, "ru"),
+                "ru,en" | "auto" => (self.language, reference),
+                "uk" => (reference, reference),
+                code => (code, code),
+            };
+            let pcm = tinyasr_sample(sample_language)?;
+            let model = store.models(id, false, false)?;
+            let mut session = TinyAsr::load(&model.speech, mode)?;
+            let text = decode_window(&mut session, &pcm, false)?
+                .into_iter()
+                .map(|s| s.text)
+                .collect::<Vec<_>>()
+                .join(" ");
+            let expected = if sample_language == "en" {
+                ["distinguish", "verbs", "objects"]
+            } else {
+                ["различать", "глаголы", "дополнения"]
+            };
+            let mut report = check_words(&text, expected, l)?;
+            if self.language == "uk" {
+                report.push_str(l.t(
+                    " Встроенный пример на русском. Для диктовки выбран украинский.",
+                    " The built-in sample is in English. Dictation is set to Ukrainian.",
+                ));
+            }
+            return Ok(report);
+        }
         let pcm = samples(self.language)?;
         let (text, hardware) = if id == ModelId::Openai {
             let approved = self.cloud.ok_or_else(|| {
@@ -192,7 +248,7 @@ impl Probe {
                 String::new(),
             )
         } else {
-            let kind = if id == ModelId::Parakeet {
+            let kind = if matches!(id, ModelId::Parakeet | ModelId::CohereNano) {
                 Kind::Dictation
             } else {
                 Kind::Meeting
@@ -217,6 +273,61 @@ mod tests {
         assert!(score("speech TEST", true, Language::Ru).is_ok());
         assert!(score("recognition", true, Language::En).is_err());
         assert!(score("", false, Language::Ru).is_err());
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires the bundled native runtime and isolated Cohere Nano weights"]
+    fn cohere_voice_check() -> Result<()> {
+        let store = ModelStore::new(std::env::var("RESONA_MODELS")?);
+        let prefs = serde_json::json!({"language":"es,pt"});
+        let probe = Probe::new(ModelId::CohereNano, &prefs, Language::Es);
+        probe.run(store.clone(), &Job::default())?;
+        let (runtime, backend) = Runtime::for_model(&store, ModelId::CohereNano, Kind::Dictation)?;
+        let (text, _) = local(
+            &runtime,
+            backend,
+            &store,
+            ModelId::CohereNano,
+            &samples("en")?,
+            "auto",
+        )?;
+        score(&text, true, Language::En)?;
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires resona-tinyasr next to the test executable and isolated RESONA_MODELS"]
+    fn tinyasr_voice_check() -> Result<()> {
+        let store = ModelStore::new(std::env::var("RESONA_MODELS")?);
+        for locale in [Language::Ru, Language::En] {
+            for language in ["auto", "ru,en", "en,uk", "ru,uk", "uk"] {
+                let prefs = serde_json::json!({"dictation":"tinyasr","language":language});
+                let probe = Probe::new(ModelId::Tinyasr, &prefs, locale);
+                eprintln!("{}", probe.run(store.clone(), &Job::default())?);
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires resona-tinyasr next to the test executable and isolated RESONA_MODELS"]
+    fn tinyasr_pair_keeps_ambiguous_russian_fragment_in_russian() -> Result<()> {
+        let store = ModelStore::new(std::env::var("RESONA_MODELS")?);
+        let model = store.models(ModelId::Tinyasr, false, false)?;
+        let pcm = tinyasr_sample("ru")?;
+        let recognize = |mode: &str| -> Result<String> {
+            let mut session = TinyAsr::load(&model.speech, mode)?;
+            Ok(decode_window(&mut session, &pcm[..32_000], false)?
+                .into_iter()
+                .map(|s| s.text)
+                .collect::<Vec<_>>()
+                .join(" "))
+        };
+        let russian = recognize("ru")?;
+        ensure!(russian.to_lowercase().contains("различать"));
+        ensure!(recognize("ru,en")? == russian);
+        ensure!(recognize("en,uk")? != russian);
         Ok(())
     }
 

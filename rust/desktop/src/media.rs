@@ -57,6 +57,20 @@ pub struct Media {
 }
 
 impl Media {
+    // Pin the destination at the first stop. A later shortcut while audio
+    // drains must never redirect pending text or arm a manual recording.
+    pub(crate) fn dictation_target(&mut self) -> Option<&mut resona_dictation::Target> {
+        let active = self.dictation.as_mut()?;
+        if active.control.stop.load(Ordering::Acquire) {
+            return None;
+        }
+        match active.submit.as_mut()? {
+            Submission::Focused { target, .. } => Some(target),
+            #[cfg(all(test, windows))]
+            Submission::Rejected(_) => None,
+        }
+    }
+
     /// A meeting with only system audio owns no microphone. Dictation then
     /// has its own device, clock and writer, just as when no meeting is open.
     fn dictation_parent(&self) -> Option<&Active> {
@@ -143,19 +157,20 @@ fn store(
     lib.update(id, json!({"tracks":tracks,"duration":duration}))
 }
 
+pub(crate) fn missing_model_message(lang: crate::Language) -> &'static str {
+    lang.t(
+        "Выберите и скачайте модель для диктовки в настройках «Голос».",
+        "Choose and download a dictation model in Voice settings.",
+    )
+}
+
 fn dictation_model_issue(
     lang: crate::Language,
     resolved: audio::speech::Result<Option<PathBuf>>,
 ) -> Option<String> {
     match resolved {
         Ok(Some(_)) => None,
-        Ok(None) => Some(
-            lang.t(
-                "Скачайте модель диктовки в настройках голоса.",
-                "Download a dictation model in Voice settings.",
-            )
-            .into(),
-        ),
+        Ok(None) => Some(missing_model_message(lang).into()),
         Err(error) => Some(format!(
             "{} {error}",
             lang.t(
@@ -170,7 +185,7 @@ impl Resona {
     #[cfg(all(test, any(windows, all(target_os = "macos", feature = "gpu-probe"))))]
     pub(crate) fn synthetic_recording(&mut self, cx: &mut Context<Self>) -> anyhow::Result<String> {
         let mut entry = Entry::new("meeting", "Meeting");
-        entry.extra.insert("titleSource".into(), json!("default"));
+        self.seed_recording_title(&mut entry);
         let id = entry.id.clone();
         self.profile.library.put(entry)?;
         self.media.active = Some(Active {
@@ -459,6 +474,19 @@ impl Resona {
         }
         let start = Instant::now();
         let l = self.lang;
+        let id = speech::selected(self.profile.library.settings(), Kind::Dictation);
+        let resolved = self.profile.model_store().resolve(id);
+        let missing = matches!(resolved, Ok(None));
+        if let Some(message) = dictation_model_issue(l, resolved) {
+            if missing && self.phase == crate::Phase::Library {
+                self.mark_missing_dictation_model();
+                self.show_model_notice(&message, cx);
+            }
+            self.error = Some(message);
+            cx.notify();
+            return;
+        }
+        self.clear_missing_dictation_model();
         #[cfg(target_os = "macos")]
         if self.media.dictation_parent().is_none()
             && self.phase == crate::Phase::Library
@@ -467,12 +495,6 @@ impl Resona {
             return;
         }
         let settings = self.profile.library.settings();
-        let id = speech::selected(settings, Kind::Dictation);
-        if let Some(message) = dictation_model_issue(l, self.profile.model_store().resolve(id)) {
-            self.error = Some(message);
-            cx.notify();
-            return;
-        }
         let mic_id = settings["micId"].as_str().unwrap_or_default();
         let Ok(source) = self.media.dictation_source(mic_id, start) else {
             self.error = Some(l.t(
@@ -568,7 +590,7 @@ impl Resona {
                         String::new()
                     }),
                 );
-                entry.extra.insert("titleSource".into(), json!("default"));
+                self.seed_recording_title(&mut entry);
                 true
             }
         };
@@ -922,8 +944,8 @@ mod tests {
         let path = dir.path().join(&spec.filename);
         for lang in [Language::Ru, Language::En] {
             let missing = lang.t(
-                "Скачайте модель диктовки в настройках голоса.",
-                "Download a dictation model in Voice settings.",
+                "Выберите и скачайте модель для диктовки в настройках «Голос».",
+                "Choose and download a dictation model in Voice settings.",
             );
             assert_eq!(
                 dictation_model_issue(lang, store.resolve(model)).as_deref(),
@@ -1125,7 +1147,7 @@ mod reminder_tests {
                     app.start_audio(Kind::Dictation, source, None, false, cx);
                     let voice = app.media.dictation.as_ref().unwrap().id.clone();
                     control.mic.push(0., &[12; 1600]);
-                    assert_eq!(Event::Up.action(Some(false)), Action::Stop);
+                    assert_eq!(Event::Up(None).action(Some(false)), Action::Stop(None));
                     app.stop_dictation();
                     (id, voice)
                 })

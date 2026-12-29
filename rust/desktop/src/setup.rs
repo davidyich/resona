@@ -36,6 +36,8 @@ impl Resona {
             self.lang = lang;
         } else if let Err(e) = self.set_ui_language(lang) {
             self.error = Some(e.to_string());
+        } else {
+            self.refresh_model_suggestion();
         }
         cx.notify();
     }
@@ -246,49 +248,45 @@ pub(crate) trait WelcomeHost: crate::appearance::PickerHost {
         let trigger_wrapper = trigger_wrapper.flex().flex_none().mr(px(6.));
         let language = if self.language_list() {
             let mut rows = crate::picker::ExitRows::default();
-            let options =
-                crate::picker::option_list()
-                    .id("setup-languages")
-                    .role(Role::ListBox)
-                    .aria_label(label)
-                    .occlude()
-                    .w(px(150.))
-                    .p(px(4.))
-                    .rounded(px(13.))
-                    .bg(p.card)
-                    .shadow(p.floating_shadow())
-                    .on_mouse_down_out(cx.listener(move |app, ev: &MouseDownEvent, _, cx| {
-                        if !trigger_bounds.get().contains(&ev.position) {
-                            app.set_language_list(false);
-                            cx.notify();
-                        }
-                    }))
-                    .children([Language::Ru, Language::En].into_iter().enumerate().map(
-                        |(i, lang)| {
-                            self.picker_option(
-                                Picker::Setup,
-                                i,
-                                lang.code(),
-                                p.menu_item(lang.code(), lang.label()),
-                                cx,
-                            )
-                            .aria_selected(lang == l)
-                            .flex_none()
-                            .h(px(32.))
-                            .px(px(8.))
-                            .justify_between()
-                            .map(|option| {
-                                rows.row(option, move |option| {
-                                    option.child(lang.label()).when(lang == l, |el| {
-                                        el.child(
-                                            icon(include_bytes!("../art/Check.svg"), 15.)
-                                                .text_color(p.ink),
-                                        )
-                                    })
-                                })
+            let options = crate::picker::option_list()
+                .id("setup-languages")
+                .role(Role::ListBox)
+                .aria_label(label)
+                .occlude()
+                .w(px(150.))
+                .p(px(4.))
+                .rounded(px(13.))
+                .bg(p.card)
+                .shadow(p.floating_shadow())
+                .on_mouse_down_out(cx.listener(move |app, ev: &MouseDownEvent, _, cx| {
+                    if !trigger_bounds.get().contains(&ev.position) {
+                        app.set_language_list(false);
+                        cx.notify();
+                    }
+                }))
+                .children(Language::ALL.into_iter().enumerate().map(|(i, lang)| {
+                    self.picker_option(
+                        Picker::Setup,
+                        i,
+                        lang.code(),
+                        p.menu_item(lang.code(), lang.label()),
+                        cx,
+                    )
+                    .aria_selected(lang == l)
+                    .flex_none()
+                    .h(px(32.))
+                    .px(px(8.))
+                    .justify_between()
+                    .map(|option| {
+                        rows.row(option, move |option| {
+                            option.child(lang.label()).when(lang == l, |el| {
+                                el.child(
+                                    icon(include_bytes!("../art/Check.svg"), 15.).text_color(p.ink),
+                                )
                             })
-                        },
-                    ));
+                        })
+                    })
+                }));
             trigger_wrapper
                 .relative()
                 .child(crate::picker::Panel::new(options).exit_rows(rows))

@@ -171,6 +171,12 @@ fn exercise(root: &Entity<Resona>, win: &mut Window, cx: &mut App) -> Result<()>
             .count();
         ensure!(green > 40, "missing green Test icon on the first frame");
     }
+    crate::appearance::Appearance::exercise_language_picker(
+        root,
+        crate::appearance::Picker::Setup,
+        win,
+        cx,
+    )?;
     // Centres of the reference choices at the minimum window size (560x410).
     click(162., 225., win, cx);
     let app = root.read(cx);
@@ -285,10 +291,16 @@ fn exercise(root: &Entity<Resona>, win: &mut Window, cx: &mut App) -> Result<()>
     ensure!(win.dispatch_keystroke(Keystroke::parse("escape")?, cx));
     win.draw(cx).clear(cx);
     ensure!(root.read(cx).guide.menu.is_none() && model_trigger.is_focused(win));
+    for key in ["down", "home", "down", "enter"] {
+        ensure!(win.dispatch_keystroke(Keystroke::parse(key)?, cx));
+        win.draw(cx).clear(cx);
+    }
     root.update(cx, |app, cx| {
+        app.models.fixture_installed(ModelId::Tinyasr);
         app.confirm_models(false, cx);
     });
     win.draw(cx).clear(cx);
+    ensure!(root.read(cx).profile.library.settings()["dictation"] == "tinyasr");
     ensure!(
         root.read(cx).guide.step == Step::MeetingModel,
         "did not reach meeting model"

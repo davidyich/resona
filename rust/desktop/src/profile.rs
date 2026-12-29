@@ -21,7 +21,9 @@ pub const PRODUCT: &str = if cfg!(feature = "test-channel") {
 } else {
     "Resona"
 };
-pub const APP_ID: &str = if cfg!(feature = "test-channel") {
+pub const APP_ID: &str = if cfg!(all(windows, feature = "test-channel")) {
+    "run.devos.resona.test.gpui.app"
+} else if cfg!(feature = "test-channel") {
     "run.devos.resona.test.gpui"
 } else {
     "run.devos.resona"
@@ -724,11 +726,10 @@ impl Profile {
         let lang = if matches!(phase, Phase::Welcome | Phase::Guide(_)) {
             preferences::opening_language(marker.as_ref(), &locale)
         } else {
-            match library.settings()["uiLanguage"].as_str() {
-                Some("ru") => Language::Ru,
-                Some("en") => Language::En,
-                _ => preferences::opening_language(marker.as_ref(), &locale),
-            }
+            library.settings()["uiLanguage"]
+                .as_str()
+                .and_then(Language::from_code)
+                .unwrap_or_else(|| preferences::opening_language(marker.as_ref(), &locale))
         };
         #[cfg(feature = "test-channel")]
         let custom = explicit_profile || !cfg!(feature = "installed");

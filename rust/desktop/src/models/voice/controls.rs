@@ -18,23 +18,47 @@ pub(super) fn model_size(bytes: u64, l: Language) -> String {
     } else {
         format!("{n:.0}")
     };
-    if l == Language::Ru {
+    if matches!(l, Language::Ru | Language::Es | Language::Pt) {
         value = value.replace('.', ",");
     }
     format!("{value}\u{a0}{unit}")
 }
 
-fn native_models(l: Language) -> [(ModelId, &'static str, &'static str); 8] {
+fn native_models(l: Language) -> [(ModelId, &'static str, &'static str); 10] {
     [
         (Gigaam4,name(Gigaam4),l.t("Встречи и диктовка на русском и английском · Q8","Meetings and dictation in Russian and English · Q8")),
-        (WhisperTurbo,name(WhisperTurbo),l.t("Large v3 Turbo · Быстрая расшифровка встреч · Q5","Large v3 Turbo · Fast meeting transcription · Q5")),
-        (WhisperSmall,name(WhisperSmall),l.t("Для встреч на компьютерах с небольшим объёмом памяти · Q8","Meetings on low-memory devices · Q8")),
-        (Whisper,name(Whisper),l.t("Для многоязычных встреч · Q8","Multilingual meetings · Q8")),
+        (Tinyasr,name(Tinyasr),l.t("Диктовка на русском, английском и украинском · INT4","Russian, English and Ukrainian dictation · INT4")),
+        (WhisperTurbo,name(WhisperTurbo),l.t("Быстрая многоязычная расшифровка и диктовка · Q5","Fast multilingual transcription and dictation · Q5")),
+        (WhisperSmall,name(WhisperSmall),l.t("Для компьютеров с небольшим объёмом памяти · Q8","For low-memory devices · Q8")),
+        (Whisper,name(Whisper),l.t("Расшифровка встреч и заметок · Q8","Meeting and note transcription · Q8")),
+        (CohereNano,name(CohereNano),l.t("Диктовка на английском, испанском, португальском и китайском · Q8","English, Spanish, Portuguese and Chinese dictation · Q8")),
         (Parakeet,name(Parakeet),l.t("Диктовка на русском, английском и других языках · Q8","Dictation in Russian, English and other languages · Q8")),
         (Gigaam,name(Gigaam),l.t("Предыдущая версия","Legacy version")),
         (Sortformer,l.t("Голоса участников","Speaker separation"),l.t("Sortformer отмечает смену голоса в системном звуке и файлах без нумерации участников.","Sortformer detects voice changes in system audio and files without numbering speakers.")),
         (Silero,l.t("Пропускать тишину","Skip silence"),l.t("Silero VAD разделяет речь по паузам.","Silero VAD splits speech at pauses.")),
     ]
+}
+
+pub(super) fn speech_languages(l: Language) -> Vec<(&'static str, &'static str)> {
+    LANGUAGES
+        .into_iter()
+        .zip([
+            l.t("Русский", "Russian"),
+            l.t("Английский", "English"),
+            l.t("Украинский", "Ukrainian"),
+            l.t("Китайский", "Chinese"),
+            l.t("Испанский", "Spanish"),
+            l.t("Португальский", "Portuguese"),
+        ])
+        .collect()
+}
+
+pub(super) fn language_summary(codes: &str, label: &SharedString) -> SharedString {
+    if codes.split(',').count() >= 3 || (codes.contains(',') && label.chars().count() > 19) {
+        codes.replace(',', ", ").to_uppercase().into()
+    } else {
+        label.clone()
+    }
 }
 
 pub(super) fn row() -> Div {
@@ -66,10 +90,99 @@ impl Resona {
             )
     }
 
+    pub(crate) fn model_picker_row(
+        &self,
+        rows: &mut crate::picker::ExitRows,
+        option: Stateful<Div>,
+        id: ModelId,
+        kind: Kind,
+        prefs: &Value,
+        selected: bool,
+    ) -> Stateful<Div> {
+        let l = self.lang;
+        let p = self.palette;
+        let detail = model_rating(id, kind, prefs, l);
+        let tag = if model_choices(prefs, kind).first() == Some(&id) {
+            Some(l.t("Рекомендуем", "Recommended"))
+        } else if kind == Kind::Dictation
+            && id == Tinyasr
+            && detail != l.t("Нет замера", "Not tested")
+        {
+            Some(l.t("Быстрее всех в тесте", "Fastest in test"))
+        } else {
+            None
+        };
+        let size = self
+            .models
+            .available()
+            .iter()
+            .find(|m| m.id == id && !m.installed)
+            .map(|m| {
+                if m.detached {
+                    l.t("Из Resona", "From Resona").to_owned()
+                } else if let Some(active) = self.models.transfer(id) {
+                    format!("{}%", active.job.percent())
+                } else {
+                    model_size(m.bytes, l)
+                }
+            });
+        let description = tag.map_or_else(|| detail.clone(), |tag| format!("{tag} · {detail}"));
+        let option = option
+            .min_h(px(56.))
+            .py(px(8.))
+            .aria_description(description);
+        rows.row(option, move |option| {
+            let header = div()
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .child(div().min_w_0().child(name(id)))
+                .when_some(tag, |row, tag| {
+                    row.child(
+                        div()
+                            .text_size(px(12.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(p.accent)
+                            .child(tag),
+                    )
+                })
+                .child(div().flex_1())
+                .when_some(size.clone(), |row, size| {
+                    row.child(
+                        div()
+                            .flex_none()
+                            .whitespace_nowrap()
+                            .text_color(p.muted)
+                            .text_size(px(12.))
+                            .child(size),
+                    )
+                });
+            option
+                .child(
+                    div()
+                        .min_w_0()
+                        .flex_1()
+                        .flex()
+                        .flex_col()
+                        .child(header)
+                        .child(
+                            div()
+                                .text_size(px(12.))
+                                .line_height(px(18.))
+                                .text_color(p.muted)
+                                .child(detail.clone()),
+                        ),
+                )
+                .when(selected, |el| {
+                    el.child(icon(include_bytes!("../../../art/Check.svg"), 14.).flex_none())
+                })
+        })
+    }
+
     fn voice_menu(&self, menu: Menu, prefs: &Value, cx: &Context<Self>) -> Div {
         let l = self.lang;
         let p = self.palette;
-        let kind = if menu == Menu::Dictation {
+        let kind = if matches!(menu, Menu::Dictation | Menu::Language) {
             Kind::Dictation
         } else {
             Kind::Meeting
@@ -77,15 +190,15 @@ impl Resona {
         let model = selected(prefs, kind);
         let (heading, value, items): (&'static str, &str, Vec<(&'static str, &'static str)>) =
             match menu {
-                Menu::Language => (
-                    l.t("Язык речи", "Speech language"),
-                    prefs["language"].as_str().unwrap_or("auto"),
-                    vec![
-                        ("auto", l.t("Автоопределение", "Auto-detect")),
-                        ("ru", l.t("Русский", "Russian")),
-                        ("en", "English"),
-                    ],
-                ),
+                Menu::Language => {
+                    let mut languages = speech_languages(l);
+                    languages.push(("auto", l.t("Автоопределение", "Auto-detect")));
+                    (
+                        l.t("Язык речи", "Speech language"),
+                        checked_languages(prefs),
+                        languages,
+                    )
+                }
                 Menu::Insertion => (
                     l.t("Вставка диктовки", "Dictation insertion"),
                     prefs["dictationInsertion"].as_str().unwrap_or("instant"),
@@ -157,7 +270,19 @@ impl Resona {
         let open = panel.menu == Some(menu);
         let trigger = panel.menu_trigger(menu, cx);
         let detail = match menu {
-            Menu::Language | Menu::Cloud => "",
+            Menu::Cloud => "",
+            Menu::Language if model == Tinyasr => l.t(
+                "TinyASR поддерживает русский, английский и украинский.",
+                "TinyASR supports Russian, English and Ukrainian.",
+            ),
+            Menu::Language if value.contains(',') => l.t(
+                "Список моделей учитывает все выбранные языки. При распознавании язык определяется автоматически.",
+                "Models support all selected languages. The spoken language is detected automatically.",
+            ),
+            Menu::Language => l.t(
+                "Выберите языки диктовки, встреч и заметок.",
+                "Choose languages for dictation, meetings and notes.",
+            ),
             Menu::Insertion => l.t(
                 "Как вставлять готовый текст в приложение.",
                 "How to insert the finished text into an app.",
@@ -194,8 +319,37 @@ impl Resona {
             }
             _ => l.t("На устройстве", "On device"),
         };
-        let selected = items.iter().position(|(id, _)| *id == value);
-        let label = selected.map_or(l.t("Выберите модель", "Choose a model"), |i| items[i].1);
+        let multiple = menu == Menu::Language;
+        let checked = |key: &str| {
+            if multiple {
+                language_selected(value, key)
+            } else {
+                key == value
+            }
+        };
+        let selected = items.iter().position(|(id, _)| checked(id));
+        let label: SharedString = if multiple {
+            items
+                .iter()
+                .filter_map(|(id, title)| checked(id).then_some(*title))
+                .collect::<Vec<_>>()
+                .join(", ")
+                .into()
+        } else {
+            match selected {
+                Some(i) => items[i].1,
+                // A manual selection may be outside the recommendations after
+                // switching the interface language with auto-detection enabled.
+                None if matches!(menu, Menu::Meeting | Menu::Dictation) => name(model),
+                None => l.t("Выберите модель", "Choose a model"),
+            }
+            .into()
+        };
+        let summary = if multiple {
+            language_summary(value, &label)
+        } else {
+            label.clone()
+        };
         let key_items = items.clone();
         let mut picker = div()
             .flex()
@@ -222,7 +376,7 @@ impl Resona {
                     .map(|field| self.setting_field(field))
                     .when(open, |d| d.bg(p.field_hover()))
                     .hover(|s| s.bg(p.field_hover()))
-                    .child(div().min_w_0().truncate().child(label))
+                    .child(div().min_w_0().truncate().child(summary))
                     .child(crate::picker::chevron(open, p.muted))
                     .on_click(cx.listener(move |app, event: &ClickEvent, win, cx| {
                         if matches!(event, ClickEvent::Keyboard(_)) {
@@ -248,7 +402,7 @@ impl Resona {
             });
             let model_picker = matches!(menu, Menu::Meeting | Menu::Dictation);
             let options = crate::picker::option_list()
-                .id("voice-options")
+                .id(("voice-options", menu as usize))
                 .role(Role::ListBox)
                 .aria_label(heading)
                 .occlude()
@@ -256,7 +410,13 @@ impl Resona {
                 .shadow(p.floating_shadow())
                 .p(px(4.))
                 .rounded(px(13.))
-                .w(px(if model_picker { 362. } else { 208. }))
+                .w(px(if model_picker {
+                    362.
+                } else if multiple {
+                    232.
+                } else {
+                    208.
+                }))
                 .on_mouse_down_out(cx.listener(move |app, e: &MouseDownEvent, _, cx| {
                     if !trigger_bounds
                         .get()
@@ -268,23 +428,11 @@ impl Resona {
                     }
                 }))
                 .children(items.into_iter().enumerate().map(|(index, (key, title))| {
-                    let selected = key == value;
+                    let selected = checked(key);
+                    let last = multiple && key == value && key != "auto";
+                    let alternative = (multiple && !model.supports_language(key))
+                        .then(|| l.t("Другая модель", "Different model"));
                     let active = index == panel.menu_cursor.index;
-                    let rating = key.parse().ok().map(|id| model_rating(id, prefs, l));
-                    let size = self
-                        .models
-                        .available()
-                        .iter()
-                        .find(|m| m.id.as_str() == key && !m.installed)
-                        .map(|m| {
-                            if m.detached {
-                                l.t("Из Resona", "From Resona").to_owned()
-                            } else if let Some(active) = self.models.transfer(m.id) {
-                                format!("{}%", active.job.percent())
-                            } else {
-                                model_size(m.bytes, l)
-                            }
-                        });
                     let option = p
                         .menu_item(("voice-option", index), title)
                         .aria_selected(selected)
@@ -294,71 +442,52 @@ impl Resona {
                         .px(px(9.))
                         .min_w_0()
                         .flex_none()
-                        .min_h(px(if model_picker { 56. } else { 34. }))
-                        .py(px(if model_picker { 8. } else { 4. }))
                         .when(selected, |el| el.bg(p.active))
-                        .when(active, |el| el.aria_active_descendant().bg(p.menu_hover()));
-                    let option =
-                        option.when_some(rating.clone(), |d, detail| d.aria_description(detail));
-                    rows.row(option, move |option| {
-                        let option = if let Some(detail) = &rating {
-                            option.child(
-                                div()
-                                    .min_w_0()
-                                    .flex_1()
-                                    .flex()
-                                    .flex_col()
-                                    .child(
-                                        div()
-                                            .flex()
-                                            .items_center()
-                                            .justify_between()
-                                            .gap(px(6.))
-                                            .child(div().min_w_0().child(title))
-                                            .when_some(size.clone(), |r, n| {
-                                                r.child(
-                                                    div()
-                                                        .flex_none()
-                                                        .whitespace_nowrap()
-                                                        .text_color(p.muted)
-                                                        .text_size(px(12.))
-                                                        .child(n),
-                                                )
-                                            }),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_size(px(12.))
-                                            .line_height(px(18.))
-                                            .text_color(p.muted)
-                                            .child(detail.clone()),
-                                    ),
-                            )
-                        } else {
-                            option.child(div().flex_1().min_w_0().child(title))
-                        };
-                        option.when(selected, |el| {
-                            el.child(
-                                icon(include_bytes!("../../../art/Check.svg"), 14.).flex_none(),
-                            )
+                        .when(last, |el| {
+                            el.cursor_default().opacity(0.7).aria_description(l.t(
+                                "Выберите хотя бы один язык.",
+                                "Select at least one language.",
+                            ))
                         })
-                    })
+                        .when_some(alternative, |el, hint| el.aria_description(hint))
+                        .when(active, |el| el.aria_active_descendant().bg(p.menu_hover()));
+                    if model_picker && let Ok(id) = key.parse() {
+                        self.model_picker_row(&mut rows, option, id, kind, prefs, selected)
+                    } else {
+                        rows.row(option.min_h(px(34.)).py(px(4.)), move |option| {
+                            option
+                                .child(div().flex_1().min_w_0().child(title))
+                                .when_some(alternative, |option, hint| {
+                                    option.child(
+                                        div().text_size(px(12.)).text_color(p.muted).child(hint),
+                                    )
+                                })
+                                .when(selected, |el| {
+                                    el.child(
+                                        icon(include_bytes!("../../../art/Check.svg"), 14.)
+                                            .flex_none(),
+                                    )
+                                })
+                        })
+                    }
                     .on_mouse_down(MouseButton::Left, |_, win, cx| {
                         win.prevent_default();
                         cx.stop_propagation();
                     })
                     .on_click(cx.listener(move |app, _, win, cx| {
-                        app.models.panel.close_menu(win, cx);
-                        app.voice_choose(menu, key, cx);
+                        app.activate_voice_option(menu, index, key, win, cx);
                     }))
                 }));
-            picker = picker.child(
-                panel
-                    .menu_cursor
-                    .panel(options, p.ink)
-                    .key(("voice-options", menu as usize))
-                    .exit_rows(rows),
-            );
+            let menu_panel = panel.menu_cursor.panel(options, p.ink);
+            picker = picker.child(if multiple {
+                menu_panel.align_right().immediate()
+            } else if model_picker {
+                // A dismissed model list must not be replayed over a language
+                // list opened on the next frame.
+                menu_panel.immediate()
+            } else {
+                menu_panel.exit_rows(rows)
+            });
         }
         let row = if detail.is_empty() {
             row().child(heading)
@@ -638,6 +767,7 @@ impl Resona {
             let id = match id {
                 Silero => "silero-actions",
                 Sortformer => "sortformer-actions",
+                Tinyasr => "tinyasr-actions",
                 _ => "voice-actions",
             };
             block = block.child(self.appearance.observe(id, controls));
@@ -715,7 +845,10 @@ impl Resona {
         let mut local = self.display_group();
         let mut features = self.display_group();
         let mut catalog = native_models(l);
-        catalog[..6].sort_by_key(|(id, _, _)| {
+        let dictation = model_choices(&prefs, Kind::Dictation);
+        let meeting = model_choices(&prefs, Kind::Meeting);
+        let speech = catalog.partition_point(|(id, _, _)| !matches!(id, Silero | Sortformer));
+        catalog[..speech].sort_by_key(|(id, _, _)| {
             !self
                 .models
                 .available()
@@ -724,7 +857,11 @@ impl Resona {
         });
         for (id, title, desc) in catalog {
             if let Some(&info) = self.models.available().iter().find(|m| m.id == id)
-                && (id != Gigaam || info.installed || info.detached)
+                && (info.installed
+                    || self.models.transfer(id).is_some()
+                    || matches!(id, Silero | Sortformer)
+                    || dictation.contains(&id)
+                    || meeting.contains(&id))
             {
                 let item = self.voice_local(info, title, desc, cx);
                 if matches!(id, Silero | Sortformer) {
@@ -754,6 +891,8 @@ impl Resona {
             )
             .child(
                 self.settings_section(l.t("Модели речи", "Speech models"), None)
+                    .id("voice-speech-models")
+                    .anchor_scroll(Some(self.model_anchor()))
                     .child(models),
             )
             .child(

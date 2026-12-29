@@ -43,6 +43,10 @@ impl ModelStore {
         let mut imported = vec![];
         for spec in catalog {
             check(cancel)?;
+            // Only weights distributed by the legacy Electron catalog.
+            if matches!(spec.id, ModelId::Tinyasr | ModelId::CohereNano) {
+                continue;
+            }
             if !matches!(
                 Path::new(&spec.filename)
                     .components()

@@ -160,7 +160,7 @@ impl Resona {
             } else {
                 let title = topic["customType"]
                     .as_str()
-                    .unwrap_or_else(|| type_label(&key, l == Language::Ru, true));
+                    .unwrap_or_else(|| l.object_type(&key, true));
                 options.push((key, title.to_owned(), 1));
             }
         }
@@ -213,7 +213,7 @@ impl Resona {
         let title = string(&topic["title"]).to_owned();
         let kind = topic["customType"]
             .as_str()
-            .unwrap_or_else(|| type_label(string(&topic["type"]), l == Language::Ru, false));
+            .unwrap_or_else(|| l.object_type(string(&topic["type"]), false));
         let suffix = if topic["existingId"].is_string() {
             format!("{} · {kind}", l.t("Связать", "Link"))
         } else {

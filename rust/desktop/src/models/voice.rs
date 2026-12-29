@@ -3,11 +3,12 @@ use crate::{
     Language, Page, Resona,
     picker::{Cursor, Intent},
     settings::Tab,
-    speech::{Job, model_choices, model_rating, probe::Probe, selected},
+    speech::{Job, checked_languages, model_choices, model_rating, probe::Probe, selected},
     style::icon,
 };
 use gpui::{prelude::*, *};
 use resona_audio::Kind;
+use resona_library::SPEECH_LANGUAGES as LANGUAGES;
 use serde_json::{Value, json};
 use std::{cell::OnceCell, sync::Arc};
 mod controls;
@@ -23,6 +24,8 @@ pub(super) struct Panel {
     #[cfg(all(windows, target_arch = "x86_64"))]
     cuda: cuda::Pack,
     menu: Option<Menu>,
+    scroll: ScrollHandle,
+    model_anchor: OnceCell<ScrollAnchor>,
     menu_triggers: [OnceCell<FocusHandle>; 6],
     menu_cursor: Cursor,
     confirm: Option<Change>,
@@ -49,6 +52,27 @@ enum Menu {
     Reminder,
 }
 
+fn language_selected(selection: &str, language: &str) -> bool {
+    selection.split(',').any(|code| code == language)
+}
+
+fn toggle_language(selection: &str, language: &str) -> Option<String> {
+    if language == "auto" {
+        return Some("auto".into());
+    }
+    // Keep the canonical order used by existing settings, regardless of click order.
+    let next: Vec<_> = LANGUAGES
+        .into_iter()
+        .filter(|&code| language_selected(selection, code) != (code == language))
+        .collect();
+    (!next.is_empty()).then(|| next.join(","))
+}
+
+fn voice_model_supported(id: ModelId, kind: Kind, prefs: &Value) -> bool {
+    let language = crate::speech::speech_languages(prefs);
+    id.supports(kind) && id.supports_language(language)
+}
+
 impl Panel {
     fn menu_trigger(&self, menu: Menu, cx: &App) -> &FocusHandle {
         self.menu_triggers[menu as usize].get_or_init(|| cx.focus_handle().tab_stop(true))
@@ -58,7 +82,9 @@ impl Panel {
         self.menu_cursor
             .scroll
             .scroll_to_item(self.menu_cursor.index);
-        self.confirm = None;
+        if self.menu != Some(kind) {
+            self.confirm = None;
+        }
         self.menu = Some(kind);
     }
 
@@ -79,36 +105,82 @@ enum Change {
     Remove(ModelInfo),
 }
 
-fn language_patch(prefs: &Value, language: &str, ui: &str, inventory: &[ModelInfo]) -> Value {
+fn language_patch(
+    prefs: &Value,
+    kind: Kind,
+    language: &str,
+    ui: &str,
+    inventory: &[ModelInfo],
+) -> Value {
+    let key = if kind == Kind::Dictation {
+        "dictation"
+    } else {
+        "meeting"
+    };
     let mut patch = json!({"language":language});
-    for (kind, key) in [(Kind::Dictation, "dictation"), (Kind::Meeting, "meeting")] {
-        let current = selected(prefs, kind);
-        let id = if current == ModelId::Gigaam && language == "en" {
-            if kind == Kind::Dictation {
-                ModelId::Parakeet
-            } else {
-                model_choices(&patch, kind)
-                    .into_iter()
-                    .find(|&id| inventory.iter().any(|m| m.id == id && m.installed))
-                    .unwrap_or(ModelId::WhisperTurbo)
-            }
-        } else {
-            current.for_language(
-                kind,
-                prefs[format!("{key}Chosen")] == true,
-                language,
-                ui,
-                inventory,
-            )
-        };
-        if id != current {
-            patch[key] = id.as_str().into();
-        }
+    if !prefs["tinyasrLanguages"].is_null() {
+        patch["tinyasrLanguages"] = "inherit".into();
+    }
+    let current = selected(prefs, kind);
+    let id = current.for_language(
+        kind,
+        prefs[format!("{key}Chosen")] == true || current == ModelId::Tinyasr,
+        language,
+        ui,
+        inventory,
+    );
+    if id != current {
+        patch[key] = id.as_str().into();
     }
     patch
 }
 
 impl Resona {
+    pub(crate) fn voice_scroll(&self) -> ScrollHandle {
+        self.models.panel.scroll.clone()
+    }
+
+    fn model_anchor(&self) -> ScrollAnchor {
+        self.models
+            .panel
+            .model_anchor
+            .get_or_init(|| ScrollAnchor::for_handle(self.voice_scroll()))
+            .clone()
+    }
+
+    pub(crate) fn open_dictation_models(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        self.close_help(win, cx);
+        if self.error.as_deref() == Some(crate::media::missing_model_message(self.lang)) {
+            self.error = None;
+        }
+        self.open_settings(Tab::Voice, cx);
+        if self.page != Page::Settings || self.settings_tab != Tab::Voice {
+            return;
+        }
+        self.model_anchor().scroll_to(win, cx);
+        if !self.models.missing_dictation_model
+            || self
+                .models
+                .loading
+                .iter()
+                .any(|t| t.choose.contains(&Kind::Dictation))
+            || self.models.panel.confirm.is_some()
+        {
+            return;
+        }
+        let prefs = self.voice_values();
+        let selected = selected(&prefs, Kind::Dictation);
+        let index = model_choices(&prefs, Kind::Dictation)
+            .iter()
+            .position(|id| *id == selected)
+            .unwrap_or_default();
+        let panel = &mut self.models.panel;
+        panel.menu_trigger(Menu::Dictation, cx).focus(win, cx);
+        panel.menu_cursor.reset(index);
+        panel.open_menu(Menu::Dictation);
+        cx.notify();
+    }
+
     pub(crate) fn staged_meeting_keys(&self) -> Option<&Value> {
         self.models.panel.draft.get("meetingKeys")
     }
@@ -134,14 +206,14 @@ impl Resona {
     }
 
     fn voice_values(&self) -> Value {
-        let mut prefs = json!({});
+        let mut prefs = json!({"uiLanguage":self.lang.code()});
         for key in [
             "language",
-            "uiLanguage",
             "meeting",
             "dictation",
             "meetingChosen",
             "dictationChosen",
+            "tinyasrLanguages",
             "dictationInsertion",
             "cloudModel",
             "quietMinutes",
@@ -183,6 +255,22 @@ impl Resona {
 
     pub(crate) fn voice_patch(&self, cx: &App) -> Result<Value, &'static str> {
         let prefs = self.profile.library.settings();
+        // A language change may suggest an uninstalled local model. Keep the
+        // current working configuration until the user finishes the download.
+        for key in ["dictation", "meeting"] {
+            if let Some(id) = self.models.panel.draft[key].as_str()
+                && self
+                    .models
+                    .available()
+                    .iter()
+                    .any(|m| m.id.as_str() == id && !m.installed)
+            {
+                return Err(self.lang.t(
+                    "Скачайте предложенную модель или выберите установленную.",
+                    "Download the suggested model or choose an installed one.",
+                ));
+            }
+        }
         if self.voice_value("meeting") == "openai" {
             let key = self.provider_key("openai", cx);
             if key.is_empty()
@@ -209,6 +297,7 @@ impl Resona {
     }
 
     pub(crate) fn voice_saved(&mut self, cx: &mut Context<Self>) {
+        self.check_dictation_hint();
         if self.models.panel.draft.get("quietMinutes").is_some() {
             self.update_reminder_minutes();
         }
@@ -264,10 +353,16 @@ impl Resona {
         } else {
             "meeting"
         };
-        if !id.supports(kind) || id == ModelId::Gigaam {
+        if id == ModelId::Gigaam || !voice_model_supported(id, kind, &self.voice_values()) {
             return;
         }
-        self.stage_voice(json!({(key):id.as_str(),(format!("{key}Chosen")):true}), cx);
+        let mut patch = json!({(key):id.as_str(),(format!("{key}Chosen")):true});
+        // A model switch must not resurrect or drop a legacy Telegram preset.
+        if kind == Kind::Dictation && !self.voice_value("tinyasrLanguages").is_null() {
+            patch["language"] = crate::speech::speech_languages(&self.voice_values()).into();
+            patch["tinyasrLanguages"] = "inherit".into();
+        }
+        self.stage_voice(patch, cx);
     }
 
     fn voice_menu_key(
@@ -292,9 +387,8 @@ impl Resona {
         match panel.menu_cursor.key(event, &labels, initial, open) {
             Intent::Preview => panel.open_menu(kind),
             Intent::Choose(index) => {
-                panel.close_menu(win, cx);
                 if let Some(&(value, _)) = items.get(index) {
-                    self.voice_choose(kind, value, cx);
+                    self.activate_voice_option(kind, index, value, win, cx);
                 }
             }
             Intent::Close => {
@@ -312,14 +406,71 @@ impl Resona {
         cx.notify();
     }
 
+    fn activate_voice_option(
+        &mut self,
+        menu: Menu,
+        index: usize,
+        value: &'static str,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if menu != Menu::Language {
+            self.models.panel.close_menu(win, cx);
+        }
+        self.voice_choose(menu, value, cx);
+        if menu == Menu::Language {
+            let cursor = &mut self.models.panel.menu_cursor;
+            cursor.index = index;
+            cursor.scroll.scroll_to_item(cursor.index);
+        }
+    }
+
     fn voice_choose(&mut self, menu: Menu, value: &'static str, cx: &mut Context<Self>) {
-        self.models.panel.menu = None;
+        if menu != Menu::Language {
+            self.models.panel.menu = None;
+        }
         self.models.panel.confirm = None;
         self.models.panel.report = None;
         let prefs = self.voice_values();
         let patch = match menu {
             Menu::Language => {
-                language_patch(&prefs, value, self.lang.code(), self.models.available())
+                let Some(language) = toggle_language(checked_languages(&prefs), value) else {
+                    return;
+                };
+                let mut patch = json!({});
+                let mut confirm = None;
+                let available = self.models.available();
+                for (kind, key) in [(Kind::Dictation, "dictation"), (Kind::Meeting, "meeting")] {
+                    let change =
+                        language_patch(&prefs, kind, &language, self.lang.code(), available);
+                    patch
+                        .as_object_mut()
+                        .unwrap()
+                        .extend(change.as_object().unwrap().clone());
+                    let previous = selected(self.profile.library.settings(), kind);
+                    let current = selected(&prefs, kind);
+                    if current != previous
+                        && previous.supports_language(&language)
+                        && available.iter().any(|m| m.id == current && !m.installed)
+                        && available.iter().any(|m| m.id == previous && m.installed)
+                    {
+                        patch[key] = previous.as_str().into();
+                    }
+                    let id = patch[key]
+                        .as_str()
+                        .and_then(|s| s.parse().ok())
+                        .unwrap_or(current);
+                    if confirm.is_none()
+                        && available
+                            .iter()
+                            .any(|m| m.id == id && !m.installed && !m.detached)
+                        && self.models.transfer(id).is_none()
+                    {
+                        confirm = Some(Change::Download(kind, id));
+                    }
+                }
+                self.models.panel.confirm = confirm;
+                patch
             }
             Menu::Insertion => json!({"dictationInsertion":value}),
             Menu::Cloud => json!({"cloudModel":value}),
@@ -333,6 +484,9 @@ impl Resona {
                 let Ok(id) = value.parse::<ModelId>() else {
                     return;
                 };
+                if !voice_model_supported(id, kind, &prefs) {
+                    return;
+                }
                 if let Some(info) = self
                     .models
                     .available()
@@ -474,10 +628,21 @@ impl Resona {
 
 #[cfg(test)]
 mod tests {
-    use super::{ModelId::*, ModelInfo, language_patch};
+    use super::{Kind, ModelId::*, ModelInfo, language_patch, toggle_language};
     use serde_json::json;
+
     #[test]
-    fn speech_language_replaces_legacy_only_and_keeps_chosen_and_working_models() {
+    fn dictation_toggles_preserve_canonical_order_and_one_language() {
+        assert_eq!(toggle_language("auto", "uk").as_deref(), Some("uk"));
+        assert!(toggle_language("uk", "uk").is_none());
+        assert_eq!(toggle_language("uk", "en").as_deref(), Some("en,uk"));
+        assert_eq!(toggle_language("en,uk", "ru").as_deref(), Some("ru,en,uk"));
+        assert_eq!(toggle_language("ru,en,uk", "uk").as_deref(), Some("ru,en"));
+        assert_eq!(toggle_language("ru,en", "auto").as_deref(), Some("auto"));
+    }
+
+    #[test]
+    fn speech_language_keeps_compatible_choices_and_prefers_installed_replacements() {
         let installed = [Gigaam4, Whisper].map(|id| ModelInfo {
             id,
             bytes: 1,
@@ -487,17 +652,38 @@ mod tests {
         });
         let prefs = json!({"meeting":"gigaam","dictation":"gigaam","meetingChosen":true,"dictationChosen":true});
         assert_eq!(
-            language_patch(&prefs, "en", "ru", &installed),
-            json!({"language":"en","meeting":"gigaam4","dictation":"parakeet"})
+            language_patch(&prefs, Kind::Meeting, "en", "ru", &installed),
+            json!({"language":"en","meeting":"gigaam4"})
+        );
+        assert_eq!(
+            language_patch(&prefs, Kind::Dictation, "en", "ru", &[]),
+            json!({"language":"en","dictation":"parakeet"})
+        );
+        let prefs = json!({"meeting":"gigaam4","dictation":"parakeet","meetingChosen":true,"dictationChosen":true});
+        assert_eq!(
+            language_patch(&prefs, Kind::Dictation, "zh", "ru", &installed),
+            json!({"language":"zh","dictation":"cohereNano"})
+        );
+        let prefs = json!({"meeting":"gigaam4","dictation":"tinyasr","tinyasrLanguages":"ru,en"});
+        for language in ["uk", "zh", "es", "pt"] {
+            assert_eq!(
+                language_patch(&prefs, Kind::Meeting, language, "ru", &installed),
+                json!({"language":language,"meeting":"whisper","tinyasrLanguages":"inherit"})
+            );
+        }
+        let prefs = json!({"meeting":"openai","dictation":"parakeet","dictationChosen":true});
+        assert_eq!(
+            language_patch(&prefs, Kind::Dictation, "es,pt", "ru", &installed),
+            json!({"language":"es,pt"})
         );
         let prefs = json!({"meeting":"openai","dictation":"gigaam4"});
         assert_eq!(
-            language_patch(&prefs, "en", "ru", &installed),
+            language_patch(&prefs, Kind::Meeting, "en", "ru", &installed),
             json!({"language":"en"})
         );
         let prefs = json!({"meeting":"whisper","dictation":"parakeet","dictationChosen":true});
         assert_eq!(
-            language_patch(&prefs, "auto", "ru", &installed),
+            language_patch(&prefs, Kind::Meeting, "auto", "ru", &installed),
             json!({"language":"auto","meeting":"gigaam4"})
         );
     }

@@ -119,7 +119,7 @@ export function cargoNotices(root, platforms = targets) {
     const pkgs = new Map(metadata.packages.map(p => [p.id, p]))
     // Both clients use the same CLI crate. Include normal transitive edges,
     // leaving test/build-only tools outside of the packaged runtime inventory.
-    const active = new Set(metadata.packages.filter(p => ['resona','resona-cli'].includes(p.name)).map(p => p.id))
+    const active = new Set(metadata.packages.filter(p => ['resona','resona-cli','resona-tinyasr'].includes(p.name)).map(p => p.id))
     for (const id of active) {
       for (const dep of graph.get(id)) if (dep.dep_kinds.some(k => k.kind === null)) active.add(dep.pkg)
     }

@@ -28,15 +28,18 @@ def verify_arm64_executable(app, name):
 
 
 def verify(version, platform, archive=None):
-    require(re.fullmatch(r"\d+\.\d+\.\d+", version), "Unexpected GPUI version")
+    require(re.fullmatch(r"\d+\.\d+\.\d+(?:-beta\.[1-9]\d*)?", version), "Unexpected GPUI version")
+    test = "-beta." in version
     require(platform in ("mac-arm64", "win-x64"), "Unsupported platform")
     mac = platform == "mac-arm64"
     source = Path("releases", f"v{version}.md").read_text(encoding="utf-8")
-    bundle = "Resona.app/Contents/"
+    product = "Resona Test GPUI" if test else "Resona"
+    bundle = f"{product}.app/Contents/"
     assets = bundle + "Resources/" if mac else ""
     target = "darwin-arm64-metal" if mac else "win32-x64-cpu-vulkan"
     pins = json.loads(Path("rust/crates/audio/src/speech/bundles.json").read_bytes())[target]
-    with zipfile.ZipFile(archive or f"release/Resona-{version}-{platform}.zip") as z:
+    prefix = "Resona-Test" if test else "Resona"
+    with zipfile.ZipFile(archive or f"release/{prefix}-{version}-{platform}.zip") as z:
         seen = set()
         for item in z.infolist():
             name = item.filename
@@ -64,13 +67,13 @@ def verify(version, platform, archive=None):
         if mac:
             info = plistlib.loads(z.read(bundle + "Info.plist"))
             for key, value in {
-                "CFBundleIdentifier": "run.devos.resona",
-                "CFBundleExecutable": "Resona",
+                "CFBundleIdentifier": "run.devos.resona.test.gpui" if test else "run.devos.resona",
+                "CFBundleExecutable": product,
                 "CFBundleShortVersionString": version.split("-")[0],
                 "ResonaVersion": version,
             }.items():
                 require(info[key] == value, key)
-            for name in (info["CFBundleExecutable"], "resona-cli", "resona-read"):
+            for name in (info["CFBundleExecutable"], "resona-cli", "resona-read", "resona-tinyasr"):
                 file = bundle + "MacOS/" + name
                 require(z.getinfo(file).external_attr >> 16 & 0o111, file)
                 with z.open(file) as app:
@@ -80,11 +83,11 @@ def verify(version, platform, archive=None):
         else:
             build = json.loads(z.read("build.json"))
             for key, value in {
-                "configuration": "release", "channel": "Stable", "version": version,
+                "configuration": "release", "channel": "Test" if test else "Stable", "version": version,
                 "notes": digest(notes).upper(), "executable": digest(z.read("resona.exe")).upper(),
             }.items():
                 require(build[key] == value, key)
-            for name in ("resona.exe", "resona-cli.exe", "resona-read.exe",
+            for name in ("resona.exe", "resona-cli.exe", "resona-read.exe", "resona-tinyasr.exe",
                          "bin/capture.exe", "bin/keys.exe", "bin/ffmpeg.exe", "bin/resona_window.dll"):
                 with z.open(name) as app:
                     header = app.read(64)

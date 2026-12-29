@@ -504,7 +504,8 @@ fn verify(root: &Entity<Resona>, win: &mut Window, cx: &mut App) -> Result<()> {
         let mut meeting = resona_library::Entry::new("meeting", "Release review");
         meeting.notes = "Final revision".into();
         meeting.created_at = crate::calendar::midnight(&tz, app.calendar.day) + 32_400_000;
-        meeting.duration = 45. * 60_000.;
+        // Cross the 10:00 grid line well below the title and time.
+        meeting.duration = 85. * 60_000.;
         meeting.status = "ready".into();
         app.profile.library.put(meeting)?;
         app.calendar.picker = None;
@@ -629,6 +630,27 @@ async fn check_tiles(
     #[cfg(feature = "dock-filter")]
     {
         use crate::appearance::HINT_FRAME;
+        // Start a fresh hover after the color matrix has settled. The final
+        // capture may already have consumed the tooltip's first paint.
+        window.update(cx, |_, win, cx| -> Result<()> {
+            let target = root
+                .read(cx)
+                .appearance
+                .observed_bounds("calendar-marks", 1)
+                .context("missing all-day note")?
+                .center();
+            for position in [gpui::point(px(2.), px(2.)), target] {
+                win.dispatch_event(
+                    gpui::PlatformInput::MouseMove(gpui::MouseMoveEvent {
+                        position,
+                        ..Default::default()
+                    }),
+                    cx,
+                );
+                win.draw(cx).clear(cx);
+            }
+            Ok(())
+        })??;
         HINT_FRAME.take();
         for _ in 0..100 {
             cx.background_executor()
@@ -717,6 +739,19 @@ fn tile_matrix(root: &Entity<Resona>, win: &mut Window, cx: &mut App) -> Result<
                     .appearance
                     .observed_bounds("calendar-meeting", 0)
                     .context("missing meeting")?;
+                let event = app
+                    .appearance
+                    .observed_bounds("calendar-titled-event", 0)
+                    .context("calendar event lost its title")?;
+                if mode == "week" {
+                    ensure!(
+                        meeting.size.width >= px(19.)
+                            && meeting.size.width < px(24.)
+                            && event.size.width >= px(48.)
+                            && event.right() < meeting.left(),
+                        "event {event:?} recording {meeting:?}"
+                    );
+                }
                 let capture =
                     |position, state: &str, win: &mut Window, cx: &mut App| -> Result<_> {
                         win.dispatch_event(
@@ -746,6 +781,24 @@ fn tile_matrix(root: &Entity<Resona>, win: &mut Window, cx: &mut App) -> Result<
                 for (name, bounds) in [("meeting", meeting), ("summary", marks[1])] {
                     let hover = capture(bounds.center(), name, win, cx)?;
                     let scale = win.scale_factor();
+                    #[cfg(feature = "dock-filter")]
+                    if glass && name == "meeting" {
+                        let grid = f32::from(bounds.top()) + crate::calendar::HOUR;
+                        let contrast = |image: &image::RgbaImage, x: gpui::Pixels| {
+                            let x = (f32::from(x) * scale) as u32;
+                            let rows = ((grid - 4.) * scale) as u32..((grid + 4.) * scale) as u32;
+                            let samples = rows.map(|y| image.get_pixel(x, y)[0]);
+                            samples.clone().max().unwrap() - samples.min().unwrap()
+                        };
+                        for frame in [&idle, &hover] {
+                            let outside = contrast(frame, bounds.left() - px(2.));
+                            let inside = contrast(frame, bounds.center().x);
+                            ensure!(
+                                outside > 6 && inside < 5,
+                                "grid through {mode} {theme} meeting: outside={outside}, inside={inside}"
+                            );
+                        }
+                    }
                     let x = (f32::from(bounds.left() + px(3.)) * scale) as u32;
                     let y = (f32::from(bounds.center().y) * scale) as u32;
                     let a = idle.get_pixel(x, y).0;
@@ -757,8 +810,9 @@ fn tile_matrix(root: &Entity<Resona>, win: &mut Window, cx: &mut App) -> Result<
                         (7..=24).contains(&strength),
                         "wrong hover direction or contrast for {name}"
                     );
+                    let translucent = glass && (name == "summary" || cfg!(feature = "dock-filter"));
                     ensure!(
-                        (a[3] < 255 && b[3] < 255) == glass,
+                        (a[3] < 255 && b[3] < 255) == translucent,
                         "wrong opacity for {name}"
                     );
                 }

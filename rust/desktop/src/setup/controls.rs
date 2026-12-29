@@ -271,7 +271,11 @@ impl Resona {
         let active = self.guide.picker_cursor.index.min(items.len() - 1);
         let mut rows = crate::picker::ExitRows::default();
         let options = crate::picker::option_list()
-            .w(px(if menu == Menu::Microphone { 320. } else { 248. }))
+            .w(px(match menu {
+                Menu::Microphone => 320.,
+                Menu::Meeting => 248.,
+                Menu::Dictation => 362.,
+            }))
             .p(px(4.))
             .bg(p.card)
             .occlude()
@@ -300,7 +304,6 @@ impl Resona {
                             .flex_none()
                             .w_full()
                             .min_w_0()
-                            .h(px(32.))
                             .aria_selected(Some(index) == selected)
                             .px(px(8.))
                             .justify_between()
@@ -308,7 +311,19 @@ impl Resona {
                                 d.aria_active_descendant().bg(p.menu_hover())
                             })
                             .map(|option| {
-                                rows.row(option, move |option| {
+                                if menu == Menu::Dictation
+                                    && let Ok(model) = id.parse()
+                                {
+                                    return self.model_picker_row(
+                                        &mut rows,
+                                        option,
+                                        model,
+                                        Kind::Dictation,
+                                        self.profile.library.settings(),
+                                        Some(index) == selected,
+                                    );
+                                }
+                                rows.row(option.h(px(32.)), move |option| {
                                     option
                                         .child(
                                             div().flex_1().min_w_0().truncate().child(name.clone()),
@@ -357,10 +372,10 @@ impl Resona {
             Goal::Meeting => l.t("Звук встреч", "Meeting audio"),
             _ => l.t("Настроить по шагам", "Step-by-step setup"),
         };
-        let count = match l {
-            Language::Ru => format!("· Шаг {} из {}", index + 1, steps.len()),
-            Language::En => format!("· Step {} of {}", index + 1, steps.len()),
-        };
+        let count = l
+            .t("· Шаг {current} из {total}", "· Step {current} of {total}")
+            .replace("{current}", &(index + 1).to_string())
+            .replace("{total}", &steps.len().to_string());
         let can_go_back = !self.guide.pending() && !self.is_dictating();
         let header = div()
             .flex()

@@ -1,18 +1,48 @@
 use crate::{Phase, Resona, profile::PRODUCT};
 use gpui::{prelude::*, *};
 use resona_platform::{Panel, Surface, present};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 mod geometry;
 #[cfg(all(test, windows, feature = "gpu-probe"))]
 mod render_test;
+
+#[cfg(not(test))]
+use resona_platform::Reminder;
+
+// Keep native banners off the user's desktop in the hidden GPUI fixtures.
+#[cfg(test)]
+pub(crate) struct Reminder {
+    pub(crate) body: String,
+    pub(crate) activate: Box<dyn Fn()>,
+}
+
+#[cfg(test)]
+impl Reminder {
+    fn show(_: &str, _: &str, body: &str, activate: impl Fn() + 'static) -> Result<Self, ()> {
+        Ok(Self {
+            body: body.into(),
+            activate: Box::new(activate),
+        })
+    }
+
+    fn dictation_model(
+        app: &str,
+        title: &str,
+        body: &str,
+        activate: impl Fn() + 'static,
+    ) -> Result<Self, ()> {
+        Self::show(app, title, body, activate)
+    }
+}
 
 pub struct Windows {
     library: AnyWindowHandle,
     mini: Option<AnyWindowHandle>,
     opening: bool,
     temporary: bool,
-    reminder: Option<(resona_platform::Reminder, Task<()>)>,
+    reminder: Option<(Reminder, Task<()>)>,
     reminder_generation: u64,
+    model_notice: Option<(Reminder, Task<()>, Instant)>,
     #[cfg(windows)]
     tray_notice: Option<(resona_platform::Reminder, Task<()>)>,
     quitting: bool,
@@ -27,6 +57,16 @@ pub struct Windows {
 }
 
 impl Windows {
+    #[cfg(test)]
+    pub(crate) fn model_notification(&self) -> Option<&Reminder> {
+        self.model_notice.as_ref().map(|(notice, ..)| notice)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn quiet_notification(&self) -> Option<&Reminder> {
+        self.reminder.as_ref().map(|(notice, ..)| notice)
+    }
+
     #[cfg(all(
         debug_assertions,
         target_os = "macos",
@@ -59,6 +99,7 @@ impl Windows {
             temporary: false,
             reminder: None,
             reminder_generation: 0,
+            model_notice: None,
             #[cfg(windows)]
             tray_notice: None,
             quitting: false,
@@ -166,6 +207,54 @@ impl Resona {
         self.windows.tray_notice = Some((notice, task));
     }
 
+    pub(crate) fn clear_model_notice(&mut self) {
+        self.windows.model_notice = None;
+    }
+
+    pub(crate) fn show_model_notice(&mut self, message: &str, cx: &mut Context<Self>) {
+        if self.windows.quitting
+            || self
+                .windows
+                .model_notice
+                .as_ref()
+                .is_some_and(|(_, _, shown)| shown.elapsed() < Duration::from_secs(5))
+        {
+            return;
+        }
+        self.clear_model_notice();
+        let (send, action) = async_channel::bounded(1);
+        let Ok(notice) = Reminder::dictation_model(
+            crate::profile::APP_ID,
+            self.lang.t("Диктовка", "Dictation"),
+            message,
+            move || {
+                let _ = send.try_send(());
+            },
+        ) else {
+            return;
+        };
+        let library = self.windows.library;
+        let task = cx.spawn(async move |owner, cx| {
+            if action.recv().await.is_ok() {
+                let _ = library.update(cx, |_, win, cx| {
+                    let _ = owner.update(cx, |app, cx| {
+                        if !app.windows.quitting
+                            && app.windows.model_notice.is_some()
+                            && app.phase == Phase::Library
+                            && !app.erase.busy()
+                        {
+                            if !cfg!(test) {
+                                app.show_library(win, cx);
+                            }
+                            app.open_dictation_models(win, cx);
+                        }
+                    });
+                });
+            }
+        });
+        self.windows.model_notice = Some((notice, task, Instant::now()));
+    }
+
     pub(crate) fn quiet_changed(&mut self, cx: &mut Context<Self>) {
         self.windows.reminder_generation = self.windows.reminder_generation.wrapping_add(1);
         let generation = self.windows.reminder_generation;
@@ -176,7 +265,13 @@ impl Resona {
             }
             return;
         }
-        if cfg!(test) || self.windows.quitting {
+        if self.windows.quitting {
+            return;
+        }
+        // Always notify, even while the library or the recorder has focus.
+        // Keep the existing in-app controls usable if notifications are denied.
+        self.quiet_notice(generation, cx);
+        if cfg!(test) {
             return;
         }
         let library = self.windows.library;
@@ -190,25 +285,13 @@ impl Resona {
                     {
                         return;
                     }
-                    let mini = app.windows.mini.and_then(|m| {
-                        m.update(cx, |_, win, _| {
-                            (resona_platform::visible(win), win.is_window_active())
-                        })
-                        .ok()
-                    });
-                    let plan = reminder_plan(
-                        (resona_platform::visible(win), win.is_window_active()),
-                        mini,
-                    );
-                    // The in-app question is authoritative, even if the OS
-                    // denies a notification after accepting the request.
-                    if plan.notify {
-                        app.quiet_notice(generation, cx);
-                    }
-                    if plan.reveal && !app.windows.opening {
+                    if !resona_platform::visible(win) && !app.windows.opening {
                         if let Some(mini) = app.windows.mini {
-                            let _ =
-                                mini.update(cx, |_, win, _| resona_platform::present_inactive(win));
+                            let _ = mini.update(cx, |_, win, _| {
+                                if !resona_platform::visible(win) {
+                                    let _ = resona_platform::present_inactive(win);
+                                }
+                            });
                         } else {
                             app.open_compact(false, true, win, cx);
                         }
@@ -221,7 +304,7 @@ impl Resona {
     fn quiet_notice(&mut self, generation: u64, cx: &mut Context<Self>) {
         let (send, action) = async_channel::bounded(1);
         let l = self.lang;
-        let notice = resona_platform::Reminder::show(
+        let notice = Reminder::show(
             crate::profile::APP_ID,
             l.t("Продолжать запись встречи?", "Keep recording this meeting?"),
             l.t(
@@ -958,39 +1041,5 @@ impl Render for Mini {
                 .absolute()
                 .inset_0(),
             )
-    }
-}
-
-#[derive(Debug, PartialEq, Eq)]
-struct ReminderPlan {
-    notify: bool,
-    reveal: bool,
-}
-
-fn reminder_plan(library: (bool, bool), mini: Option<(bool, bool)>) -> ReminderPlan {
-    let (visible, active) = mini.unwrap_or_default();
-    ReminderPlan {
-        notify: !(library.0 && library.1 || visible && active),
-        reveal: !library.0 && !visible,
-    }
-}
-
-#[::core::prelude::v1::test]
-fn reminder_keeps_an_in_app_fallback_when_notifications_are_denied() {
-    let hidden = (false, false);
-    let active = (true, true);
-    let background = (true, false);
-    for (library, mini, notify, reveal) in [
-        (hidden, None, true, true),
-        (hidden, Some(hidden), true, true),
-        (background, None, true, false),
-        (active, None, false, false),
-        (hidden, Some(active), false, false),
-        (hidden, Some(background), true, false),
-    ] {
-        assert_eq!(
-            reminder_plan(library, mini),
-            ReminderPlan { notify, reveal }
-        );
     }
 }

@@ -323,7 +323,8 @@ fn portable_settings_merge_independent_fields_first_writer_wins_whole_lists() ->
     )?;
     let first = json!([{"term":"One","aliases":["First"]}]);
     left.update_settings(
-        json!({"theme":"light","vocabulary":first,"models":{"openai":"left"},
+        json!({"theme":"light","vocabulary":first,"models":{"openai":"left"},"tinyasrLanguages":"en,uk",
+        "uiLanguage":"pt","dictation":"whisperSmall","language":"zh,es,pt",
         "excludedAnalysisTypes":["person","custom:first"]}),
     )?;
     right.update_settings(json!({"theme":"dark","accent":"blue","models":{"deepseek":"right"},
@@ -335,6 +336,10 @@ fn portable_settings_merge_independent_fields_first_writer_wins_whole_lists() ->
         let p = lib.settings();
         assert_eq!(p["theme"], "light");
         assert_eq!(p["accent"], "blue");
+        assert_eq!(p["tinyasrLanguages"], "en,uk");
+        assert_eq!(p["uiLanguage"], "pt");
+        assert_eq!(p["dictation"], "whisperSmall");
+        assert_eq!(p["language"], "zh,es,pt");
         assert_eq!(p["vocabulary"], first);
         assert_eq!(p["models"]["openai"], "left");
         assert_eq!(p["models"]["deepseek"], "right");

@@ -550,7 +550,7 @@ impl Resona {
         let mut catalog = raw_catalog.to_vec();
         for item in &mut catalog {
             if !item.key.starts_with("custom:") {
-                item.label = type_label(&item.key, l == Language::Ru, false).to_owned()
+                item.label = l.object_type(&item.key, false).to_owned()
             }
         }
         if lib.settings()["showObjects"] == true {

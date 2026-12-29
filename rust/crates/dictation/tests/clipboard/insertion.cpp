@@ -33,6 +33,8 @@ std::function<void()> after_character, after_paste, before_paste_dispatch, durin
 std::function<bool(const KBDLLHOOKSTRUCT&, WPARAM)> blocks_key;
 unsigned pastes, addressed_pastes, input_batches, released, newline_down, newline_up;
 bool native_edit, reject_addressed_paste, reject_character, modifier, menu;
+HWND active_override=nullptr;
+DWORD editor_thread=77, editor_process=11;
 UINT enqueued = 4;
 std::mutex lock;
 std::condition_variable changed;
@@ -77,16 +79,20 @@ inline HWND CreateWindowExW(int, const wchar_t*, const wchar_t*, int, int, int, 
 }
 inline void DestroyWindow(HWND h) {assert(h == &fixture::app);}
 inline HWND GetForegroundWindow() {return fixture::foreground;}
-inline DWORD GetWindowThreadProcessId(HWND, DWORD* pid) {*pid=11;return 77;}
+inline DWORD GetWindowThreadProcessId(HWND h, DWORD* pid) {
+    if(h==&fixture::original){*pid=fixture::editor_process;return fixture::editor_thread;}
+    *pid=11;return 77;
+}
 inline bool GetGUIThreadInfo(DWORD thread, GUITHREADINFO* info) {
     assert(thread==77);
-    info->hwndActive=fixture::foreground;
+    info->hwndActive=fixture::active_override ? fixture::active_override : fixture::foreground;
     info->hwndFocus=fixture::focus;
     info->flags=fixture::menu ? GUI_INMENUMODE : 0;
     return true;
 }
 inline HWND GetAncestor(HWND field, UINT flag) {
     assert(flag == GA_ROOT);
+    if(field == &fixture::another_window) return &fixture::another_window;
     return field == &fixture::original ? &fixture::window : fixture::foreground;
 }
 inline int GetClassNameW(HWND, wchar_t* name, int capacity) {
@@ -143,19 +149,23 @@ inline UINT SendInput(UINT count, INPUT* events, int width) {
 
 #include "Insertion.h"
 
-static bool insert(bool animated, const std::wstring& text, bool manual=false) {
+static bool insert(bool animated, const std::wstring& text, bool manual=false,
+                   Target target={&fixture::window,&fixture::original,11,77}) {
     using namespace fixture;
     field.clear();
     secondary.clear();
     std::promise<bool> done;
     auto answer = done.get_future();
-    Insertion helper([&](bool ok){done.set_value(ok);}, true);
+    Insertion helper([&](int id, InsertResult result){
+        assert(id==42);
+        done.set_value(result==InsertResult::Sent);
+    }, true);
     blocks_key = [&](const auto& key, WPARAM message) { return helper.blocksInjectedKey(key, message); };
     if (manual) after_character = [&]{
         field.push_back(L'!');
         helper.cancel(); // Keys.cpp cancels insertion on a physical key-down.
     };
-    assert(helper.submit({&window,&original,11,77},text,animated));
+    assert(helper.submit(42,target,text,animated));
     assert(answer.wait_for(std::chrono::seconds(2)) == std::future_status::ready);
     after_character = nullptr;
     blocks_key = nullptr;
@@ -251,22 +261,90 @@ int main() {
     focus=nullptr;
     during_retry=[] {focus=&original;};
     assert(insert(false, L"focus restored") && field==L"focus restored" && secondary.empty());
+    // Alt+D immediately after returning to an embedded editor. On the first
+    // sample the input queue still reports the previously active window.
+    active_override=&another_window;
+    auto returning=current();
+    returning.focusDeadline=fixture::time+650;
+    during_retry=[] {active_override=nullptr;};
+    assert(insert(false,L"returned",false,returning) && field==L"returned" && secondary.empty());
+    // The previous window's control must never become our target. Only
+    // allow its replacement inside the foreground captured at stop.
+    focus=&another_window;
+    auto old_queue=current();
+    assert(old_queue.window==&window && !old_queue.field);
+    old_queue.focusDeadline=fixture::time+650;
+    during_retry=[] {focus=&original;};
+    assert(insert(false,L"new queue",false,old_queue) && field==L"new queue" && secondary.empty());
+    focus=&another_window;
+    old_queue=current();
+    old_queue.focusDeadline=fixture::time+650;
+    during_retry=[] {foreground=&another_window;};
+    assert(!insert(false,L"left again",false,old_queue) && field.empty() && secondary.empty());
+    assert(foreground==&another_window);
+    foreground=&window;
+    focus=&original;
+    // A transient menu during Alt release cannot become a paste destination.
+    menu=true;
+    during_retry=[] {menu=false;};
+    assert(insert(false,L"after alt") && field==L"after alt" && secondary.empty());
+    menu=true;
+    const auto at_stop=current();
+    during_retry=[] {menu=false;focus=&other;};
+    assert(!insert(false,L"other editor",false,at_stop) && field.empty() && secondary.empty());
+    focus=&original;
+    menu=true;
+    during_retry=nullptr;
+    const auto unchanged=board.sequence;
+    assert(!insert(false,L"menu still open") && field.empty() && board.sequence==unchanged);
+    during_retry=[] {menu=false;focus=&other;};
+    assert(!insert(false,L"replaced") && field.empty() && secondary.empty() && board.sequence==unchanged);
+    focus=&original;
+    // Recognition can finish before the shortcut modifiers are released.
+    modifier=true;
+    const auto releaseAt=fixture::time+610;
+    during_retry=[&]{if(fixture::time>=releaseAt) modifier=false;};
+    assert(insert(false,L"fast result") && field==L"fast result");
+    // Re-entering an embedded editor can attach a second UI thread.
+    editor_thread=93;
+    editor_process=23;
+    const auto child=current();
+    assert(child.field==&original);
+    assert(insert(false,L"embedded",false,child) && field==L"embedded");
+    ++editor_thread;
+    assert(!insert(false,L"reused handle",false,child) && field.empty());
+    editor_thread=77;
+    editor_process=11;
+    // The result arrives before the focus capture timer fires.
+    focus=nullptr;
+    auto pending=current();
+    pending.focusDeadline=fixture::time+650;
+    during_retry=[] {focus=&original;};
+    assert(insert(false,L"fast focus",false,pending) && field==L"fast focus");
+    assert(!insert(false,L"expired",false,pending) && field.empty());
+    focus=nullptr;
+    pending.focusDeadline=fixture::time+650;
+    during_retry=[] {foreground=&another_window; focus=&other;};
+    assert(!insert(false,L"redirected",false,pending) && secondary.empty() && field.empty());
+    foreground=&window;
+    focus=&original;
     during_retry=nullptr;
     field.clear();
     std::promise<bool> drained;
     auto answer=drained.get_future();
     unsigned finished=0;
-    Insertion helper([&](bool ok) {
-        assert(ok);
-        if (++finished == 2) drained.set_value(ok);
+    Insertion helper([&](int id, InsertResult result) {
+        assert(id==finished+1);
+        assert(result==InsertResult::Sent);
+        if (++finished == 2) drained.set_value(result==InsertResult::Sent);
     });
     after_paste=[&] {
         if (finished != 0) return;
         const auto target=current();
-        assert(helper.submit(target,L"second",false));
-        assert(!helper.submit(target,L"would replace second",false));
+        assert(helper.submit(2,target,L"second",false));
+        assert(!helper.submit(3,target,L"would replace second",false));
     };
-    assert(helper.submit(current(),L"first",false));
+    assert(helper.submit(1,current(),L"first",false));
     assert(answer.wait_for(std::chrono::seconds(2)) == std::future_status::ready);
     after_paste=nullptr;
     assert(answer.get() && field==L"firstsecond");

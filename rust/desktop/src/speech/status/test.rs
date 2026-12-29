@@ -82,6 +82,11 @@ fn footer(app: &Resona, width: f32) -> Result<()> {
     let open = bounds(app, "sync-tools", 0)?;
     let sync = bounds(app, "sync-tools", 1)?;
     let help = bounds(app, "status-footer", 2)?;
+    #[cfg(windows)]
+    ensure!(
+        px(width) - help.right() == px(4.) && px(420.) - help.bottom() == px(4.),
+        "help button in {width}: {help:?}"
+    );
     ensure!(
         open.size.height == stop.size.height && sync.size == stop.size && help.size == sync.size
     );
@@ -144,7 +149,10 @@ fn exercise(root: &Entity<Resona>, win: &mut Window, cx: &mut App) -> Result<()>
         );
         Ok(())
     })?;
-    for (lang, dark) in [(Language::En, false), (Language::Ru, true)] {
+    for (lang, dark) in Language::ALL
+        .into_iter()
+        .flat_map(|lang| [(lang, false), (lang, true)])
+    {
         root.update(cx, |app, cx| {
             app.lang = lang;
             let p = Palette::new(dark);

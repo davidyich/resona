@@ -1,6 +1,70 @@
 use super::{Item, Kind, TimeZone, lanes, occurrences, recurrence};
+
+#[test]
+fn narrow_week_keeps_event_titles_when_recordings_overlap() {
+    let item = |kind, start, end| Item {
+        id: String::new(),
+        kind,
+        title: "Sprint planning".into(),
+        start,
+        end,
+        instance: None,
+    };
+    for (start, end) in [(0, 85), (12, 35), (15, 85), (0, 60)] {
+        let pair = [item(Kind::Meeting, start, end), item(Kind::Event, 0, 60)];
+        let week = lanes(&pair, 0..1440, Some(82.));
+        let event = week.iter().find(|l| l.item.kind == Kind::Event).unwrap();
+        let recording = week.iter().find(|l| l.item.kind == Kind::Meeting).unwrap();
+        assert_eq!(event.left, 0.);
+        assert!(event.width * 82. >= 55.);
+        assert!(recording.left >= event.width && recording.width * 82. >= 25.);
+        assert_eq!((recording.start, recording.end), (start, end));
+        for width in [None, Some(220.)] {
+            assert!(lanes(&pair, 0..1440, width).iter().all(|l| l.width == 0.5));
+        }
+    }
+    let chain = [
+        item(Kind::Event, 0, 30),
+        item(Kind::Meeting, 10, 50),
+        item(Kind::Event, 30, 45),
+        item(Kind::Meeting, 50, 80),
+    ];
+    let week = lanes(&chain, 0..1440, Some(82.));
+    assert_eq!(week[0].left, week[2].left);
+    assert_eq!(week[0].width, week[2].width);
+    assert_eq!(week[3].width, 1.);
+}
 use recurrence::{first_start, valid_event};
 use serde_json::{Value, json};
+
+#[test]
+fn recording_uses_the_active_occurrence_including_edits_and_overnight_repeats() {
+    const HOUR: i64 = 3_600_000;
+    const DAY: i64 = 24 * HOUR;
+    let events = [
+        json!({
+            "id":"night", "title":"Handover", "start":23 * HOUR, "end":DAY + HOUR,
+            "recurrence":{"frequency":"daily","interval":1,"end":{"type":"count","count":4}},
+            "exceptions":{
+                "1970-01-03":null,
+                "1970-01-04":{"title":"Rescheduled","start":4 * DAY + HOUR, "end":4 * DAY + 2 * HOUR}
+            }
+        }),
+        json!({"id":"block","title":"Focus time","start":2 * DAY,"end":2 * DAY + HOUR}),
+        json!({"id":"review","title":"Review","start":2 * DAY,"end":2 * DAY + HOUR / 2}),
+    ];
+    let title = |at| super::active_event_title(&events, &TimeZone::UTC, at);
+    assert_eq!(title(23 * HOUR - 1), None);
+    assert_eq!(title(23 * HOUR).as_deref(), Some("Handover"));
+    assert_eq!(title(DAY + 1).as_deref(), Some("Handover"));
+    assert_eq!(title(DAY + HOUR), None);
+    assert_eq!(title(2 * DAY - 1).as_deref(), Some("Handover"));
+    assert_eq!(title(2 * DAY).as_deref(), Some("Review"));
+    assert_eq!(title(2 * DAY + HOUR / 2).as_deref(), Some("Focus time"));
+    assert_eq!(title(3 * DAY), None);
+    assert_eq!(title(4 * DAY), None);
+    assert_eq!(title(4 * DAY + HOUR).as_deref(), Some("Rescheduled"));
+}
 
 #[test]
 fn spaces_follow_the_original_instance_when_a_repeat_moves_or_clears_its_tags() {
@@ -82,7 +146,7 @@ fn occurrences_and_columns_match_beta16() {
             end: pair[1].as_i64().unwrap(),
         })
         .collect::<Vec<_>>();
-    let result = lanes(&slots, 0..1440)
+    let result = lanes(&slots, 0..1440, None)
         .into_iter()
         .map(|l| json!([l.start, l.end, l.index, l.columns]))
         .collect::<Vec<_>>();

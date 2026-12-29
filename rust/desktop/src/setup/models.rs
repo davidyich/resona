@@ -10,6 +10,7 @@ pub(super) struct Plan {
     silence: bool,
     separate: bool,
     picked: bool,
+    meeting_picked: bool,
     pub(super) pending: Option<ModelId>,
     failed: Option<ModelId>,
     stopping: bool,
@@ -21,7 +22,10 @@ impl Plan {
     pub(super) fn pick(&mut self, menu: Menu, id: Option<ModelId>) {
         match menu {
             Menu::Microphone => return,
-            Menu::Meeting => self.meeting = id,
+            Menu::Meeting => {
+                self.meeting = id;
+                self.meeting_picked = true;
+            }
             Menu::Dictation => {
                 self.dictation = id;
                 self.picked = true;
@@ -56,18 +60,7 @@ fn choices(meeting: bool, prefs: &Value) -> Vec<ModelId> {
     } else {
         Kind::Dictation
     };
-    let preferred = ModelId::recommended(
-        kind,
-        prefs["language"].as_str().unwrap_or("auto"),
-        prefs["uiLanguage"].as_str().unwrap_or("en"),
-    );
-    let mut ids = if meeting {
-        vec![Gigaam4, WhisperTurbo, WhisperSmall, Whisper]
-    } else {
-        vec![Parakeet, Gigaam4]
-    };
-    ids.sort_by_key(|id| *id != preferred);
-    ids
+    crate::speech::model_choices(prefs, kind)
 }
 
 pub(super) fn suggested(
@@ -75,21 +68,24 @@ pub(super) fn suggested(
     prefs: &Value,
     installed: impl Fn(ModelId) -> bool,
 ) -> ModelId {
-    let saved = selected(
-        prefs,
-        if meeting {
-            Kind::Meeting
-        } else {
-            Kind::Dictation
-        },
-    );
+    // A replacement for an obsolete or incompatible choice is a recommendation,
+    // never a user pin. Installed alternatives must still get a chance.
+    let saved = prefs[if meeting { "meeting" } else { "dictation" }]
+        .as_str()
+        .and_then(|code| code.parse::<ModelId>().ok());
     let choices = choices(meeting, prefs);
     if meeting {
-        if saved != Gigaam && prefs["meetingChosen"] == true {
+        if let Some(saved) = saved
+            && (saved == Openai || choices.contains(&saved))
+            && prefs["meetingChosen"] == true
+        {
             return saved;
         }
     } else {
-        if saved != Gigaam && (installed(saved) || prefs["dictationChosen"] == true) {
+        if let Some(saved) = saved
+            && choices.contains(&saved)
+            && (installed(saved) || prefs["dictationChosen"] == true)
+        {
             return saved;
         }
         if let Some(id) = choices.iter().copied().find(|id| installed(*id)) {
@@ -115,7 +111,7 @@ fn model_size(bytes: u64, l: Language) -> String {
     } else {
         format!("{value:.0}")
     };
-    if l == Language::Ru {
+    if matches!(l, Language::Ru | Language::Es | Language::Pt) {
         amount = amount.replace('.', ",");
     }
     format!("{amount}\u{a0}{unit}")
@@ -147,18 +143,44 @@ impl Resona {
         }
     }
 
+    pub(super) fn refresh_model_suggestion(&mut self) {
+        if self.guide.plan.pending.is_some() {
+            return;
+        }
+        match self.phase {
+            Phase::Models => {
+                if !self.guide.plan.picked {
+                    self.prepare_model(false);
+                }
+                if !self.guide.plan.meeting_picked {
+                    self.guide.plan.meeting = self.initial_meeting_model();
+                }
+            }
+            Phase::Guide(_) if self.guide.plan.picked => return,
+            Phase::Guide(_) if self.guide.step == Step::MeetingModel => self.prepare_model(true),
+            Phase::Guide(_) if self.guide.step == Step::Model => self.prepare_model(false),
+            _ => return,
+        }
+        self.guide.plan.failed = None;
+    }
+
+    fn initial_meeting_model(&self) -> Option<ModelId> {
+        let prefs = self.profile.library.settings();
+        let meeting = selected(prefs, Kind::Meeting);
+        (prefs["autoTranscribe"] == true
+            && choices(true, prefs).contains(&meeting)
+            && self.installed(meeting))
+        .then_some(meeting)
+    }
+
     pub(super) fn open_model_setup(&mut self, cx: &mut Context<Self>) {
         self.phase = Phase::Models;
         self.refresh_models();
         let prefs = self.profile.library.settings();
-        let meeting = selected(prefs, Kind::Meeting);
-        let dictation = selected(prefs, Kind::Dictation);
+        let dictation = suggested(false, prefs, |id| self.installed(id));
         self.guide.plan = Plan {
-            meeting: (prefs["autoTranscribe"] == true
-                && !matches!(meeting, Gigaam | Openai)
-                && self.installed(meeting))
-            .then_some(meeting),
-            dictation: (dictation != Gigaam).then_some(dictation),
+            meeting: self.initial_meeting_model(),
+            dictation: Some(dictation),
             silence: prefs["silence"] != false,
             separate: prefs["separate"] == true && self.installed(Sortformer),
             ..Default::default()
@@ -335,11 +357,16 @@ impl Resona {
                 l.t("Выбрать позже", "Choose later").to_owned(),
             ));
         }
-        if id == Some(Openai) {
-            options.push(("openai".to_owned(), "OpenAI".to_owned()));
+        let available = choices(meeting, self.profile.library.settings());
+        // Keep the active choice visible if the interface language changes
+        // while the user is reviewing their selection.
+        if let Some(active) = id
+            && !available.contains(&active)
+        {
+            options.push((active.as_str().to_owned(), name(active).to_owned()));
         }
         options.extend(
-            choices(meeting, self.profile.library.settings())
+            available
                 .into_iter()
                 .map(|m| (m.as_str().to_owned(), name(m).to_owned())),
         );
@@ -398,6 +425,11 @@ impl Resona {
             l.t("Уже на устройстве", "Already on this device")
         } else if id == Gigaam4 {
             l.t("Русский и английский", "Russian and English")
+        } else if id == Tinyasr {
+            l.t(
+                "Русский, английский и украинский",
+                "Russian, English and Ukrainian",
+            )
         } else {
             l.t("Несколько языков", "Multilingual")
         };

@@ -64,8 +64,7 @@ impl StyleEdit {
             self.source.as_ref().is_none_or(|from| from.key != t.key)
                 && (normalize_topic_text(&t.label) == name
                     || (!t.key.starts_with("custom:")
-                        && normalize_topic_text(type_label(&t.key, l == Language::Ru, false))
-                            == name))
+                        && normalize_topic_text(l.object_type(&t.key, false)) == name))
         });
         collision.then(|| {
             l.t(
@@ -523,11 +522,8 @@ impl Resona {
                     .map(|t| picker::OptionRow {
                         key: t.key.clone(),
                         label: if removing {
-                            if l == Language::Ru {
-                                format!("Перенести в «{}»", t.label)
-                            } else {
-                                format!("Move to {}", t.label)
-                            }
+                            l.t("Перенести в «{}»", "Move to {}")
+                                .replace("{}", &t.label)
                         } else {
                             t.label.clone()
                         },
@@ -605,11 +601,14 @@ impl Resona {
                         "Sources and links will be kept. The built-in type will remain available.",
                     )
                 };
-                if l == Language::Ru {
-                    format!("Объектов — {count}, предложений — {pending}. {effect}")
-                } else {
-                    format!("Objects — {count}. Pending suggestions — {pending}. {effect}")
-                }
+                let counts = l
+                    .t(
+                        "Объектов — {count}, предложений — {pending}.",
+                        "Objects — {count}. Pending suggestions — {pending}.",
+                    )
+                    .replace("{count}", &count.to_string())
+                    .replace("{pending}", &pending.to_string());
+                format!("{counts} {effect}")
             };
             body = body.child(
                 div()

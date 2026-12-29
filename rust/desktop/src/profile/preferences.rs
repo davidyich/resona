@@ -6,14 +6,11 @@ use resona_library::providers::is_default_summary_prompt;
 use serde_json::{Value, json};
 
 pub(super) fn opening_language(marker: Option<&Value>, locale: &str) -> Language {
-    let russian = match marker {
-        Some(marker) => marker["language"] == "ru",
-        None => locale
-            .split(['-', '_'])
-            .next()
-            .is_some_and(|s| s.eq_ignore_ascii_case("ru")),
-    };
-    if russian { Language::Ru } else { Language::En }
+    marker
+        .and_then(|marker| marker["language"].as_str())
+        .and_then(Language::from_code)
+        .or_else(|| Language::from_code(locale))
+        .unwrap_or(Language::En)
 }
 
 pub(super) fn initialize(
@@ -30,6 +27,7 @@ pub(super) fn initialize(
             "openai":"","polza":"","deepseek":"","openrouter":"","token":"","passphrase":""
         });
         defaults["autoTranscribe"] = false.into();
+        defaults["uiLanguage"] = lang.code().into();
         defaults["dictation"] = ModelId::recommended(Kind::Dictation, "auto", lang.code())
             .as_str()
             .into();
@@ -71,15 +69,15 @@ pub(super) fn initialize(
 
 fn language_patch(prefs: &Value, lang: Language, installed: impl Fn(ModelId) -> bool) -> Value {
     let mut patch = json!({"uiLanguage": lang.code()});
-    if prefs["uiLanguage"] == lang.code() || prefs["language"].as_str().unwrap_or("auto") != "auto"
-    {
+    if prefs["uiLanguage"] == lang.code() {
         return patch;
     }
     for (field, chosen, kind) in [
         ("meeting", "meetingChosen", Kind::Meeting),
         ("dictation", "dictationChosen", Kind::Dictation),
     ] {
-        if prefs[chosen] == true || (kind == Kind::Meeting && prefs[field] == "openai") {
+        let auto = crate::speech::speech_languages(prefs) == "auto";
+        if !auto || prefs[chosen] == true || (kind == Kind::Meeting && prefs[field] == "openai") {
             continue;
         }
         let recommended = ModelId::recommended(kind, "auto", lang.code());
@@ -111,7 +109,7 @@ mod tests {
 
     #[test]
     fn new_profiles_use_green_without_overwriting_an_existing_accent() -> anyhow::Result<()> {
-        for language in [Language::Ru, Language::En] {
+        for language in Language::ALL {
             let mut initial = json!({});
             initialize(&json!({}), &mut initial, language, true)?;
             assert_eq!(initial["accent"], "green");
@@ -127,6 +125,17 @@ mod tests {
 
     #[test]
     fn installation_language_overrides_the_system_locale() {
+        for (locale, lang) in [
+            ("es-MX", Language::Es),
+            ("pt_BR", Language::Pt),
+            ("zh-Hans-CN", Language::Zh),
+        ] {
+            assert_eq!(opening_language(None, locale), lang);
+            assert_eq!(
+                opening_language(Some(&json!({"language":lang.code()})), "ru-RU"),
+                lang
+            );
+        }
         for locale in ["RU", "ru_RU", "ru-KZ"] {
             assert!(opening_language(None, locale) == Language::Ru);
             assert!(opening_language(Some(&json!({"language":"en"})), locale) == Language::En);
@@ -135,6 +144,36 @@ mod tests {
             assert!(opening_language(None, locale) == Language::En);
             assert!(opening_language(Some(&json!({"language":"ru"})), locale) == Language::Ru);
         }
+    }
+
+    #[test]
+    fn fresh_chinese_profile_starts_with_multilingual_speech_models() -> anyhow::Result<()> {
+        let mut initial = json!({});
+        initialize(&json!({}), &mut initial, Language::Zh, true)?;
+        assert_eq!(initial["uiLanguage"], "zh");
+        assert_eq!(initial["dictation"], "cohereNano");
+        assert_eq!(initial["meeting"], "whisperTurbo");
+        Ok(())
+    }
+
+    #[test]
+    fn ui_language_updates_only_automatic_speech_recommendations() {
+        let mut prefs =
+            json!({"uiLanguage":"ru","language":"ru,en","meeting":"gigaam4","dictation":"gigaam4"});
+        assert_eq!(
+            language_patch(&prefs, Language::Zh, |_| true),
+            json!({"uiLanguage":"zh"})
+        );
+        prefs["language"] = "auto".into();
+        assert_eq!(
+            language_patch(&prefs, Language::Zh, |_| true),
+            json!({"uiLanguage":"zh","meeting":"whisperTurbo","dictation":"cohereNano"})
+        );
+        prefs["meetingChosen"] = true.into();
+        assert_eq!(
+            language_patch(&prefs, Language::Zh, |_| true),
+            json!({"uiLanguage":"zh","dictation":"cohereNano"})
+        );
     }
 
     #[test]

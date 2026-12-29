@@ -117,7 +117,7 @@ impl Form {
             )
             .label(l.t("Модель · API ID", "Model · API ID"))
         });
-        let standard = cleanup::standard(l == Language::Ru);
+        let standard = cleanup::standard(l);
         let text = if base.prompt.is_empty() {
             standard
         } else {
@@ -155,7 +155,7 @@ impl Form {
 
     fn fields(&self, cx: &App) -> Fields {
         let text = self.prompt.read(cx).value();
-        let prompt = if text == cleanup::standard(self.language == Language::Ru) {
+        let prompt = if text != self.base.prompt && text == cleanup::standard(self.language) {
             ""
         } else {
             text
@@ -340,12 +340,18 @@ fn probe_status(l: Language, result: Result<Vec<String>, CleanupError>, ms: u128
         Ok(_) => match l {
             Language::Ru => format!("Тестовая фраза обработана за {ms} мс."),
             Language::En => format!("Sample processed in {ms} ms."),
+            Language::Es => format!("Ejemplo procesado en {ms} ms."),
+            Language::Pt => format!("Amostra processada em {ms} ms."),
+            Language::Zh => format!("示例处理用时 {ms} 毫秒。"),
         },
         Err(CleanupError::TimedOut) => {
             let seconds = cleanup::CHECK_DEADLINE.as_secs();
             match l {
                 Language::Ru => format!("Модель не ответила за {seconds} с. Повторите проверку."),
                 Language::En => format!("No response within {seconds} seconds. Try again."),
+                Language::Es => format!("Sin respuesta en {seconds} segundos. Inténtalo de nuevo."),
+                Language::Pt => format!("Sem resposta em {seconds} segundos. Tente novamente."),
+                Language::Zh => format!("模型在 {seconds} 秒内未响应。请重试。"),
             }
         }
         Err(CleanupError::Canceled) => l.t("Проверка отменена.", "Check canceled.").into(),
@@ -359,6 +365,9 @@ fn probe_status(l: Language, result: Result<Vec<String>, CleanupError>, ms: u128
         Err(CleanupError::Provider(ProviderError::Http(code))) => match l {
             Language::Ru => format!("Провайдер вернул HTTP {code}."),
             Language::En => format!("The provider returned HTTP {code}."),
+            Language::Es => format!("El proveedor devolvió el código HTTP {code}."),
+            Language::Pt => format!("O provedor retornou o código HTTP {code}."),
+            Language::Zh => format!("服务商返回了 HTTP 状态码 {code}。"),
         },
         Err(_) => l
             .t(

@@ -7,7 +7,9 @@ mod settings;
 use crate::{Phase, Resona, media::helper, workspace::Page};
 use gpui::{Context, Window};
 pub(crate) use indicator::{Indicator, IndicatorPhase, OverlayCommand};
-use resona_dictation::{Action, Event, Insertion, Issue, Keys, MeetingKeys, PLATFORM, Target};
+use resona_dictation::{
+    Action, Event, Insertion, InsertionIssue, Issue, Keys, MeetingKeys, PLATFORM, Target,
+};
 use serde_json::Value;
 use std::{
     path::Path,
@@ -304,7 +306,19 @@ impl Resona {
                         display.hands_free = true;
                     }
                 }
-                Action::Stop => self.stop_dictation(),
+                Action::Stop(target) => {
+                    if let Some(field) = self.media.dictation_target() {
+                        if let Some(target) = target {
+                            *field = target;
+                        } else {
+                            // A canceled shortcut or disconnected helper did not witness
+                            // a stop target. Never fall back to the editor from start.
+                            self.revoke_target();
+                            self.dictation.stop_failed();
+                        }
+                    }
+                    self.stop_dictation();
+                }
                 Action::Status(Event::Captured(value)) => self.complete_capture(value, cx),
                 Action::Status(Event::Denied(issue)) => {
                     self.error = Some(
@@ -325,49 +339,94 @@ impl Resona {
                         .into(),
                     )
                 }
-                Action::Status(Event::Miss) => self.missed_insertion(),
+                Action::Status(Event::Delivery(id, result)) => {
+                    if self.dictation.delivery_finished(Some(id), result.is_ok())
+                        && let Err(issue) = result
+                    {
+                        self.missed_insertion(issue);
+                    }
+                }
+                Action::Status(Event::Closed) => {
+                    if self.dictation.delivery_finished(None, false) {
+                        self.missed_insertion(InsertionIssue::Delivery);
+                    }
+                }
+                Action::Status(Event::Miss(issue)) => self.missed_insertion(issue),
                 _ => {}
             }
             cx.notify();
         }
-        if self
-            .dictation
-            .indicator
-            .as_ref()
-            .is_some_and(|s| s.dismiss.is_some_and(|end| Instant::now() >= end))
-        {
-            self.dictation.indicator = None;
+        if self.dictation.expire_indicator(Instant::now()) {
             cx.notify();
         }
     }
 
-    pub(crate) fn insert_dictation(&mut self, submit: Submission, text: &str) {
-        let inserted = match submit {
-            Submission::Focused { target, mode } => {
-                !cfg!(test)
+    pub(crate) fn saved_dictation(&mut self, id: &str, submit: Option<Submission>, text: &str) {
+        match submit {
+            None if !self.dictation.rejected_stop(id) => {
+                self.dictation.finish(id, true, false);
+                return;
+            }
+            Some(Submission::Focused { target, mode })
+                if !cfg!(test)
                     && self.phase == Phase::Library
-                    && self.profile.library.settings()["listen"] == true
-                    && self.dictation.keys.insert(target, mode, text).is_ok()
+                    && self.profile.library.settings()["listen"] == true =>
+            {
+                if let Ok(delivery) = self.dictation.keys.insert(target, mode, text) {
+                    if cfg!(windows) {
+                        // The native worker paces simulated typing at 12 ms per character.
+                        // Allow time for longer drafts plus modifier release and clipboard I/O.
+                        let extra = if mode == Insertion::Animated {
+                            Duration::from_millis(25 * text.len() as u64)
+                        } else {
+                            Duration::ZERO
+                        };
+                        self.dictation.insertion_started(
+                            id,
+                            delivery,
+                            Duration::from_secs(10) + extra,
+                        );
+                    } else {
+                        self.dictation.finish(id, true, false);
+                    }
+                    return;
+                }
             }
             #[cfg(all(test, windows))]
-            Submission::Rejected(receiver) => {
+            Some(Submission::Rejected(receiver)) => {
                 let _ = receiver.send(text.to_owned());
-                false
             }
-        };
-        if !inserted {
-            self.missed_insertion();
+            _ => {}
+        }
+        if self.live_dictation_id().is_none_or(|current| current == id) {
+            self.dictation.insertion_failed(id);
+            self.missed_insertion(InsertionIssue::Delivery);
         }
     }
 
-    fn missed_insertion(&mut self) {
-        self.error = Some(
-            self.lang
-                .t(
-                    "Фокус изменился или вставка недоступна. Текст сохранён в диктовках.",
-                    "Focus changed or insertion is unavailable. The text was saved in Dictations.",
-                )
-                .into(),
+    fn missed_insertion(&mut self, issue: InsertionIssue) {
+        let reason = match issue {
+            InsertionIssue::Focus => self.lang.t(
+                "Не удалось подтвердить поле ввода.",
+                "Couldn’t confirm the text field.",
+            ),
+            InsertionIssue::Modifier => self.lang.t(
+                "Клавиши всё ещё нажаты.",
+                "Shortcut keys are still held down.",
+            ),
+            InsertionIssue::Clipboard => self.lang.t(
+                "Не удалось безопасно использовать буфер обмена.",
+                "Couldn’t safely use the clipboard.",
+            ),
+            InsertionIssue::Delivery => self.lang.t(
+                "Не удалось завершить вставку.",
+                "Couldn’t finish inserting the text.",
+            ),
+        };
+        let saved = self.lang.t(
+            "Текст сохранён в диктовках.",
+            "The text was saved in Dictations.",
         );
+        self.error = Some(format!("{reason} {saved}").into());
     }
 }

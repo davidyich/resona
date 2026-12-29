@@ -18,7 +18,7 @@ pub(super) fn microphone(root: &Entity<Resona>, win: &mut Window, cx: &mut App) 
         });
         cx.notify();
     });
-    for lang in [Language::Ru, Language::En] {
+    for lang in Language::ALL {
         root.update(cx, |app, cx| {
             app.lang = lang;
             cx.notify();

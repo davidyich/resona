@@ -1,6 +1,6 @@
 #![cfg(all(windows, target_env = "msvc", target_arch = "x86_64"))]
 
-use resona_dictation::{Event, Insertion, Keys, probe};
+use resona_dictation::{Event, Insertion, InsertionIssue, Keys, probe};
 use std::{
     path::Path,
     process::Command,
@@ -98,10 +98,10 @@ fn original_helper_restores_rich_data_without_overwriting_a_later_copy() {
     let Some(Event::Down(target)) = events.next() else {
         panic!("missing insertion target")
     };
-    assert_eq!(events.next(), Some(Event::Up));
+    assert_eq!(events.next(), Some(Event::Up(None)));
     keys.insert(target, Insertion::Instant, "synthetic")
         .unwrap();
-    assert_eq!(receive(&mut keys, 1), [Event::Miss]);
+    assert_eq!(receive(&mut keys, 1), [Event::Miss(InsertionIssue::Focus)]);
     keys.capture().unwrap();
     assert_eq!(
         receive(&mut keys, 2),

@@ -11,20 +11,20 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/davidyich/resona/releases/download/rust-v0.3.6/Resona-0.3.6-mac-arm64.dmg"><img src="assets/download-macos.png" width="230" alt="Скачать для macOS на Apple Silicon"></a>
+  <a href="https://github.com/davidyich/resona/releases/download/rust-v0.3.8/Resona-0.3.8-mac-arm64.dmg"><img src="assets/download-macos.png" width="230" alt="Скачать для macOS на Apple Silicon"></a>
   &nbsp;
-  <a href="https://github.com/davidyich/resona/releases/download/rust-v0.3.6/Resona-Setup-0.3.6-win-x64.exe"><img src="assets/download-windows.png" width="230" alt="Скачать для Windows x64"></a>
+  <a href="https://github.com/davidyich/resona/releases/download/rust-v0.3.8/Resona-Setup-0.3.8-win-x64.exe"><img src="assets/download-windows.png" width="230" alt="Скачать для Windows x64"></a>
 </p>
 <p align="center">
-  <a href="https://github.com/davidyich/resona/releases/tag/rust-v0.3.6"><b>Resona 0.3.6</b></a> ·
-  <a href="https://github.com/davidyich/resona/releases/download/rust-v0.3.6/Resona-0.3.6-mac-arm64.zip">macOS ZIP</a> ·
-  <a href="https://github.com/davidyich/resona/releases/download/rust-v0.3.6/Resona-0.3.6-win-x64.zip">Переносная версия Windows</a> ·
-  <a href="https://github.com/davidyich/resona/releases/download/rust-v0.3.6/SHA256SUMS.txt">SHA-256</a>
+  <a href="https://github.com/davidyich/resona/releases/tag/rust-v0.3.8"><b>Resona 0.3.8</b></a> ·
+  <a href="https://github.com/davidyich/resona/releases/download/rust-v0.3.8/Resona-0.3.8-mac-arm64.zip">macOS ZIP</a> ·
+  <a href="https://github.com/davidyich/resona/releases/download/rust-v0.3.8/Resona-0.3.8-win-x64.zip">Переносная версия Windows</a> ·
+  <a href="https://github.com/davidyich/resona/releases/download/rust-v0.3.8/SHA256SUMS.txt">SHA-256</a>
 </p>
 <p align="center">
   <a href="INSTALL.ru.md">Установка и обновление</a> ·
   <a href="GUIDE.ru.md">Руководство</a> ·
-  <a href="releases/v0.3.6.md#русский">Что нового</a> ·
+  <a href="releases/v0.3.8.md#русский">Что нового</a> ·
   <a href="#архив-electron">Архив Electron</a> ·
   <a href="#документация">Вся документация</a>
 </p>
@@ -36,13 +36,17 @@
 **Уже пользуетесь Resona 0.2.5?** Нажмите на номер версии в боковой панели и выберите **Скачать**. [Как перейти на Rust и перенести библиотеку](INSTALL.ru.md#переход-с-electron).
 
 <!-- latest-release -->
-## Последние изменения · 0.3.6
+## Последние изменения · 0.3.8
 
-- На Mac Resona снова находит поле ввода, когда приложение его перерисовывает. В ChatGPT и других редакторах можно продолжать диктовку без повторного клика в поле между фразами.
-- В Windows перед вставкой Resona немного ждёт, пока фокус вернётся в исходное поле. Это помогает вставлять несколько фраз подряд без пропусков.
-- Если вы перешли в другое поле или Resona не смогла определить, куда вставить текст, он останется в «Диктовках». Такое возможно и в том случае, если начать диктовку, пока приложение ещё открывается.
+- Для диктовки без интернета можно скачать Telegram TinyASR (39 МБ). Модель распознаёт русский, английский и украинский без аккаунта Telegram. В разделе **Настройки → Голос → Язык речи** отметьте только те языки, на которых говорите.
+- Интерфейс теперь доступен на испанском, бразильском португальском и упрощённом китайском. Рекомендации моделей учитывают ваши языки. До скачивания можно сравнить время распознавания и долю ошибок.
+- Во время диктовки можно переключаться между окнами. Перед остановкой щёлкните в нужном поле и оставьте в нём курсор до появления текста. Если вставить текст не удалось, его можно скопировать из **Диктовок**.
+- В Windows сочетания Alt+D и Ctrl+Win снова работают, даже если система пропустила отпускание клавиши. Если нужна модель диктовки, нажмите на системное уведомление, чтобы её выбрать. Точка у вкладки **Голос** в настройках останется, пока модель не будет готова.
+- Напоминание о тишине приходит системным уведомлением, даже когда окно Resona активно. Запись продолжается, пока вы её не остановите.
+- Запись получает название текущего события календаря, в том числе повторяющегося. Запись можно переименовать отдельно от события. В узком недельном виде запись сворачивается до значка звука, оставляя больше места названию события.
+- У компактной панели диктовки стала тоньше обводка. В тёмной теме фон ошибок синхронизации стал менее ярким. В режиме прозрачности карточки календаря снова размывают сетку под ними.
 
-[Все изменения и загрузки](https://github.com/davidyich/resona/releases/tag/rust-v0.3.6)
+[Все изменения и загрузки](https://github.com/davidyich/resona/releases/tag/rust-v0.3.8)
 <!-- end-latest-release -->
 
 ## Как работать со встречами
@@ -72,7 +76,7 @@
 
 ## Скорость и точность расшифровки
 
-Результаты получены на Apple M5 в версии на Electron. Это замеры моделей. Время обработки всей записи в 0.3.6 может отличаться.
+Для диктовки [сравните Telegram TinyASR, GigaAM v4 и Parakeet Ultra](docs/speech-benchmarks.ru.md) на одинаковых русских и английских записях. В таблице ниже приведены результаты версии на Electron. Время обработки всей записи в 0.3.8 может отличаться.
 
 Время распознавания и доля ошибок в словах (WER) на Apple M5 с Metal. Для каждого языка взяли 100 отрывков, прочитанных вслух. Чем ниже WER, тем точнее результат.
 
@@ -82,7 +86,7 @@
 | Whisper Large v3 Turbo | 90,38 с · 5,42% | 109,63 с · 3,78% |
 | Whisper Large v3 | 194,26 с · 5,19% | 238,54 с · 3,58% |
 
-Время указано без конвертации, загрузки модели и разделения голосов. На записях встреч и другом оборудовании результаты будут отличаться. [Все шесть моделей и методика сравнения](docs/speech-benchmarks.ru.md).
+Время указано без конвертации, загрузки модели и разделения голосов. На записях встреч и другом оборудовании результаты будут отличаться. [Все модели и методика сравнения](docs/speech-benchmarks.ru.md).
 
 ## Архив Electron
 
@@ -105,6 +109,6 @@
 | Сборка из исходников | [English](BUILD.md) | [Русский](BUILD.ru.md) |
 | Захват звука | [English](native/capture/README.md) | [Русский](native/capture/README.ru.md) |
 | Сторонние компоненты | [English](THIRD_PARTY_NOTICES.md) | [Русский](THIRD_PARTY_NOTICES.ru.md) |
-| Изменения · 0.3.6 | [English](releases/v0.3.6.md#english) | [Русский](releases/v0.3.6.md#русский) |
+| Изменения · 0.3.8 | [English](releases/v0.3.8.md#english) | [Русский](releases/v0.3.8.md#русский) |
 
 Resona распространяется по [лицензии MIT](LICENSE). · [Все выпуски](https://github.com/davidyich/resona/releases)

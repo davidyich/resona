@@ -3,7 +3,7 @@
 
 use crate::{
     objects::valid_topic_styles,
-    preferences::{SECTIONS, valid_statuses},
+    preferences::{SECTIONS, TINYASR_LANGUAGES, valid_statuses},
     topic::{fold_whitespace, js_space, normalized},
 };
 use indexmap::IndexSet;
@@ -39,8 +39,7 @@ const PERIODS: &[&str] = &["daily", "weekly"];
 const FIELDS: &[&str] = &["provider", "model", "prompt", "effort", "time", "weekday"];
 const LEVELS: &[&str] = &["auto", "none", "low", "medium", "high"];
 const CHOICES: &[(&str, &[&str])] = &[
-    ("uiLanguage", &["en", "ru"]),
-    ("language", &["auto", "en", "ru"]),
+    ("uiLanguage", &["en", "ru", "es", "pt", "zh"]),
     ("theme", &["light", "dark", "system"]),
     (
         "accent",
@@ -57,7 +56,18 @@ const CHOICES: &[(&str, &[&str])] = &[
             "openai",
         ],
     ),
-    ("dictation", &["parakeet", "gigaam4"]),
+    (
+        "dictation",
+        &[
+            "parakeet",
+            "gigaam4",
+            "tinyasr",
+            "cohereNano",
+            "whisperTurbo",
+            "whisperSmall",
+        ],
+    ),
+    ("tinyasrLanguages", TINYASR_LANGUAGES),
     ("cloudModel", &["whisper-1", "gpt-transcribe"]),
     ("provider", PROVIDERS),
     ("assistantProvider", PROVIDERS),
@@ -133,6 +143,12 @@ pub fn sanitize_settings(input: &Value) -> Value {
         if choice(&input[k], choices) {
             clean[k] = input[k].clone()
         }
+    }
+    if input["language"]
+        .as_str()
+        .is_some_and(crate::valid_speech_languages)
+    {
+        clean["language"] = input["language"].clone();
     }
     if matches!(input["quietMinutes"].as_u64(), Some(0 | 2 | 5 | 10 | 15)) {
         clean["quietMinutes"] = input["quietMinutes"].clone()

@@ -1,4 +1,4 @@
-# Using Resona 0.3.6
+# Using Resona 0.3.8
 
 [Русский](GUIDE.ru.md) · [Installation](INSTALL.md) · [Установка](INSTALL.ru.md)
 
@@ -35,7 +35,7 @@ Finish recording, processing and syncing. If your version has **Check for update
 - **Portable Windows copy**. Choose **Open ZIP**, extract the entire archive to a new folder and run **resona.exe**.
 - **Mac**. Choose **Open disk image**, drag Resona to Applications, confirm replacement and reopen the app.
 
-You can also [download 0.3.6 directly](https://github.com/davidyich/resona/releases/tag/rust-v0.3.6).
+You can also [download 0.3.8 directly](https://github.com/davidyich/resona/releases/tag/rust-v0.3.8).
 
 Resona opens your previous library automatically, including folders you chose yourself. If you already use the Rust app, your current library stays active. If the drive is offline, reconnect it and retry. To import a separate copy, choose **Settings → Data → Manage… → Import…**. Check the source folder and choose **Create copy**.
 
@@ -91,11 +91,23 @@ GigaAM v4 on Windows uses Vulkan by default. With an NVIDIA driver, open **Setti
 
 GigaAM v4 can process several parts of a long meeting at once on Windows. The number depends on available memory and processor resources. Hover over the status bar to see the current device. In Resona Test, open **Settings → Testing → Last GigaAM v4 transcription** for the audio duration, elapsed time and device. Hover over the time to see how long Resona spent detecting speech, separating speakers and transcribing audio. The tooltip also shows how many fragments ran at once, memory use and total encoding and decoding time. These tasks can overlap, so adding their times can give a longer duration than the actual wait. The app keeps these figures until you quit.
 
+For compact offline dictation, choose **Settings → Voice → Dictation → Telegram TinyASR** and confirm the 39 MB download. Resona downloads the recognizer, Silero VAD and TinyLID together from Hugging Face. Recognition runs on the CPU. No Telegram account is needed and the recognizer sends no audio to Telegram. If you enable cloud text cleanup, the usual text sharing settings still apply.
+
+Use **Settings → Appearance** to change the interface language. Choose Russian, English, Spanish, Brazilian Portuguese or Simplified Chinese.
+
+In **Settings → Voice → Input and language**, open **Speech language**. Check one or more languages and click **Save**. This selection applies to dictation, meetings and voice notes. Choose Russian, English, Ukrainian, Chinese, Spanish or Portuguese. In **Auto-detect** mode, Resona suggests models based on the interface language.
+
+For Telegram TinyASR, automatic detection starts with all three languages in its package checked. Uncheck Ukrainian to limit TinyASR to Russian and English. If you previously selected only Russian, check English too. Choose **Auto-detect** to restore all languages in the model. With several languages checked, other local models use their own automatic detection.
+
+Resona suggests models that support all selected languages. With a Russian interface and Russian and English checked, GigaAM v4 comes first. For Spanish, Portuguese or Chinese, alone or with English, try Cohere Transcribe 2 Nano for dictation (528 MB) and Whisper Turbo for meetings. For Ukrainian or Russian with Spanish, Resona suggests Parakeet Ultra for dictation. “Different model” means that your current dictation model does not cover that language. Each new download needs your confirmation. Installed models remain under **Local models**. Whisper Large v3 is available only for meetings and notes.
+
+Automatic detection selects one language per audio window. Short or mixed-language phrases can still be misidentified within the selected set. Use **Test** under **Local models** to try a built-in sample in Russian or English. See the [dictation comparison](docs/speech-benchmarks.md).
+
 Use **Delete** next to a downloaded model to remove it. You can download it again later.
 
 **Local models** lists installed models first. To install a model from the **Dictation** or **Meetings and notes** list, select it, check the download size and click **Download**. Once the download finishes, the model is selected. Click **Save** to make it the default. If you cancel the download or it fails, your previous selection stays in place.
 
-Open a model picker to see accuracy and speed for the selected speech language. Auto-detect uses the interface language for these scores. Lower word error rates on the 100 FLEURS clips are better. Speed ranges from 1 to 5 based on Apple M5 measurements. Your recordings and device can give different results. [How we measured accuracy and speed](docs/speech-benchmarks.md).
+Open the dictation picker to compare the time needed to recognize one minute of speech and the error rate. Lower values are better. The recommendation comes first and Telegram TinyASR comes second when compatible. In a Windows comparison of three models with Russian fixed, TinyASR took about 0.53 seconds per minute of speech, GigaAM v4 took 1.88 seconds and Parakeet Ultra took 3.17 seconds. The picker identifies the sample language and the reference device. Compare times within the same device and mode. Whisper Small and Turbo use fixed-language Apple M5 measurements. Handy results use a Ryzen 4750U. Results are built into the app and require no local benchmark. [How we measured accuracy and speed](docs/speech-benchmarks.md).
 
 Drop files into the window or press **Import** in **All recordings**. Files imported while the **Notes** filter is selected become voice notes. In **All recordings**, files become meetings if enabled, or voice notes if that is the only mode enabled. Recording filters appear according to the types present; **All** appears when there is more than one type. Search appears after the first recording. Supported files include WAV, MP3, WebM, M4A, AAC, FLAC, AIFF, Telegram OGG or Opus voice messages, and videos with audio. Resona extracts the first audio track from a video.
 
@@ -115,7 +127,13 @@ Imported recordings have an **Imported** tag next to their type. Hover over the 
 
 ## Dictate into another app
 
+If Resona cannot find the selected model when you start dictating, click the system notification to open the picker in **Settings → Voice → Speech models → Dictation**. Choose a model and confirm the download. If you dismiss the notification or turn notifications off, a colored dot beside **Voice** stays until the selected model is available. The hint is stored only on this device.
+
 On Windows, put the cursor in a text field, hold **Ctrl+Win**, speak and release either required modifier to finish. For hands-free dictation, press **Alt+D**, release the keys, speak and press **Alt+D** again to stop. Hold and hands-free shortcuts are independent and configurable in **Settings → System**. Older Windows defaults, Alt+D and F8, migrate to this pair; other saved shortcuts stay. Choices made in the new two-shortcut setup survive later starts.
+
+You can switch windows while dictating on Windows and Mac. Before you stop, click the field where you want the text. For example, start in Zoom, look at a design in Figma, return to the Zoom chat and click the message box. Press **Alt+D** again on Windows or release **Fn** if you’re holding it on Mac. Keep that field focused until the text appears. If you switch fields after stopping, you can copy the full text from **Dictations**.
+
+On Windows, **Inserting…** means Resona is waiting to deliver the text. **Text sent** means Windows accepted the input command. Resona does not read the contents of the other app to check what appeared. If the panel says **Not inserted**, check the field before copying the saved text from **Dictations**. **Saved** alone confirms that Resona kept the transcript.
 
 On a Mac, hold **Fn**, speak, then release it to finish. For hands-free dictation, press **Fn+Space** and release both keys. Press **Fn** or **Fn+Space** again to stop. Configure hold and hands-free separately in **Settings → System**. The same shortcut cannot be assigned to both modes or to a meeting action.
 
@@ -169,6 +187,10 @@ Schedules run while Resona is open. If it was closed, the next launch processes 
 
 ## Plan in the calendar
 
+In a narrow week view, the event keeps room for its title and the recording beside it collapses to a waveform icon. Hover for the title and time or click the icon to open the recording.
+
+When you start recording a meeting during a scheduled event, including a recurring one, Resona fills in the event title. If several events overlap, the latest start takes priority. For simultaneous starts, the shorter event wins. You can edit the title in the recorder. The original event stays on the calendar alongside the recording.
+
 Calendar opens near the current time. Switch between day and week views. The date arrows move through periods; click the date to choose another day. A recording with an audio icon opens the meeting. In week view, choose the date above a column for that day's summary. A local summary collects key phrases, notes and tasks. A provider key enables an AI summary. Summaries are saved as notes.
 
 Press **Event** to plan a meeting. Events do not start recording automatically. For a series, choose its frequency, interval, and end date or number of occurrences. You can select several dates in a month or combinations such as the last Monday and Friday of every second month. A date missing from a month is skipped. Edit one occurrence or the whole series. Calendar events stay on the device.
@@ -220,6 +242,8 @@ Each extracted object needs an exact quotation from an utterance or your recordi
 Long transcripts are sent in chunks of roughly 24,000 characters. When objects are enabled, analysis also receives names and descriptions for up to 100 selected custom types, up to 60 relevant object titles of selected types from visible sections, and the recording date. In **Settings → Analysis**, use **Base analysis prompt** to choose what to focus on when analyzing a recording. **Summary prompt** controls the content and format of the summary. Each field has a **Restore default** button. **Check** sends a short provider test without your recordings. Available providers include OpenAI, OpenRouter, DeepSeek and Polza AI.
 
 ## Long recordings and recovery
+
+In **Settings → Voice → Additional features → Silence reminder**, choose an interval or turn reminders off. If no speech is detected for that long during a meeting, Resona shows a system notification even with the window open. Click it to return to the recorder. The prompt stays available in the app if system notifications are disabled. Recording does not stop automatically.
 
 Resona saves 30-second FLAC segments while recording; they are encrypted when local encryption is enabled. A user pause is removed from the audio timeline; the calendar keeps the session's actual start and end times.
 

@@ -60,15 +60,31 @@ pub struct Target {
     id: u32,
 }
 
+/// Receipt for a single submission. Cannot be used as a new insertion target.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DeliveryId {
+    generation: u64,
+    id: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InsertionIssue {
+    Focus,
+    Modifier,
+    Clipboard,
+    Delivery,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum Event {
     Ready,
     Denied(Issue),
     Down(Target),
     Toggle(Target),
-    Up,
+    Up(Option<Target>),
     Cancel,
     Closed,
-    Miss,
+    Miss(InsertionIssue),
+    Delivery(DeliveryId, std::result::Result<(), InsertionIssue>),
     Captured(Option<String>),
 }

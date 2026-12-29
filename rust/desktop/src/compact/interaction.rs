@@ -643,7 +643,16 @@ fn hidden_recording_drafts() -> Result<()> {
         }
         match stage {
             0 => {
-                id = owner.update(cx, Resona::synthetic_recording)?;
+                id = owner.update(cx, |app, cx| {
+                    let now = jiff::Timestamp::now().as_millisecond();
+                    app.profile
+                        .library
+                        .update_settings(serde_json::json!({"events":[{
+                            "id":"planning", "title":"Sprint planning",
+                            "start":now - 60_000, "end":now + 3_600_000
+                        }]}))?;
+                    app.synthetic_recording(cx)
+                })?;
                 win.refresh();
                 win.draw(cx).clear(cx);
                 let caption = owner
@@ -654,7 +663,12 @@ fn hidden_recording_drafts() -> Result<()> {
                     .unwrap()
                     .title
                     .clone();
+                ensure!(
+                    caption.read(cx).value() == "Sprint planning",
+                    "missing calendar title"
+                );
                 caption.focus_handle(cx).focus(win, cx);
+                caption.update(cx, |field, cx| field.select_all_text(win, cx));
                 win.draw(cx).clear(cx);
                 owner.update(cx, |app, cx| {
                     app.paste_recording(
@@ -675,10 +689,11 @@ fn hidden_recording_drafts() -> Result<()> {
             2 => {
                 let e = app.profile.library.get(&id).context("missing draft")?;
                 ensure!(
-                    e.title == "Test title",
+                    e.title == "Test title" && e.extra["titleSource"] == "manual",
                     "blur did not save title: {:?}",
                     e.title
                 );
+                ensure!(app.profile.library.settings()["events"][0]["title"] == "Sprint planning");
                 owner.update(cx, |app, cx| {
                     app.paste_recording(
                         ClipboardItem::new_string(format!("{full_notes}extra")),

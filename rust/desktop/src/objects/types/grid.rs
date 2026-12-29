@@ -68,33 +68,18 @@ impl Resona {
         let width = (f32::from(self.profile.size.width) - 36.).min(454.) - 36.;
         let color_cols = (((width + 4.) / 36.) as usize).clamp(1, COLORS.len());
         let icon_cols = (((width + 4.) / (SIZE + 4.)) as usize).max(1);
-        let names = if l == Language::Ru {
-            [
-                "Цвет приложения",
-                "Серый",
-                "Красный",
-                "Оранжевый",
-                "Янтарный",
-                "Зелёный",
-                "Бирюзовый",
-                "Синий",
-                "Фиолетовый",
-                "Розовый",
-            ]
-        } else {
-            [
-                "App accent",
-                "Gray",
-                "Red",
-                "Orange",
-                "Amber",
-                "Green",
-                "Teal",
-                "Blue",
-                "Purple",
-                "Pink",
-            ]
-        };
+        let names = [
+            l.t("Цвет приложения", "App accent"),
+            l.t("Серый", "Gray"),
+            l.t("Красный", "Red"),
+            l.t("Оранжевый", "Orange"),
+            l.t("Янтарный", "Amber"),
+            l.t("Зелёный", "Green"),
+            l.t("Бирюзовый", "Teal"),
+            l.t("Синий", "Blue"),
+            l.t("Фиолетовый", "Purple"),
+            l.t("Розовый", "Pink"),
+        ];
         let mut colors = div()
             .id("topic-colors")
             .flex()

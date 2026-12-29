@@ -20,43 +20,10 @@ pub fn date_time(entry: &Entry, l: Language) -> (String, String) {
     };
     let date = timestamp.to_zoned(TimeZone::system());
     let today = Zoned::now();
-    let month = usize::try_from(date.month() - 1).unwrap_or_default();
-    let year = date.year();
-    let day = date.day();
     let title = if today.date() == date.date() {
         l.t("Сегодня", "Today").into()
     } else {
-        match l {
-            Language::Ru => {
-                let name = [
-                    "января",
-                    "февраля",
-                    "марта",
-                    "апреля",
-                    "мая",
-                    "июня",
-                    "июля",
-                    "августа",
-                    "сентября",
-                    "октября",
-                    "ноября",
-                    "декабря",
-                ][month];
-                if year == today.year() {
-                    format!("{day} {name}")
-                } else {
-                    format!("{day} {name} {year} г.")
-                }
-            }
-            Language::En => {
-                let name = date.strftime("%B");
-                if year == today.year() {
-                    format!("{name} {day}")
-                } else {
-                    format!("{name} {day}, {year}")
-                }
-            }
-        }
+        crate::calendar::date_label(date.date(), l, date.year() != today.year(), false)
     };
     (title, date.strftime("%H:%M").to_string())
 }
@@ -203,9 +170,10 @@ impl Resona {
                     })
                     .w(px(match (narrow, l) {
                         (true, Language::Ru) => 70.,
-                        (true, Language::En) => 74.5,
+                        (true, Language::En | Language::Es | Language::Pt) => 74.5,
                         (false, Language::Ru) => 79.,
-                        (false, Language::En) => 83.,
+                        (false, Language::En | Language::Es | Language::Pt) => 83.,
+                        (_, Language::Zh) => 58.,
                     }))
             }));
         let filters = self.appearance.observe("recording-filters", filters);

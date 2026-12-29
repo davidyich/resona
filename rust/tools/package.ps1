@@ -46,7 +46,7 @@ $archive="$dir\$($spec.title) $($spec.version) GPUI x64.zip"
 $installer="$dir\$($spec.title) $($spec.version) GPUI Setup x64.exe"
 $notices = @(node "$PSScriptRoot/snapshot-licenses.mjs" --windows-names)
 if ($LASTEXITCODE -or !$notices.Count) {throw 'Failed to list native notices'}
-$files=@('resona.exe','resona-cli.exe','resona-read.exe','GPUI-Windows-LICENSE','release-notes.md','build.json',
+$files=@('resona.exe','resona-cli.exe','resona-read.exe','resona-tinyasr.exe','GPUI-Windows-LICENSE','release-notes.md','build.json',
     'bin\ffmpeg.exe','bin\capture.exe','bin\keys.exe','bin\zlib1.dll','bin\resona_window.dll')
 $files += $notices
 # The runtime requires the entire pinned bundle, including package.json.

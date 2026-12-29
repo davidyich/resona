@@ -72,23 +72,108 @@ pub fn init_fonts(cx: &mut App) {
     cx.set_global(Onest);
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Language {
     Ru,
     En,
+    Es,
+    Pt,
+    Zh,
 }
 impl Language {
-    pub const fn t(self, ru: &'static str, en: &'static str) -> &'static str {
+    pub const ALL: [Self; 5] = [Self::Ru, Self::En, Self::Es, Self::Pt, Self::Zh];
+
+    pub fn from_code(code: &str) -> Option<Self> {
+        let base = code.split(['-', '_']).next()?;
+        Self::ALL
+            .into_iter()
+            .find(|lang| base.eq_ignore_ascii_case(lang.code()))
+    }
+
+    pub fn t(self, ru: &'static str, en: &'static str) -> &'static str {
+        // The existing English source strings are the catalog keys. Load
+        // translations only for a locale that needs them, once per process.
+        use std::{collections::HashMap, sync::LazyLock};
+        static CATALOG: LazyLock<HashMap<String, [String; 3]>> = LazyLock::new(|| {
+            serde_json::from_str(include_str!("style/locales.json"))
+                .expect("validated desktop translations")
+        });
+        let column = match self {
+            Self::Ru => return ru,
+            Self::En => return en,
+            Self::Es => 0,
+            Self::Pt => 1,
+            Self::Zh => 2,
+        };
+        CATALOG.get(en).map_or(en, |row| row[column].as_str())
+    }
+    pub(crate) fn object_type(self, key: &str, plural: bool) -> &'static str {
+        use resona_library::objects::type_label;
+        self.t(
+            type_label(key, true, plural),
+            type_label(key, false, plural),
+        )
+    }
+
+    pub const fn code(self) -> &'static str {
         match self {
-            Self::Ru => ru,
-            Self::En => en,
+            Self::Ru => "ru",
+            Self::En => "en",
+            Self::Es => "es",
+            Self::Pt => "pt",
+            Self::Zh => "zh",
         }
     }
-    pub const fn code(self) -> &'static str {
-        self.t("ru", "en")
-    }
     pub const fn label(self) -> &'static str {
-        self.t("Русский", "English")
+        match self {
+            Self::Ru => "Русский",
+            Self::En => "English",
+            Self::Es => "Español",
+            Self::Pt => "Português",
+            Self::Zh => "简体中文",
+        }
+    }
+}
+
+#[cfg(test)]
+mod translation_tests {
+    use super::Language;
+
+    #[test]
+    fn locale_variants_and_settings_labels() {
+        for (locale, lang, label) in [
+            ("ru-RU", Language::Ru, "Настройки"),
+            ("en_US", Language::En, "Settings"),
+            ("es-MX", Language::Es, "Ajustes"),
+            ("pt-BR", Language::Pt, "Configurações"),
+            ("zh-Hans", Language::Zh, "设置"),
+        ] {
+            assert_eq!(Language::from_code(locale), Some(lang));
+            assert_eq!(lang.t("Настройки", "Settings"), label);
+            assert_eq!(Language::from_code(lang.code()), Some(lang));
+        }
+        assert_eq!(Language::from_code("unknown"), None);
+    }
+
+    #[test]
+    fn translated_templates_keep_every_placeholder() {
+        let rows: std::collections::HashMap<String, [String; 3]> =
+            serde_json::from_str(include_str!("style/locales.json")).unwrap();
+        let pattern = regex::Regex::new(r"\{[^{}]+\}").unwrap();
+        let slots = |s: &str| {
+            let mut keys: Vec<_> = pattern
+                .find_iter(s)
+                .map(|m| m.as_str().to_owned())
+                .collect();
+            keys.sort();
+            keys
+        };
+        for (key, translations) in rows {
+            for value in translations {
+                assert!(!value.is_empty(), "{key}");
+                assert_eq!(slots(&key), slots(&value), "{key} → {value}");
+            }
+        }
     }
 }
 
@@ -362,18 +447,28 @@ impl Palette {
         self.secondary_action(self.control(id, label), true)
     }
 
+    pub(crate) fn danger_text(self) -> Hsla {
+        rgb(if self.ink.l > 0.5 { 0xff767e } else { 0xb6293a }).into()
+    }
+
     pub(crate) fn danger_secondary(self, button: Stateful<Div>, enabled: bool) -> Stateful<Div> {
         if !enabled {
             return self.secondary_action(button, false);
         }
-        let red: Hsla = rgb(if self.ink.l > 0.5 { 0xff767e } else { 0xb6293a }).into();
+        let red = self.danger_text();
+        let (idle, hover, pressed) = if self.ink.l > 0.5 {
+            let tint: Hsla = rgb(0xd67880).into();
+            (tint.opacity(0.07), tint.opacity(0.11), tint.opacity(0.16))
+        } else {
+            (red.opacity(0.11), red.opacity(0.19), red.opacity(0.25))
+        };
         button
-            .bg(red.opacity(0.11))
+            .bg(idle)
             .text_color(red)
-            .hover(move |s| s.bg(red.opacity(0.19)).text_color(red))
-            .active(move |s| s.bg(red.opacity(0.25)).text_color(red))
+            .hover(move |s| s.bg(hover).text_color(red))
+            .active(move |s| s.bg(pressed).text_color(red))
             .focus_visible(move |s| {
-                s.bg(red.opacity(0.19)).text_color(red).shadow(vec![
+                s.bg(hover).text_color(red).shadow(vec![
                     BoxShadow::new(px(0.), px(0.), red.opacity(0.8))
                         .spread_radius(EDGE_WIDTH)
                         .inset(),

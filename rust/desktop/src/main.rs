@@ -526,11 +526,42 @@ fn windows_test_app_id(exe: &std::path::Path) -> String {
         });
     // Both the portable zip and the installer contain the stage receipt.
     // A development binary must not populate Explorer's release icon cache.
-    let suffix = if release { "app" } else { "dev" };
-    format!("{}.{suffix}", profile::APP_ID)
+    if release {
+        profile::APP_ID.to_owned()
+    } else {
+        "run.devos.resona.test.gpui.dev".to_owned()
+    }
+}
+
+#[cfg(all(windows, feature = "test-channel"))]
+fn setup_test_link() -> anyhow::Result<()> {
+    use anyhow::ensure;
+    let exe = std::env::current_exe()?;
+    let key = windows_registry::CURRENT_USER
+        .open(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Resona Test GPUI")?;
+    let dir = std::path::PathBuf::from(key.get_string("InstallLocation")?);
+    ensure!(
+        std::env::args_os().count() == 2
+            && exe == dir.join("resona.exe")
+            && key.get_string("DisplayVersion")? == profile::VERSION
+            && std::fs::read(dir.join(".gpui-Test"))? == profile::VERSION.as_bytes()
+            && windows_test_app_id(&exe) == profile::APP_ID,
+        "Expected a registered Resona Test installation"
+    );
+    // NSIS has just created this shortcut. Only stamp our own entry, never
+    // create a Start menu entry when running the portable build or a probe.
+    let shell = resona_platform::shell_link::Shell::new()?;
+    let link = shell.programs()?.join("Resona Test (GPUI).lnk");
+    ensure!(shell.target(&link)?.as_ref() == Some(&exe));
+    shell.save(&link, &exe, profile::APP_ID)?;
+    Ok(())
 }
 
 fn main() -> anyhow::Result<()> {
+    #[cfg(all(windows, feature = "test-channel"))]
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--setup-links")) {
+        return setup_test_link();
+    }
     #[cfg(all(windows, feature = "installed", not(feature = "test-channel")))]
     if let Some(result) = updates::stable::installer_action() {
         return result;

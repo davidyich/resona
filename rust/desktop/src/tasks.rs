@@ -80,62 +80,8 @@ fn scheduled_label(task: &Task<'_>, board: bool, l: Language) -> Option<String> 
         .as_i64()
         .and_then(|ms| Timestamp::from_millisecond(ms).ok())?
         .to_zoned(TimeZone::system());
-    let day = date.day();
-    let year = date.year();
-    let current = year == Zoned::now().year();
-    let short = board;
-    let date_text = match l {
-        Language::Ru => {
-            let i = date.month() as usize - 1;
-            let m = if short {
-                [
-                    "янв.",
-                    "февр.",
-                    "мар.",
-                    "апр.",
-                    "мая",
-                    "июн.",
-                    "июл.",
-                    "авг.",
-                    "сент.",
-                    "окт.",
-                    "нояб.",
-                    "дек.",
-                ][i]
-            } else {
-                [
-                    "января",
-                    "февраля",
-                    "марта",
-                    "апреля",
-                    "мая",
-                    "июня",
-                    "июля",
-                    "августа",
-                    "сентября",
-                    "октября",
-                    "ноября",
-                    "декабря",
-                ][i]
-            };
-            if current {
-                format!("{day} {m}")
-            } else {
-                format!("{day} {m} {year} г.")
-            }
-        }
-        Language::En => {
-            if short && current {
-                format!("{} {day}", date.strftime("%b"))
-            } else if short {
-                format!("{} {day}, {year}", date.strftime("%b"))
-            } else if current {
-                format!("{} {day}", date.strftime("%B"))
-            } else {
-                format!("{} {day}, {year}", date.strftime("%B"))
-            }
-        }
-    };
+    let date_text =
+        crate::calendar::date_label(date.date(), l, date.year() != Zoned::now().year(), board);
     Some(if board {
         date_text
     } else {
@@ -496,8 +442,8 @@ impl Resona {
         let inset = px(10.) + (width * 0.038).clamp(px(16.), px(42.));
         let gap = if narrow { 5. } else { 8. };
         let segment = match (l, narrow) {
-            (Language::Ru, true) => 60.,
-            (Language::Ru, false) => 68.,
+            (Language::Ru | Language::Es | Language::Pt, true) => 60.,
+            (Language::Ru | Language::Es | Language::Pt, false) => 68.,
             (_, true) => 51.,
             (_, false) => 59.,
         };
@@ -539,7 +485,10 @@ impl Resona {
         // Keep values readable with just one or two filters. Switch the
         // entire row to icons before three different values truncate alike.
         let filters = 1 + usize::from(!tags.is_empty()) + usize::from(!projects.is_empty());
-        let add_width = if l == Language::Ru { 96. } else { 64. } + if narrow { 0. } else { 12. };
+        let add_width = match l {
+            Language::Ru | Language::Es | Language::Pt => 96.,
+            Language::En | Language::Zh => 64.,
+        } + if narrow { 0. } else { 12. };
         let fixed = 6. + segment * 2. + add_width + gap * (filters + 1) as f32;
         let compact = width - inset * 2. < px(fixed + filters as f32 * 112.);
         let tools = div()

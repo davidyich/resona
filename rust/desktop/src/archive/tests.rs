@@ -283,6 +283,103 @@ mod native {
 
     #[cfg(windows)]
     #[test]
+    #[cfg(feature = "gpu-probe")]
+    #[ignore = "renders the sync error and model hint in a hidden D3D11 host"]
+    fn hidden_sync_error_hover() -> Result<()> {
+        crate::compact::render_test::hidden_steps(
+            |app, cx| {
+                gpui::div()
+                    .size_full()
+                    .flex()
+                    .flex_col()
+                    .bg(app.palette.bg)
+                    .child(app.settings_tabs(px(480.), cx))
+                    .child(gpui::div().flex().p(px(12.)).child(app.archive_status(cx)))
+            },
+            |root, win, cx| {
+                if win.viewport_size().width > px(490.) {
+                    return Ok(false);
+                }
+                root.update(cx, |app, _| -> Result<()> {
+                    app.profile.library.update_settings(
+                        json!({"repo":"synthetic/private","syncProvider":"github",
+                        "autoSync":false,"keys":{"token":"synthetic"}}),
+                    )?;
+                    app.archive.failed = true;
+                    app.models.missing_dictation_model = true;
+                    Ok(())
+                })?;
+                for lang in [crate::Language::Ru, crate::Language::En] {
+                    for dark in [false, true] {
+                        root.update(cx, |app, cx| {
+                            app.lang = lang;
+                            app.palette = crate::Palette::new(dark);
+                            cx.notify();
+                        });
+                        let frame =
+                            |position, state, win: &mut Window, cx: &mut App| -> Result<_> {
+                                win.dispatch_event(
+                                    PlatformInput::MouseMove(gpui::MouseMoveEvent {
+                                        position,
+                                        ..Default::default()
+                                    }),
+                                    cx,
+                                );
+                                win.draw(cx).clear(cx);
+                                std::thread::sleep(Duration::from_millis(180));
+                                win.draw(cx).clear(cx);
+                                let frame = win.render_to_image()?;
+                                if let Some(dir) = std::env::var_os("RESONA_PROBE_OUTPUT") {
+                                    frame.save(std::path::PathBuf::from(dir).join(format!(
+                                        "sync-{}-{dark}-{state}.png",
+                                        lang.code()
+                                    )))?;
+                                }
+                                Ok(frame)
+                            };
+                        let idle = frame(point(px(2.), px(2.)), "idle", win, cx)?;
+                        let appearance = &root.read(cx).appearance;
+                        let button = appearance
+                            .observed_bounds("sync-tools", 0)
+                            .context("sync status")?;
+                        let voice = appearance
+                            .observed_bounds("settings-tabs", 3)
+                            .context("Voice tab")?;
+                        ensure!(voice.size.height == px(crate::settings::ACTION_HEIGHT));
+                        ensure!(button.size.height == px(24.));
+                        let hover = frame(button.center(), "hover", win, cx)?;
+                        let scale = win.scale_factor();
+                        let x = (f32::from(button.left() + px(3.)) * scale) as u32;
+                        let y = (f32::from(button.center().y) * scale) as u32;
+                        let tint = hover.get_pixel(x, y).0;
+                        ensure!(
+                            tint[0].saturating_sub(tint[1]) > 8 && tint != idle.get_pixel(x, y).0,
+                            "expected red hover fill, got {tint:?}"
+                        );
+                        if dark {
+                            ensure!(
+                                tint[0].saturating_sub(tint[1]) <= 16,
+                                "dark hover competes with the error label: {tint:?}"
+                            );
+                        }
+                        let label = (f32::from(button.left() + px(26.)) * scale) as u32
+                            ..(f32::from(button.left() + px(61.)) * scale) as u32;
+                        let red = label
+                            .flat_map(|column| (y - 5..y + 5).map(move |row| (column, row)))
+                            .any(|(x, y)| {
+                                let pixel = hover.get_pixel(x, y).0;
+                                i16::from(pixel[0]) - i16::from(pixel[1]) > 75
+                            });
+                        ensure!(red, "sync text lost the error color");
+                    }
+                }
+                Ok(true)
+            },
+        )
+    }
+
+    #[cfg(windows)]
+    #[test]
     #[ignore = "requires an interactive Windows session with D3D11"]
     fn native_archive() -> Result<()> {
         let temp = tempfile::Builder::new()

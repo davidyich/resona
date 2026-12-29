@@ -22,6 +22,7 @@ use std::{
 };
 
 const ARG: &str = "--resona-activity-worker";
+pub(super) mod tinyasr;
 
 #[derive(Serialize, Deserialize)]
 struct Setup {

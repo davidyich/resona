@@ -20,6 +20,7 @@ fn fixture() -> (tempfile::TempDir, PathBuf, PathBuf, Vec<ModelSpec>) {
                 bytes: body.len() as u64,
                 sha256: format!("{:x}", Sha256::digest(body.as_bytes())),
                 url: spec.url.clone(),
+                append: vec![],
             }
         })
         .collect();
@@ -47,6 +48,7 @@ fn imports_every_025_weight_without_settings_or_executable_resources() -> Result
     fs::write(cuda.join("transcribe.dll"), b"untrusted library")?;
     let originals: Vec<_> = catalog
         .iter()
+        .filter(|spec| !matches!(spec.id, ModelId::Tinyasr | ModelId::CohereNano))
         .map(|spec| {
             (
                 spec.filename.clone(),
@@ -71,6 +73,10 @@ fn imports_every_025_weight_without_settings_or_executable_resources() -> Result
         ]
     );
     assert_eq!(names(&target).len(), 8);
+    // A file named after a newer model in an old profile must be ignored.
+    for id in [ModelId::Tinyasr, ModelId::CohereNano] {
+        assert!(!target.join(&id.spec().unwrap().filename).exists());
+    }
     for (name, body) in originals {
         assert_eq!(fs::read(source.join(&name))?, body);
         assert_eq!(fs::read(target.join(&name))?, body);

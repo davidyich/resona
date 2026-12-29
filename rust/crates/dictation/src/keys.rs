@@ -1,4 +1,7 @@
-use crate::{Error, Event, Insertion, Issue, PLATFORM, Result, Target, worker::Worker};
+use crate::{
+    DeliveryId, Error, Event, Insertion, InsertionIssue, Issue, PLATFORM, Result, Target,
+    worker::Worker,
+};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use std::{
     path::PathBuf,
@@ -211,7 +214,7 @@ impl Keys {
                 self.finish_capture(None);
                 Event::Denied(issue)
             }
-            ["down" | "toggle", number]
+            ["down" | "toggle" | "up", number]
                 if self.ready && self.bindings.is_some() && self.capture.is_none() =>
             {
                 let Some(id) = number.parse::<u32>().ok().filter(|n| *n > 0) else {
@@ -221,15 +224,38 @@ impl Keys {
                     generation: worker.generation,
                     id,
                 };
-                if parts[0] == "toggle" {
-                    Event::Toggle(target)
-                } else {
-                    Event::Down(target)
+                match parts[0] {
+                    "toggle" => Event::Toggle(target),
+                    "up" => Event::Up(Some(target)),
+                    _ => Event::Down(target),
                 }
             }
-            ["up"] => Event::Up,
+            ["up"] => Event::Up(None),
             ["cancel"] => Event::Cancel,
-            ["miss"] => Event::Miss,
+            ["miss"] | ["miss", "focus"] => Event::Miss(InsertionIssue::Focus),
+            ["miss", "modifier"] => Event::Miss(InsertionIssue::Modifier),
+            ["miss", "clipboard"] => Event::Miss(InsertionIssue::Clipboard),
+            ["miss", "delivery"] => Event::Miss(InsertionIssue::Delivery),
+            ["delivery", number, status] => {
+                let Some(id) = number.parse::<u32>().ok().filter(|n| *n > 0) else {
+                    return;
+                };
+                let result = match *status {
+                    "sent" => Ok(()),
+                    "focus" => Err(InsertionIssue::Focus),
+                    "clipboard" => Err(InsertionIssue::Clipboard),
+                    "modifier" => Err(InsertionIssue::Modifier),
+                    "delivery" => Err(InsertionIssue::Delivery),
+                    _ => return,
+                };
+                Event::Delivery(
+                    DeliveryId {
+                        generation: worker.generation,
+                        id,
+                    },
+                    result,
+                )
+            }
             ["shortcut", serial, rest @ ..] => {
                 if self
                     .capture
@@ -275,10 +301,23 @@ impl Keys {
         std::mem::take(&mut self.pending)
     }
 
+    /// Confirm a click on our non-activating Stop button. The helper witnessed
+    /// the mouse event and keeps the editor that was focused at that instant.
+    pub fn overlay_stop(&self, target: &Target) -> Result<()> {
+        if !self.ready
+            || self.reserved
+            || self.worker.as_ref().map(|w| w.generation) != Some(target.generation)
+        {
+            return Err(Error::Miss);
+        }
+        self.send(format!("overlay {} {}\n", target.id, std::process::id()))
+    }
+
     /// Send only to the same helper that witnessed the shortcut. Its worker
     /// checks foreground process and focused field before insertion and owns
-    /// the conditional clipboard restore. A late refusal arrives as Event::Miss.
-    pub fn insert(&self, target: Target, mode: Insertion, text: &str) -> Result<()> {
+    /// the conditional clipboard restore. Windows reports dispatch separately
+    /// in Event::Delivery. Legacy helpers can still return Event::Miss.
+    pub fn insert(&self, target: Target, mode: Insertion, text: &str) -> Result<DeliveryId> {
         let worker = self.worker.as_ref().ok_or(Error::Miss)?;
         if !self.ready
             || self.reserved
@@ -295,7 +334,11 @@ impl Keys {
         let mut line = Zeroizing::new(format!("{} {mode} ", target.id));
         STANDARD.encode_string(text, &mut line);
         line.push('\n');
-        worker.send(line, true)
+        worker.send(line, true)?;
+        Ok(DeliveryId {
+            generation: target.generation,
+            id: target.id,
+        })
     }
 }
 
@@ -305,7 +348,7 @@ impl Keys {
 pub enum Action {
     Start { target: Target, hands_free: bool },
     HandsFree,
-    Stop,
+    Stop(Option<Target>),
     Ignore,
     Status(Event),
 }
@@ -321,10 +364,11 @@ impl Event {
                 target,
                 hands_free: true,
             },
-            (Event::Down(_) | Event::Toggle(_), Some(true)) => Action::Stop,
+            (Event::Down(target) | Event::Toggle(target), Some(true)) => Action::Stop(Some(target)),
             (Event::Toggle(_), Some(false)) => Action::HandsFree,
-            (Event::Up, Some(false)) | (Event::Cancel | Event::Closed, Some(_)) => Action::Stop,
-            (Event::Up | Event::Down(_) | Event::Cancel, _) => Action::Ignore,
+            (Event::Up(target), Some(false)) => Action::Stop(target),
+            (Event::Cancel | Event::Closed, Some(_)) => Action::Stop(None),
+            (Event::Up(_) | Event::Down(_) | Event::Cancel, _) => Action::Ignore,
             (event, _) => Action::Status(event),
         }
     }

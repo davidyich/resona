@@ -227,6 +227,7 @@ impl Library {
             "dictation",
             "dictationChosen",
             "dictationInsertion",
+            "tinyasrLanguages",
             "meeting",
             "meetingChosen",
             "language",
@@ -708,6 +709,7 @@ fn import_settings(local: &Value, source: &Value, protected: bool) -> Result<Val
                         | "cleanupProvider"
                         | "cloudModel"
                         | "dictationInsertion"
+                        | "tinyasrLanguages"
                         | "glass"
                         | "language"
                         | "meetingsEnabled"

@@ -10,7 +10,12 @@ use std::{
 };
 
 const MARKER: &str = "installation.json";
-const PROFILE_FILES: [&str; 3] = [MARKER, "tasks-view.json", "setupGuide.json"];
+const PROFILE_FILES: [&str; 4] = [
+    MARKER,
+    "tasks-view.json",
+    "setupGuide.json",
+    crate::models::DICTATION_HINT,
+];
 
 #[derive(Clone, Debug)]
 pub(super) struct Target {

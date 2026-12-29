@@ -72,11 +72,13 @@ impl Resona {
             ));
         let example = default_model(id).unwrap_or("");
         let name = NAMES[i];
-        let hint = if l == Language::Ru {
-            format!("Скопируйте API ID чат-модели из каталога {name}, например {example}.")
-        } else {
-            format!("In the {name} model catalog, copy a chat model’s API ID, e.g. {example}.")
-        };
+        let hint = l
+            .t(
+                "Скопируйте API ID чат-модели из каталога {name}, например {example}.",
+                "In the {name} model catalog, copy a chat model’s API ID, e.g. {example}.",
+            )
+            .replace("{name}", name)
+            .replace("{example}", example);
         let mut content = group()
             .gap(px(GROUP_GAP))
             .child(group().child(columns).child(caption(hint, p)));

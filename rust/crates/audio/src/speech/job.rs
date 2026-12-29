@@ -1,5 +1,5 @@
 use super::{
-    Backend, ModelId, ModelStore, Result, Segment, Span, SpeechError,
+    Backend, Decoder, ModelId, ModelStore, Result, Segment, Span, SpeechError, TinyAsr,
     activity::Region,
     native::{Device, Role, Runtime, Session},
     quiet_cut, samples_from_pcm,
@@ -72,6 +72,7 @@ pub struct Recognizer<'a> {
     policy: Backend,
     language: String,
     pool: pool::Pool<Session<'a>>,
+    tinyasr: Option<TinyAsr>,
     observer: Option<Box<DeviceObserver<'a>>>,
     #[cfg(feature = "test-channel")]
     measurement: Option<super::Measurement>,
@@ -293,6 +294,7 @@ impl<'a> Recognizer<'a> {
             policy,
             language: language.into(),
             pool: pool::Pool::new(thread::available_parallelism().map_or(1, |n| n.get())),
+            tinyasr: None,
             observer: None,
             #[cfg(feature = "test-channel")]
             measurement: None,
@@ -357,9 +359,12 @@ impl<'a> Recognizer<'a> {
     }
     /// Actual number of live recognition sessions, for benchmark diagnostics.
     pub fn session_count(&self) -> usize {
-        self.pool.len()
+        self.pool.len() + usize::from(self.tinyasr.is_some())
     }
     pub fn backend(&self) -> Option<String> {
+        if self.tinyasr.is_some() {
+            return Some("CPU".into());
+        }
         self.pool.first().map(Session::backend)
     }
 
@@ -372,11 +377,18 @@ impl<'a> Recognizer<'a> {
     }
 
     fn ensure(&mut self, backend: Backend, count: usize, cancel: &AtomicBool) -> Result<()> {
+        if !self.models.id.supports_language(&self.language) {
+            return Err(SpeechError::Language);
+        }
+        if self.models.id == ModelId::Tinyasr {
+            check(cancel)?;
+            if self.tinyasr.is_none() {
+                self.tinyasr = Some(TinyAsr::load(&self.models.speech, &self.language)?);
+            }
+            return Ok(());
+        }
         if self.models.id == ModelId::Openai {
             return Err(SpeechError::Model);
-        }
-        if self.models.id == ModelId::Gigaam && self.language == "en" {
-            return Err(SpeechError::Language);
         }
         self.pool.prepare(
             self.models.id,
@@ -438,6 +450,16 @@ impl<'a> Recognizer<'a> {
     ) -> Result<Vec<Vec<Span>>> {
         check(cancel)?;
         self.ensure(backend, group.len(), cancel)?;
+        if let Some(decoder) = &mut self.tinyasr {
+            let [cut] = group else {
+                return Err(SpeechError::Window);
+            };
+            let result = decoder.run(&samples[cut.input.clone()]);
+            if result.is_err() {
+                self.tinyasr = None;
+            }
+            return Ok(vec![result?.segments]);
+        }
         #[cfg(feature = "test-channel")]
         let measurement = self.measurement.as_ref();
         let decode = |session: &mut Session<'_>, cut: &Cut| {
@@ -509,7 +531,7 @@ impl<'a> Recognizer<'a> {
         }
         let accelerate = self.models.id == ModelId::Gigaam4 && !dictating;
         let overlap = accelerate && length > STEP;
-        let parakeet = self.models.id == ModelId::Parakeet;
+        let keep_pauses = matches!(self.models.id, ModelId::Parakeet | ModelId::Tinyasr);
         let separate =
             meeting && channels.contains(&Channel::System) && self.models.sortformer.is_some();
         let weight = |channel| {
@@ -609,7 +631,7 @@ impl<'a> Recognizer<'a> {
                     let core = *through..detected.core_end;
                     check(cancel)?;
                     let mut voice = detected.voice;
-                    if dictating && parakeet {
+                    if dictating && keep_pauses {
                         merge_pauses(&mut voice);
                     }
                     let cuts = cuts(
@@ -679,8 +701,10 @@ impl<'a> Recognizer<'a> {
                                     stats.record(session.device(), lane, before, after);
                                 }
                             }
-                            self.stages.parallel =
-                                self.stages.parallel.max(self.pool.len().min(group.len()));
+                            self.stages.parallel = self
+                                .stages
+                                .parallel
+                                .max(self.session_count().min(group.len()));
                             Ok(spans)
                         })?
                     };
@@ -724,7 +748,7 @@ impl<'a> Recognizer<'a> {
     }
 }
 
-// Keep short pauses in one Parakeet context. Long gaps and overlapping
+// Keep short pauses in one dictation context. Long gaps and overlapping
 // regions stay separate. This never merges across the caller's 21 s window.
 fn merge_pauses(regions: &mut Vec<Region>) {
     regions.dedup_by(|current, previous| {

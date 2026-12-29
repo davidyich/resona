@@ -2,6 +2,7 @@
 #include "Clipboard.h"
 #include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <cwchar>
 #include <functional>
 #include <mutex>
@@ -11,14 +12,21 @@
 struct Target {
     HWND window, field;
     DWORD pid, thread;
+    DWORD fieldPid = pid, fieldThread = thread;
+    uint64_t focusDeadline = 0;
+    bool suspended = false;
     bool sameWindow(const Target& other) const {
         return window && window == other.window && pid == other.pid && thread == other.thread;
     }
+    bool sameField(const Target& other) const {
+        return field && field == other.field && fieldPid == other.fieldPid &&
+            fieldThread == other.fieldThread && sameWindow(other);
+    }
     bool same(const Target& other) const {
-        return field && field == other.field && sameWindow(other);
+        return !other.suspended && sameField(other);
     }
     bool waitingForFocus(const Target& other) const {
-        return !other.field && sameWindow(other);
+        return (!other.field && sameWindow(other)) || (other.suspended && sameField(other));
     }
 };
 inline Target current() {
@@ -26,15 +34,22 @@ inline Target current() {
     DWORD pid = 0;
     const DWORD thread = GetWindowThreadProcessId(hwnd, &pid);
     GUITHREADINFO info{sizeof(info)};
-    if (!thread || !GetGUIThreadInfo(thread, &info) || info.hwndActive != hwnd ||
-        (info.flags & (GUI_INMENUMODE | GUI_SYSTEMMENUMODE | GUI_POPUPMENUMODE))) return {};
-    // Distinguish a brief gap in the same window from a different target.
-    // A window without a field is never a valid paste destination.
-    if (!info.hwndFocus) return {hwnd, nullptr, pid, thread};
-    if (GetAncestor(info.hwndFocus, GA_ROOT) != hwnd) return {};
+    if (!thread) return {};
+    // The foreground can switch before its input queue catches up. Preserve
+    // only the foreground identity while the old window still owns focus.
+    const Target windowOnly{hwnd, nullptr, pid, thread};
+    if (!GetGUIThreadInfo(thread, &info) || !info.hwndFocus ||
+        GetAncestor(info.hwndFocus, GA_ROOT) != hwnd) return windowOnly;
     DWORD owner = 0;
-    if (GetWindowThreadProcessId(info.hwndFocus, &owner) != thread || owner != pid) return {};
-    return {hwnd, info.hwndFocus, pid, thread};
+    // An embedded editor can share the input queue but have a different UI
+    // thread or process. Pin both identities and the parent/child relationship.
+    const DWORD fieldThread = GetWindowThreadProcessId(info.hwndFocus, &owner);
+    if (!fieldThread || !owner) return windowOnly;
+    // Pin an already identifiable editor even during Alt menu activation.
+    // It cannot receive text until the same field reports active again.
+    const bool suspended = info.hwndActive != hwnd ||
+        (info.flags & (GUI_INMENUMODE | GUI_SYSTEMMENUMODE | GUI_POPUPMENUMODE));
+    return {hwnd, info.hwndFocus, pid, thread, owner, fieldThread, 0, suspended};
 }
 inline bool modifiersHeld() {
     for (const int key : {VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN})
@@ -43,8 +58,9 @@ inline bool modifiersHeld() {
 }
 
 // Clipboard RPC and paced input never run inside the hook/message-loop thread.
+enum class InsertResult { Sent, Focus, Modifier, Clipboard, Delivery };
 class Insertion {
-    struct Request { Target target; std::wstring text; bool animated; unsigned generation; };
+    struct Request { Target target; std::wstring text; bool animated; unsigned generation; int id; };
     std::mutex mutex;
     HANDLE changed = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     std::optional<Request> pending;
@@ -63,21 +79,33 @@ class Insertion {
     std::optional<Paste> paste;
     std::atomic<unsigned> generation{0};
     std::atomic<bool> stopping{false};
-    std::function<void(bool)> complete;
+    std::function<void(int, InsertResult)> complete;
+    InsertResult failure = InsertResult::Focus; // worker thread only
     HWND clipboardWindow = nullptr;
     std::thread worker;
     bool valid(const Request& request) const {
         return !stopping && request.generation == generation && request.target.same(current());
     }
-    bool ready(const Request& request) {
-        for (unsigned attempt = 0; !stopping && request.generation == generation; ++attempt) {
+    bool ready(Request& request) {
+        const auto start = GetTickCount64();
+        while (!stopping && request.generation == generation) {
             const auto focused = current();
+            const auto now = GetTickCount64();
+            if (!request.target.field) {
+                // A fast transcript may beat the hook's focus timer. Inherit
+                // its original deadline, never a new window or a later click.
+                if (!request.target.sameWindow(focused) || now >= request.target.focusDeadline) return false;
+                if (focused.field) request.target = focused;
+            }
             if (request.target.same(focused)) {
                 if (!modifiersHeld()) return true;
-            } else if (!request.target.waitingForFocus(focused)) {
+                if (now - start >= 2000) {
+                    failure = InsertResult::Modifier;
+                    return false;
+                }
+            } else if (!request.target.waitingForFocus(focused) || now - start >= 650) {
                 return false;
             }
-            if (attempt == 30) return false;
             wait(10);
         }
         return false;
@@ -98,6 +126,7 @@ class Insertion {
         } while (!stopping && GetTickCount64() < end);
     }
     bool animated(const Request& request) {
+        failure = InsertResult::Delivery;
         for (size_t i = 0; i < request.text.size();) {
             if (!valid(request) || modifiersHeld()) return false;
             const auto code = request.text[i++];
@@ -133,6 +162,7 @@ class Insertion {
         if (!GetClassNameW(request.target.field, name, 64) || !valid(request) || modifiersHeld() ||
             GetClipboardSequenceNumber() != sequence || GetClipboardOwner() != clipboardWindow)
             return false;
+        failure = InsertResult::Delivery;
         if (!_wcsicmp(name, L"Edit") || !_wcsicmp(name, L"RichEdit") ||
             !_wcsicmp(name, L"RichEdit20W") || !_wcsicmp(name, L"RichEdit50W")) {
             DWORD_PTR result = 0;
@@ -167,6 +197,7 @@ class Insertion {
         return sent;
     }
     bool instant(const Request& request) {
+        failure = InsertResult::Clipboard;
         auto previous = ClipboardData::capture(clipboardWindow);
         for (unsigned attempt = 0; !previous && valid(request) && attempt < 30; ++attempt) {
             wait(10);
@@ -177,7 +208,13 @@ class Insertion {
         auto text = ClipboardData::text(request.text);
         if (!text || !valid(request) || modifiersHeld() || before != GetClipboardSequenceNumber()) return false;
         ClipboardData::Publication publication;
-        const bool published = text->publish(clipboardWindow, before, &publication);
+        bool published = text->publish(clipboardWindow, before, &publication);
+        for (int i = 0; !published && !publication.changed && i < 20 &&
+                before == GetClipboardSequenceNumber() && valid(request) && !modifiersHeld(); ++i) {
+            wait(10);
+            if (!valid(request) || modifiersHeld()) return false;
+            published = text->publish(clipboardWindow, before, &publication);
+        }
         const bool sent = published && dispatchPaste(request, publication.sequence);
         if (sent) wait(650);
         // A copy in another application wins. Never restore over its new data.
@@ -200,15 +237,16 @@ class Insertion {
             lock.unlock();
             // Wait off the hook thread, before touching the clipboard. Once
             // dispatch starts never retry a paste that might have succeeded.
+            failure = InsertResult::Focus;
             const bool success = SUCCEEDED(initialized) && ready(request) &&
                 (request.animated ? animated(request) : clipboardWindow && instant(request));
-            if (!stopping) complete(success);
+            if (!stopping) complete(request.id, success ? InsertResult::Sent : valid(request) ? failure : InsertResult::Focus);
         }
         if (clipboardWindow) DestroyWindow(clipboardWindow);
         if (SUCCEEDED(initialized)) OleUninitialize();
     }
 public:
-    explicit Insertion(std::function<void(bool)> callback, bool hasHook = false)
+    explicit Insertion(std::function<void(int, InsertResult)> callback, bool hasHook = false)
         : hasHook(hasHook), complete(std::move(callback)), worker([this] { run(); }) {}
     ~Insertion() {
         stopping = true;
@@ -228,10 +266,10 @@ public:
         paste->accepted = allowed;
         return !allowed;
     }
-    bool submit(Target target, std::wstring text, bool animated) {
+    bool submit(int id, Target target, std::wstring text, bool animated) {
         std::lock_guard lock(mutex);
         if (stopping || pending) return false;
-        pending = Request{target, std::move(text), animated, generation.load()};
+        pending = Request{target, std::move(text), animated, generation.load(), id};
         SetEvent(changed);
         return true;
     }

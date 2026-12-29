@@ -4,62 +4,65 @@ use std::time::{Duration, Instant};
 type Choice = (&'static str, &'static str);
 
 impl Picker {
-    fn choices(self, app: &impl PickerHost) -> (&'static [Choice], usize) {
-        const fn themes(l: Language) -> [Choice; 3] {
-            [
-                ("system", l.t("Системная", "System")),
-                ("light", l.t("Светлая", "Light")),
-                ("dark", l.t("Тёмная", "Dark")),
-            ]
-        }
-        const fn closing(l: Language) -> [Choice; 2] {
-            [
-                (
-                    "tray",
-                    if cfg!(target_os = "macos") {
-                        l.t("В строку меню", "Hide in Menu Bar")
-                    } else {
-                        l.t("В трей", "Hide in tray")
-                    },
-                ),
-                ("quit", l.t("Завершить приложение", "Quit the app")),
-            ]
-        }
-        const THEMES: [[Choice; 3]; 2] = [themes(Language::Ru), themes(Language::En)];
-        const CLOSE: [[Choice; 2]; 2] = [closing(Language::Ru), closing(Language::En)];
-        let l = usize::from(app.picker_language() == Language::En);
+    fn choices(self, app: &impl PickerHost) -> (Vec<Choice>, usize) {
+        let l = app.picker_language();
         let prefs = app.picker_prefs();
-        let (values, current): (&[Choice], &str) = match self {
+        let (values, current) = match self {
             Self::Language | Self::Setup => (
-                &[("ru", "Русский"), ("en", "English")],
-                app.picker_language().code(),
+                Language::ALL
+                    .into_iter()
+                    .map(|lang| (lang.code(), lang.label()))
+                    .collect(),
+                l.code(),
             ),
-            Self::Theme => (&THEMES[l], prefs["theme"].as_str().unwrap_or("system")),
-            Self::Distance | Self::Repulsion => {
-                let labels: &'static [Choice] = match (self, l) {
-                    (Self::Distance, 0) => {
-                        &[("190", "Короткие"), ("230", "Средние"), ("330", "Длинные")]
-                    }
-                    (Self::Distance, _) => &[("190", "Short"), ("230", "Medium"), ("330", "Long")],
-                    (_, 0) => &[("200", "Слабое"), ("650", "Среднее"), ("1800", "Сильное")],
-                    _ => &[("200", "Low"), ("650", "Medium"), ("1800", "High")],
-                };
-                return (labels, app.graph_choice(self));
+            Self::Theme => (
+                vec![
+                    ("system", l.t("Системная", "System")),
+                    ("light", l.t("Светлая", "Light")),
+                    ("dark", l.t("Тёмная", "Dark")),
+                ],
+                prefs["theme"].as_str().unwrap_or("system"),
+            ),
+            Self::Distance => {
+                return (
+                    vec![
+                        ("190", l.t("Короткие", "Short")),
+                        ("230", l.t("Средние", "Medium")),
+                        ("330", l.t("Длинные", "Long")),
+                    ],
+                    app.graph_choice(self),
+                );
+            }
+            Self::Repulsion => {
+                return (
+                    vec![
+                        ("200", l.t("Слабое", "Low")),
+                        ("650", l.t("Среднее", "Medium")),
+                        ("1800", l.t("Сильное", "High")),
+                    ],
+                    app.graph_choice(self),
+                );
             }
             Self::NotificationTime => (
-                if l == 0 {
-                    &[("5", "5 секунд"), ("10", "10 секунд"), ("20", "20 секунд")]
-                } else {
-                    &[
-                        ("5", "5 seconds"),
-                        ("10", "10 seconds"),
-                        ("20", "20 seconds"),
-                    ]
-                },
+                vec![
+                    ("5", l.t("5 секунд", "5 seconds")),
+                    ("10", l.t("10 секунд", "10 seconds")),
+                    ("20", l.t("20 секунд", "20 seconds")),
+                ],
                 crate::notification::duration_setting(prefs),
             ),
             Self::Close => (
-                &CLOSE[l],
+                vec![
+                    (
+                        "tray",
+                        if cfg!(target_os = "macos") {
+                            l.t("В строку меню", "Hide in Menu Bar")
+                        } else {
+                            l.t("В трей", "Hide in tray")
+                        },
+                    ),
+                    ("quit", l.t("Завершить приложение", "Quit the app")),
+                ],
                 if prefs["quitToTray"] == false {
                     "quit"
                 } else {
@@ -100,9 +103,12 @@ impl Picker {
 
     // The trigger is the only Tab stop. A single visible option has real
     // focus so AccessKit reports it even when the list is a deferred sibling.
-    fn focus<'a>(self, app: &'a impl PickerHost, cx: &App) -> &'a [FocusHandle; 4] {
-        app.picker_state().picker_focus[self as usize]
-            .get_or_init(|| std::array::from_fn(|slot| cx.focus_handle().tab_stop(slot == 0)))
+    fn focus<'a>(self, app: &'a impl PickerHost, cx: &App) -> &'a [FocusHandle] {
+        app.picker_state().picker_focus[self as usize].get_or_init(|| {
+            (0..=self.choices(app).0.len())
+                .map(|slot| cx.focus_handle().tab_stop(slot == 0))
+                .collect()
+        })
     }
 
     fn key<H: PickerHost>(
@@ -509,22 +515,9 @@ impl Resona {
     pub(super) fn set_choice(&mut self, menu: Picker, value: &'static str, cx: &mut Context<Self>) {
         self.appearance.menu = None;
         match menu {
-            Picker::Setup => self.pick_language(
-                if value == "ru" {
-                    Language::Ru
-                } else {
-                    Language::En
-                },
-                cx,
-            ),
-            Picker::Language => {
-                let lang = if value == "ru" {
-                    Language::Ru
-                } else {
-                    Language::En
-                };
-                if let Err(err) = self.set_ui_language(lang) {
-                    self.error = Some(err.to_string());
+            Picker::Setup | Picker::Language => {
+                if let Some(lang) = Language::from_code(value) {
+                    self.pick_language(lang, cx);
                 }
             }
             Picker::Theme => self.save_setting(json!({"theme":value}), cx),
@@ -617,7 +610,9 @@ impl Resona {
                 .id("display-options")
                 .role(Role::ListBox)
                 .aria_label(title)
-                .when(!graph, |d| d.w(px(width)))
+                // Translated close actions can be wider than their trigger.
+                // The panel bounds intrinsic widths to the viewport.
+                .when(!graph && menu != Picker::Close, |d| d.w(px(width)))
                 .p(px(4.))
                 .rounded(px(13.))
                 .bg(p.card)

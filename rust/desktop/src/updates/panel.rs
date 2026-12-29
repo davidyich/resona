@@ -158,6 +158,9 @@ impl Resona {
         let available = |version: &semver::Version| match l {
             Language::Ru => format!("Доступна {PRODUCT} {version}"),
             Language::En => format!("{PRODUCT} available · {version}"),
+            Language::Es => format!("{PRODUCT} {version} disponible"),
+            Language::Pt => format!("{PRODUCT} {version} disponível"),
+            Language::Zh => format!("{PRODUCT} {version} 已发布"),
         };
         let heading = match action {
             Some(Action::Check | Action::Restore) => {
@@ -397,10 +400,14 @@ impl Resona {
                         .on_click(cx.listener(|app, _, win, cx| app.verify_update(win, cx)))
                 }
                 Some(Offer::Available(release::Release { asset: Some(a), .. }, _)) if !access => {
+                    let size = format!("{:.1}", a.size as f64 / 1048576.);
+                    let size = match l {
+                        Language::Ru | Language::Es | Language::Pt => size.replace('.', ","),
+                        Language::En | Language::Zh => size,
+                    };
                     let label = format!(
-                        "{} · {:.1} {}",
+                        "{} · {size} {}",
                         l.t("Скачать", "Download"),
-                        a.size as f64 / 1048576.,
                         l.t("МБ", "MB")
                     );
                     button(label, true).on_click(cx.listener(|app, _, win, cx| {

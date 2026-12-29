@@ -423,11 +423,10 @@ impl Resona {
                     self.archive = Archive::new(&self.profile, cx);
                     self.archive.last_attempt = started;
                 }
-                let new_lang = match self.profile.library.settings()["uiLanguage"].as_str() {
-                    Some("ru") => Language::Ru,
-                    Some("en") => Language::En,
-                    _ => l,
-                };
+                let new_lang = self.profile.library.settings()["uiLanguage"]
+                    .as_str()
+                    .and_then(Language::from_code)
+                    .unwrap_or(l);
                 if new_lang != l {
                     self.profile
                         .initialize(json!({}), new_lang)

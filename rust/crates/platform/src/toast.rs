@@ -21,6 +21,15 @@ fn content(title: &str, body: &str) -> Result<XmlDocument> {
 }
 
 impl Reminder {
+    pub fn dictation_model(
+        app: &str,
+        title: &str,
+        body: &str,
+        activate: impl Fn() + Send + Sync + 'static,
+    ) -> Result<Self> {
+        Self::tagged("resona-model", app, title, body, activate)
+    }
+
     pub fn hidden_in_tray(
         app: &str,
         title: &str,

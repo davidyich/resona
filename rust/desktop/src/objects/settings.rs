@@ -38,12 +38,7 @@ impl Resona {
     fn extraction_choices(&self) -> Vec<(String, String)> {
         let lib = &self.profile.library;
         let mut choices = ["person", "project", "term", "task"]
-            .map(|key| {
-                (
-                    key.to_owned(),
-                    type_label(key, self.lang == Language::Ru, true).to_owned(),
-                )
-            })
+            .map(|key| (key.to_owned(), self.lang.object_type(key, true).to_owned()))
             .to_vec();
         let mut used = HashSet::new();
         for name in list(&lib.settings()["topicStyles"])
@@ -86,10 +81,10 @@ impl Resona {
             l.t("Все типы", "All types").to_owned()
         } else if count == 1 {
             selected[0].1.clone()
-        } else if l == Language::Ru {
-            format!("Выбрано {count} из {total}")
         } else {
-            format!("{count} of {total} selected")
+            l.t("Выбрано {count} из {total}", "{count} of {total} selected")
+                .replace("{count}", &count.to_string())
+                .replace("{total}", &total.to_string())
         };
         let title = l.t("Что извлекать", "What to extract");
         let text = if !enabled(prefs, "task") || !enabled(prefs, "person") {

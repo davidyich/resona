@@ -229,6 +229,18 @@ impl Session {
 }
 
 impl Resona {
+    pub(crate) fn seed_recording_title(&self, entry: &mut resona_library::Entry) {
+        if entry.kind == "meeting"
+            && let Some(title) = self.calendar_event_title(entry.created_at)
+        {
+            // Like an imported name, this is neither an AI-replaceable placeholder
+            // nor a manual edit that should retain an empty failed recording.
+            entry.title = prefix(title.trim(), 240).into();
+        } else {
+            entry.extra.insert("titleSource".into(), json!("default"));
+        }
+    }
+
     pub(crate) fn start_recording_draft(&mut self, id: &str, kind: Kind, cx: &mut Context<Self>) {
         let l = self.lang;
         let lib = &self.profile.library;

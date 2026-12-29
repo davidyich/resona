@@ -1,0 +1,72 @@
+{
+  "source": "https://raw.githubusercontent.com/pingdotgg/t3code/v0.1.18/apps/server/src/speech/catalog.json",
+  "sha256": "09766b3ef7a18299c66a1b06e477957fea725b06e2ffff8eb1798dff861ac2fe",
+  "models": {
+    "whisper": {
+      "sha256": "2fa1a5f179f8a511a53e2108db270aa4af3ce08cd976af4180e2854666bb4ba3",
+      "seconds_per_30s": 30.927835051546392,
+      "streaming": false,
+      "errors": {
+        "ru": 4.96,
+        "en": 4.03,
+        "uk": 6.28,
+        "zh": 7.98,
+        "es": 2.7,
+        "pt": 3.88
+      }
+    },
+    "whisperSmall": {
+      "sha256": "9b9c8811bbcc82a7766f0fb0925614bdacb0923b2cc630daeac17108b655b860",
+      "seconds_per_30s": 5.1194539249146755,
+      "streaming": false,
+      "errors": {
+        "ru": 11.9,
+        "en": 6.51,
+        "uk": 20.42,
+        "zh": 23.06,
+        "es": 5.92,
+        "pt": 7.65
+      }
+    },
+    "parakeet": {
+      "sha256": "007a59761e9258779f189df396b50d12b83bb5b79e66df4b955c230d2f2a0a59",
+      "seconds_per_30s": 2.2573363431151243,
+      "streaming": false,
+      "errors": {
+        "ru": 5.63,
+        "en": 4.26,
+        "uk": 5.71,
+        "es": 3.06,
+        "pt": 4.16
+      }
+    },
+    "cohereNano": {
+      "sha256": "2afb16bce03e75f2c25aefc3dbc0eaba8734a98a6ddb3bba50147d6b6fcbcd89",
+      "seconds_per_30s": 1.5852047556142668,
+      "streaming": false,
+      "errors": {
+        "en": 4.05,
+        "zh": 10.04,
+        "es": 3.31,
+        "pt": 4.16
+      }
+    },
+    "gigaam": {
+      "sha256": "78d63b47723b7f8d78c6113a6ef983b5a86e2a86f6c273e1f5cb6967b1c4467a",
+      "seconds_per_30s": 2.810304449648712,
+      "streaming": false,
+      "errors": {
+        "ru": 5.35
+      }
+    },
+    "gigaam4": {
+      "sha256": "debd6179b9948beba5c60c0944285e577f732610dd50dee1233884e4b46e3e29",
+      "seconds_per_30s": 1.1175265412553548,
+      "streaming": false,
+      "errors": {
+        "ru": 4.36,
+        "en": 4.92
+      }
+    }
+  }
+}

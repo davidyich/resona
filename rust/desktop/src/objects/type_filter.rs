@@ -1,5 +1,5 @@
 use crate::style::Language;
-use resona_library::objects::{CatalogType, type_label};
+use resona_library::objects::CatalogType;
 use std::collections::HashSet;
 
 #[derive(Clone, Default, PartialEq, Eq)]
@@ -78,7 +78,7 @@ impl TypeFilter {
                         _ => "типов",
                     }
                 } else {
-                    "types"
+                    lang.t("типов", "types")
                 };
                 (format!("{count} {noun}"), names.join(", "))
             }
@@ -100,7 +100,7 @@ pub(super) fn label(item: &CatalogType, lang: Language) -> &str {
     if item.key.starts_with("custom:") {
         &item.label
     } else {
-        type_label(&item.key, lang == Language::Ru, true)
+        lang.object_type(&item.key, true)
     }
 }
 

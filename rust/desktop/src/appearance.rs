@@ -45,7 +45,7 @@ type ObservedRows =
 #[derive(Default)]
 pub(crate) struct Appearance {
     menu: Option<Picker>,
-    picker_focus: [std::cell::OnceCell<[FocusHandle; 4]>; 7],
+    picker_focus: [std::cell::OnceCell<Vec<FocusHandle>>; 7],
     segment_focus:
         std::cell::RefCell<std::collections::BTreeMap<&'static str, std::rc::Rc<[FocusHandle]>>>,
     search: Option<(Picker, std::time::Instant, String)>,

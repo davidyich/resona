@@ -31,6 +31,7 @@ struct Board {
     DWORD sequence = 1, error = 0;
     bool changed = false;
     UINT refuse = 0;
+    UINT busyOnPublish = 0, busy = 0;
     std::map<UINT, std::unique_ptr<Bytes>> items;
 };
 inline Board board;
@@ -40,11 +41,13 @@ inline DWORD GetLastError() { return board.error; }
 inline DWORD GetClipboardSequenceNumber() { return board.sequence; }
 inline HWND GetClipboardOwner() { return board.owner; }
 inline bool OpenClipboard(HWND owner) {
+    if (board.busy) { --board.busy; return false; }
     if (board.opened) return false;
     board.opened = owner;
     return true;
 }
 inline void CloseClipboard() {
+    if (board.changed && board.items.count(history)) board.busy=board.busyOnPublish;
     // Conversions on close can advance the sequence again.
     if (board.changed && board.items.count(CF_UNICODETEXT)) ++board.sequence;
     board.changed = false;

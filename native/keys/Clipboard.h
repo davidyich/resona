@@ -6,6 +6,8 @@
 #include <vector>
 #include <string>
 #include <cstring>
+#include <chrono>
+#include <thread>
 #pragma comment(lib, "ole32.lib")
 #pragma comment(lib, "gdi32.lib")
 
@@ -112,7 +114,14 @@ public:
             // OEM and locale formats and advance its sequence. Read the final
             // sequence under a fresh lock, only while this window still owns it.
             if (result && result->changed) {
-                if (OpenClipboard(owner)) {
+                // Clipboard listeners often open it on WM_CLIPBOARDUPDATE.
+                // Retry only the ownership check, never the paste itself.
+                bool locked = OpenClipboard(owner);
+                for (int i = 0; !locked && i < 12 && GetClipboardOwner() == owner; ++i) {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                    locked = OpenClipboard(owner);
+                }
+                if (locked) {
                     if (GetClipboardOwner() == owner) result->sequence = GetClipboardSequenceNumber();
                     else success = false;
                     CloseClipboard();

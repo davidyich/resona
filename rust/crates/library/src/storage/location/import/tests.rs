@@ -187,7 +187,7 @@ fn copy_uses_saved_electron_preferences_with_local_fallback() -> Result<()> {
     let mut source_settings = json!({
             "uiLanguage": "ru", "theme": "dark", "accent": 42, "sectionOrder": ["tasks"],
             "showObjects": true, "showTasks": false, "language": "auto",
-            "dictationInsertion": "bad", "dictation": "gigaam", "meeting": "openai",
+            "dictationInsertion": "bad", "dictation": "gigaam", "tinyasrLanguages": "ru,en", "meeting": "openai",
             "cloudModel": "gpt-transcribe", "autoTranscribe": true, "quietMinutes": 10,
             "listen": true, "micId": "source-mic", "hotkey": "F9", "notificationSeconds": "20",
             "provider": "unknown", "models": {"openai": "source-analysis", "deepseek": true},
@@ -240,6 +240,7 @@ fn copy_uses_saved_electron_preferences_with_local_fallback() -> Result<()> {
     assert_eq!(prefs["showObjects"], true);
     assert_eq!(prefs["showTasks"], false);
     assert_eq!(prefs["dictationInsertion"], "animated");
+    assert_eq!(prefs["tinyasrLanguages"], "ru,en");
     assert_eq!(prefs["dictation"], "gigaam");
     assert_eq!(prefs["dictationChosen"], true);
     assert_eq!(prefs["meeting"], "openai");

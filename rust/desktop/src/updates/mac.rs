@@ -119,7 +119,7 @@ fn test_version(value: &str) -> Option<Version> {
     let beta = v.pre.as_str().strip_prefix("beta.")?;
     (v.major == 0
         && v.minor == 3
-        && v.patch == 0
+        && v.patch <= u16::MAX as u64
         && v.build.is_empty()
         && beta.len() <= 8
         && !beta.starts_with('0')
@@ -176,8 +176,12 @@ mod tests {
     fn test_worker_accepts_only_numbered_native_betas() {
         let request_for = |v: &str| format!("12341234123412341234123412341234 {v}\n");
         assert!(request(&request_for("0.3.0-beta.7"), true).is_some());
+        assert!(request(&request_for("0.3.7-beta.1"), true).is_some());
+        #[cfg(feature = "test-channel")]
+        assert!(request(&request_for(env!("CARGO_PKG_VERSION")), true).is_some());
         for v in [
             "0.3.0",
+            "0.3.65536-beta.1",
             "0.2.1-beta.3",
             "0.3.0-beta.0",
             "0.3.0-beta.07",

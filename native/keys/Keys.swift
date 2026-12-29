@@ -1,7 +1,7 @@
 import AppKit
 import ApplicationServices
 
-// Keep the original editing target in this process.
+// Keep editing targets in this process. Every stop shortcut gets its own ID.
 struct Shortcut: Equatable {
     let code: Int
     let mask: Int
@@ -26,6 +26,7 @@ var functionKeys = Set<Int>()
 var typingKeys = Set<Int>()
 var targets = [Int: InsertionTarget]()
 var interaction = 0
+private var panelClick: (owner: pid_t, field: InsertionTarget)?
 let insertion = TextInsertion()
 
 // A click or a non-shortcut key can switch logical editors even when the
@@ -33,6 +34,7 @@ let insertion = TextInsertion()
 // as well as a paste that has already reached the helper.
 func cancelTargets() {
     interaction += 1
+    panelClick = nil
     targets.removeAll(keepingCapacity: true)
     insertion.cancel()
 }
@@ -41,6 +43,7 @@ func send(_ message: String) {
     FileHandle.standardOutput.write(Data((message + "\n").utf8))
 }
 func remember(_ event: String) {
+    panelClick = nil
     serial += 1
     let id = serial
     let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? -1
@@ -93,8 +96,30 @@ func handle(
     // The paste posted after dictation must not trigger the configured shortcut.
     if event.getIntegerValueField(.eventSourceUnixProcessID) == Int64(getpid()) { return passed }
 
-    if type == .leftMouseDown || type == .rightMouseDown || type == .otherMouseDown || type == .scrollWheel {
+    if type == .leftMouseDown || type == .rightMouseDown || type == .otherMouseDown {
         cancelTargets()
+        if type == .leftMouseDown, serial > 0 {
+            let owner = getppid()
+            let recipient = event.getIntegerValueField(.eventTargetUnixProcessID)
+            // A session tap may run before macOS assigns the event's target.
+            // Resolve the nonactivating panel outside the tap in that case.
+            if recipient == Int64(owner) || recipient == 0 {
+                let atClick = interaction
+                let atShortcut = serial
+                let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? -1
+                DispatchQueue.main.async {
+                    guard pid > 0, pid != owner, atClick == interaction, atShortcut == serial else { return }
+                    if recipient == 0 {
+                        let number = NSWindow.windowNumber(at: NSEvent.mouseLocation, belowWindowWithWindowNumber: 0)
+                        guard number > 0, let windows = CGWindowListCopyWindowInfo(.optionIncludingWindow, CGWindowID(number)) as? [[String: Any]],
+                              windows.first?[kCGWindowOwnerPID as String] as? pid_t == owner else { return }
+                    }
+                    if let field = InsertionTarget.capture(pid, interaction: atClick) {
+                        panelClick = (owner, field)
+                    }
+                }
+            }
+        }
         return passed
     }
     let code = Int(event.getIntegerValueField(.keyboardEventKeycode))
@@ -114,7 +139,7 @@ func handle(
         (key && !down && code == trigger.code) || (mask & heldMask) != heldMask
     ) {
         held = false
-        emit("up")
+        remember("up")
     }
     let wasSwallowed = key && swallowed.contains(code)
     if wasSwallowed && !down { swallowed.remove(code) }
@@ -192,6 +217,13 @@ func command(_ line: String) {
             next = nil
         }
         if shortcut != next { cancelTargets(); cancelHold(); shortcut = next }
+    } else if parts.first == "overlay" {
+        defer { panelClick = nil }
+        guard parts.count == 3, let id = Int(parts[1]), id > 0, id <= serial else { return }
+        targets[id] = nil
+        if let click = panelClick, pid_t(parts[2]) == click.owner {
+            targets[id] = click.field
+        }
     } else if parts.first == "capture" {
         cancelTargets()
         cancelHold()
@@ -225,7 +257,6 @@ struct KeysProgram {
             | (1 << CGEventType.leftMouseDown.rawValue)
             | (1 << CGEventType.rightMouseDown.rawValue)
             | (1 << CGEventType.otherMouseDown.rawValue)
-            | (1 << CGEventType.scrollWheel.rawValue)
         tap = CGEvent.tapCreate(
             tap: .cgSessionEventTap,
             place: .headInsertEventTap,

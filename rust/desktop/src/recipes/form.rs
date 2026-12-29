@@ -402,7 +402,14 @@ impl Resona {
             let date = |value: &str| {
                 value.parse::<jiff::civil::Date>().map_or_else(
                     |_| value.to_owned(),
-                    |date| date.strftime(l.t("%d.%m.%Y", "%b %d, %Y")).to_string(),
+                    |date| {
+                        let pattern = if l == Language::En {
+                            "%b %d, %Y"
+                        } else {
+                            crate::calendar::numeric_date(l)
+                        };
+                        date.strftime(pattern).to_string()
+                    },
                 )
             };
             let switch = l.t("Перейти на последние дни", "Switch to recent days");
@@ -476,27 +483,7 @@ impl Resona {
             let weekday_label = l.t("День недели", "Weekday");
             let rows = [1u8, 2, 3, 4, 5, 6, 0].into_iter().map(|day| OptionRow {
                 key: day.to_string(),
-                label: match l {
-                    Language::Ru => [
-                        "Воскресенье",
-                        "Понедельник",
-                        "Вторник",
-                        "Среда",
-                        "Четверг",
-                        "Пятница",
-                        "Суббота",
-                    ],
-                    Language::En => [
-                        "Sunday",
-                        "Monday",
-                        "Tuesday",
-                        "Wednesday",
-                        "Thursday",
-                        "Friday",
-                        "Saturday",
-                    ],
-                }[usize::from(day)]
-                .into(),
+                label: crate::calendar::weekday_name(usize::from(day), l).into(),
                 glyph: None,
                 selected: config.weekday == day,
             });

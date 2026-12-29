@@ -1,10 +1,13 @@
 [workspace]
-members = ["desktop", "crates/library", "crates/cli", "crates/assistant", "crates/dictation", "crates/platform"]
+members = ["desktop", "crates/library", "crates/cli", "crates/assistant", "crates/dictation", "crates/platform", "crates/tinyasr"]
 exclude = ["crates/audio"]
 resolver = "3"
 
 [profile.dev]
 debug = 0
+
+[profile.dev.package.tinyasr]
+opt-level = 3
 
 [profile.release]
 lto = "thin"

@@ -168,6 +168,7 @@ fn exercise(root: &Entity<Resona>, win: &mut Window, cx: &mut App) -> Result<()>
                 cx,
             );
             assert_eq!(app.quiet_prompt(), Some((id.as_str(), 2)));
+            assert!(app.windows.quiet_notification().is_some());
         });
         measure(win, cx, height)?;
     }
@@ -185,6 +186,7 @@ fn exercise(root: &Entity<Resona>, win: &mut Window, cx: &mut App) -> Result<()>
     root.update(cx, |app, cx| {
         app.receive(&id, false, Update::Done(Ok(false)), cx);
         assert!(app.quiet_prompt().is_none());
+        assert!(app.windows.quiet_notification().is_none());
     });
     for width in [780., 781.] {
         for close in [false, true] {

@@ -115,7 +115,18 @@ async fn exercise(
         (Language::Ru, false),
         (Language::En, true),
     ] {
-        for phase in [Starting, Recording, Paused, Processing, Done, Failed] {
+        for phase in [
+            Starting,
+            Recording,
+            Paused,
+            Processing,
+            Done,
+            Failed,
+            Inserting,
+            Sent,
+            NotInserted,
+            Unconfirmed,
+        ] {
             signal.update(cx, |s, cx| {
                 s.0.phase = phase;
                 s.0.language = language;

@@ -307,7 +307,10 @@ fn context_notice(coverage: &assistant::Coverage, l: Language) -> Option<String>
         ),
     ] {
         if count > 0 {
-            details.push(format!("{label}: {count}."));
+            details.push(match l {
+                Language::Zh => format!("{label}：{count}。"),
+                _ => format!("{label}: {count}."),
+            });
         }
     }
     (!details.is_empty()).then(|| details.join(" "))

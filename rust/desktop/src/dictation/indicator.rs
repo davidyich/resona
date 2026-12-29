@@ -5,6 +5,7 @@ use crate::{
 };
 use gpui::{prelude::*, *};
 use resona_audio::CaptureState;
+use resona_dictation::DeliveryId;
 use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -13,6 +14,10 @@ pub(crate) enum IndicatorPhase {
     Recording,
     Paused,
     Processing,
+    Inserting,
+    Sent,
+    NotInserted,
+    Unconfirmed,
     Done,
     Failed,
 }
@@ -46,7 +51,23 @@ pub(super) struct Display {
     pub hands_free: bool,
     no_speech: bool,
     levels: [u8; 17],
-    pub dismiss: Option<Instant>,
+    delivery: Option<DeliveryId>,
+    stop_failed: bool,
+    dismiss: Option<Instant>,
+}
+
+impl Display {
+    fn complete(&mut self, phase: IndicatorPhase) {
+        use IndicatorPhase::*;
+        self.delivery = None;
+        self.phase = phase;
+        let ms = if matches!(phase, Done | Sent) {
+            950
+        } else {
+            2900
+        };
+        self.dismiss = Some(Instant::now() + Duration::from_millis(ms));
+    }
 }
 
 impl Dictation {
@@ -60,6 +81,8 @@ impl Dictation {
             hands_free,
             no_speech: false,
             levels: [1; 17],
+            delivery: None,
+            stop_failed: false,
             dismiss: None,
         });
     }
@@ -103,15 +126,72 @@ impl Dictation {
 
     pub(crate) fn finish(&mut self, id: &str, success: bool, no_speech: bool) {
         if let Some(display) = self.indicator.as_mut().filter(|s| s.id == id) {
-            display.phase = if success {
-                IndicatorPhase::Done
-            } else {
-                IndicatorPhase::Failed
-            };
             display.no_speech = no_speech;
-            display.dismiss =
-                Some(Instant::now() + Duration::from_millis(if success { 950 } else { 2900 }));
+            display.complete(if !success {
+                IndicatorPhase::Failed
+            } else {
+                IndicatorPhase::Done
+            });
         }
+    }
+
+    // An overlay command can fail before the recording is saved. Remember that
+    // failure across the processing phase without claiming the text exists yet.
+    pub(super) fn stop_failed(&mut self) {
+        if let Some(display) = &mut self.indicator {
+            display.stop_failed = true;
+        }
+    }
+
+    pub(super) fn rejected_stop(&self, id: &str) -> bool {
+        self.indicator
+            .as_ref()
+            .is_some_and(|s| s.id == id && s.stop_failed)
+    }
+
+    pub(super) fn insertion_started(&mut self, id: &str, delivery: DeliveryId, timeout: Duration) {
+        if let Some(display) = self.indicator.as_mut().filter(|s| s.id == id) {
+            display.phase = IndicatorPhase::Inserting;
+            display.delivery = Some(delivery);
+            display.dismiss = Some(Instant::now() + timeout);
+        }
+    }
+
+    pub(super) fn insertion_failed(&mut self, id: &str) {
+        if let Some(display) = self.indicator.as_mut().filter(|s| s.id == id) {
+            display.complete(IndicatorPhase::NotInserted);
+        }
+    }
+
+    // A closed helper invalidates the one outstanding delivery in this display.
+    pub(super) fn delivery_finished(&mut self, delivery: Option<DeliveryId>, sent: bool) -> bool {
+        let Some(display) = self.indicator.as_mut().filter(|s| {
+            s.phase == IndicatorPhase::Inserting && delivery.is_none_or(|id| s.delivery == Some(id))
+        }) else {
+            return false;
+        };
+        display.complete(if sent {
+            IndicatorPhase::Sent
+        } else {
+            IndicatorPhase::NotInserted
+        });
+        true
+    }
+
+    pub(super) fn expire_indicator(&mut self, now: Instant) -> bool {
+        let Some(display) = self
+            .indicator
+            .as_mut()
+            .filter(|s| s.dismiss.is_some_and(|t| now >= t))
+        else {
+            return false;
+        };
+        if display.phase == IndicatorPhase::Inserting {
+            display.complete(IndicatorPhase::Unconfirmed);
+        } else {
+            self.indicator = None;
+        }
+        true
     }
 }
 
@@ -160,7 +240,15 @@ impl Resona {
         {
             match cmd {
                 OverlayCommand::Pause if s.phase != Starting => self.pause_dictation(),
-                OverlayCommand::Stop => self.stop_dictation(),
+                OverlayCommand::Stop => {
+                    if let Some(target) = self.media.dictation_target()
+                        && self.dictation.keys.overlay_stop(target).is_err()
+                    {
+                        self.revoke_target();
+                        self.dictation.stop_failed();
+                    }
+                    self.stop_dictation();
+                }
                 _ => return,
             }
             cx.notify();
@@ -211,8 +299,12 @@ const PAUSE: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" width="16" heig
 impl Indicator {
     pub(crate) fn width(self) -> f64 {
         match self.phase {
-            IndicatorPhase::Done => 138.,
-            IndicatorPhase::Processing | IndicatorPhase::Failed => 184.,
+            IndicatorPhase::Done | IndicatorPhase::Unconfirmed => 138.,
+            IndicatorPhase::Processing
+            | IndicatorPhase::Failed
+            | IndicatorPhase::Inserting
+            | IndicatorPhase::Sent
+            | IndicatorPhase::NotInserted => 184.,
             _ => 232.,
         }
     }
@@ -252,7 +344,10 @@ impl Indicator {
             Paused => l.t("Пауза", "Paused"),
             Recording if s.hands_free => l.t("Диктовка без удержания", "Hands-free dictation"),
             Recording => l.t("Идёт диктовка", "Dictating"),
-            Done => l.t("Сохранено", "Saved"),
+            Done | Unconfirmed => l.t("Сохранено", "Saved"),
+            Inserting => l.t("Вставка…", "Inserting…"),
+            Sent => l.t("Текст передан", "Text sent"),
+            NotInserted => l.t("Не вставлено", "Not inserted"),
             Processing => l.t("Расшифровка", "Transcribing"),
             Failed if s.no_speech => l.t("Речь не услышана", "No speech detected"),
             Failed => l.t("Проверьте диктовки", "Check dictations"),
@@ -341,10 +436,11 @@ impl Indicator {
                     .on_click(stop),
                 )
         } else {
-            row.when(s.phase == Done, |el| {
+            row.when(matches!(s.phase, Done | Sent), |el| {
                 el.child(icon(include_bytes!("../../art/Check.svg"), 15.).text_color(white()))
             })
-            .when(s.phase == Processing, |el| {
+            .when(s.phase == NotInserted, |el| el.text_color(rgb(0xff9ca4)))
+            .when(matches!(s.phase, Processing | Inserting), |el| {
                 el.child(crate::style::spinner(white()))
             })
             .child(match (s.phase, s.percent) {
@@ -366,41 +462,82 @@ impl Indicator {
             .occlude()
             .w(px(panel.width as f32))
             .h(px(panel.height as f32))
-            .p(px(2.))
+            .flex()
+            .items_center()
+            .justify_center()
             .rounded(px(panel.radius as f32))
             .overflow_hidden()
             .bg(linear_gradient(
                 165.,
-                linear_color_stop(rgb(0x515158), 0.),
-                linear_color_stop(rgb(0x3e3d46), 1.),
+                linear_color_stop(rgb(0x2c2c32), 0.),
+                linear_color_stop(rgb(0x19191c), 1.),
             ))
-            .when(s.glass, |el| el.bg(rgba(0x46464c80)))
+            // Composite the two glass fills once so only the inset hairline draws the rim.
+            .when(s.glass, |el| el.bg(rgba(0x28282dbd)))
             .shadow(if detached {
                 vec![p.floating_edge()]
             } else {
                 p.floating_shadow()
             })
-            .child(
-                div()
-                    .size_full()
-                    .flex()
-                    .justify_center()
-                    .overflow_hidden()
-                    .rounded(px(22.))
-                    .bg(linear_gradient(
-                        165.,
-                        linear_color_stop(rgb(0x2c2c32), 0.),
-                        linear_color_stop(rgb(0x19191c), 1.),
-                    ))
-                    .when(s.glass, |el| el.bg(rgba(0x18181c7a)))
-                    .child(row),
-            )
+            .child(row)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::{Dictation, IndicatorPhase};
+
+    #[test]
+    fn rejected_stop_survives_processing_only_for_its_recording() {
+        let mut dict = Dictation::default();
+        dict.start("a", true);
+        dict.stop_failed();
+        dict.processing("a");
+        assert!(dict.rejected_stop("a"));
+        dict.insertion_failed("a");
+        assert_eq!(
+            dict.indicator.as_ref().unwrap().phase,
+            IndicatorPhase::NotInserted
+        );
+        dict.start("b", false);
+        assert!(!dict.rejected_stop("b"));
+        dict.insertion_failed("a");
+        assert_eq!(
+            dict.indicator.as_ref().unwrap().phase,
+            IndicatorPhase::Starting
+        );
+        dict.finish("b", true, false);
+        assert_eq!(dict.indicator.as_ref().unwrap().phase, IndicatorPhase::Done);
+    }
+
+    #[test]
+    fn delivery_timeout_is_neutral_and_helper_loss_is_a_failure() {
+        use super::{Duration, Instant};
+        let mut dict = Dictation::default();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        dict.start("a", true);
+        let display = dict.indicator.as_mut().unwrap();
+        display.phase = IndicatorPhase::Inserting;
+        display.dismiss = Some(deadline);
+        assert!(!dict.expire_indicator(Instant::now()));
+        assert!(dict.expire_indicator(deadline));
+        assert_eq!(
+            dict.indicator.as_ref().unwrap().phase,
+            IndicatorPhase::Unconfirmed
+        );
+        assert!(!dict.delivery_finished(None, false));
+        let dismiss = dict.indicator.as_ref().unwrap().dismiss.unwrap();
+        assert!(dict.expire_indicator(dismiss));
+        assert!(dict.indicator.is_none());
+        dict.start("b", false);
+        dict.indicator.as_mut().unwrap().phase = IndicatorPhase::Inserting;
+        assert!(dict.delivery_finished(None, false));
+        assert_eq!(
+            dict.indicator.as_ref().unwrap().phase,
+            IndicatorPhase::NotInserted
+        );
+    }
+
     #[test]
     fn stale_progress_and_completion_cannot_replace_the_new_capture() {
         let mut dict = Dictation::default();

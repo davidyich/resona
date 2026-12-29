@@ -52,6 +52,51 @@ fn language_defaults_keep_explicit_or_working_unavailable_alternatives() {
     );
     assert!(!Parakeet.supports(Kind::Meeting));
     assert!(WhisperTurbo.supports(Kind::Note));
+    assert_eq!(
+        Gigaam4.for_language(Kind::Meeting, true, "zh", "ru", &installed),
+        Whisper
+    );
+    assert_eq!(
+        Gigaam4.for_language(Kind::Meeting, true, "es", "ru", &[]),
+        WhisperTurbo
+    );
+}
+
+#[test]
+fn language_selection_requires_coverage_of_every_code() {
+    use ModelId::*;
+    for (codes, ui, dictation, meeting) in [
+        ("ru,en", "ru", Gigaam4, Gigaam4),
+        ("en,ru", "en", Parakeet, WhisperTurbo),
+        ("ru,en,uk", "ru", Parakeet, WhisperTurbo),
+        ("es,pt", "ru", CohereNano, WhisperTurbo),
+        ("en,es,pt,zh", "ru", CohereNano, WhisperTurbo),
+        ("ru,es", "ru", Parakeet, WhisperTurbo),
+        ("ru,zh", "ru", WhisperTurbo, WhisperTurbo),
+        ("auto", "zh", CohereNano, WhisperTurbo),
+    ] {
+        for (kind, expected) in [(Kind::Dictation, dictation), (Kind::Meeting, meeting)] {
+            let id = ModelId::recommended(kind, codes, ui);
+            assert_eq!(id, expected);
+            assert!(id.supports(kind) && id.supports_language(codes));
+        }
+    }
+    assert!(Tinyasr.supports_language("ru,en,uk"));
+    assert!(!Tinyasr.supports_language("en,pt"));
+    assert!(!Parakeet.supports_language("zh"));
+    assert!(!Gigaam4.supports_language("ru,uk"));
+    assert!(!Openai.supports(Kind::Dictation));
+    assert!(!Whisper.supports(Kind::Dictation));
+    assert!(Whisper.supports(Kind::Meeting));
+    assert_eq!(
+        Whisper.for_language(Kind::Dictation, true, "ru", "ru", &[]),
+        Gigaam4
+    );
+    for model in [WhisperSmall, WhisperTurbo] {
+        assert!(model.supports(Kind::Dictation));
+        assert!(model.supports_language("zh,es,pt,uk"));
+        assert!(!model.supports_language("en,"));
+    }
 }
 
 #[test]
@@ -204,5 +249,83 @@ fn standard_bundle_recognizes_the_synthetic_phrase_with_each_available_local_mod
     let silero = store.resolve(ModelId::Silero)?.unwrap();
     destination.install_from(ModelId::Silero, File::open(silero)?, &cancel, |_, _| {})?;
     assert!(destination.verified(ModelId::Silero, &cancel)?.is_some());
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires RESONA_SPEECH_FIXTURES with Whisper Small and FLEURS 16 kHz s16le clips"]
+fn whisper_accepts_language_hints_for_dictation_and_meetings()
+-> Result<(), Box<dyn std::error::Error>> {
+    check_language_clips(ModelId::WhisperSmall, &[Kind::Dictation, Kind::Meeting])
+}
+
+#[test]
+#[ignore = "requires RESONA_SPEECH_FIXTURES with Cohere Nano and FLEURS 16 kHz s16le clips"]
+fn cohere_accepts_language_hints_for_dictation() -> Result<(), Box<dyn std::error::Error>> {
+    check_language_clips(ModelId::CohereNano, &[Kind::Dictation])
+}
+
+fn check_language_clips(id: ModelId, kinds: &[Kind]) -> Result<(), Box<dyn std::error::Error>> {
+    let dir = std::path::PathBuf::from(std::env::var("RESONA_SPEECH_FIXTURES")?);
+    let store = ModelStore::new(&dir);
+    let cancel = AtomicBool::new(false);
+    assert!(store.verified(id, &cancel)?.is_some());
+    let bundle = if cfg!(windows) {
+        "win32-x64-cpu-vulkan"
+    } else {
+        "darwin-arm64-metal"
+    };
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(3)
+        .unwrap();
+    let runtime = Runtime::verified_for(
+        &root.join("node_modules/@transcribe-cpp").join(bundle),
+        Kind::Dictation,
+        Backend::Cpu,
+    )?;
+    // google/fleurs test utterances in the given order, indexed by WAV ID.
+    for (code, utterance, words) in [
+        ("zh", "10040380210557600780", ["元素", "金属"]),
+        ("es", "1008205615316519958", ["gente", "pedro"]),
+        ("pt", "10083615766068544069", ["carro", "corrida"]),
+        ("uk", "10021730821550109934", ["жін", "заміж"]),
+    ] {
+        if !id.supports_language(code) {
+            continue;
+        }
+        let pcm = pcm_from_le(&fs::read(dir.join(format!("{code}.pcm")))?)?;
+        let flac = encode(&pcm)?;
+        let tracks = [Track {
+            channel: Channel::Mic,
+            start: 0.0,
+            samples: pcm.len(),
+            name: "mic-000000.flac".into(),
+        }];
+        let mut engine = Recognizer::new(
+            &runtime,
+            store.models(id, false, false)?,
+            Backend::Cpu,
+            code,
+        );
+        engine.warm()?;
+        for &kind in kinds {
+            let entry = Recording {
+                kind,
+                duration: pcm.len() as f64 / 16.,
+                tracks: &tracks,
+            };
+            let result = engine.recognize(entry, |_| Ok(flac.clone()), &cancel, |_| {})?;
+            let text = result
+                .iter()
+                .map(|s| s.text.to_lowercase())
+                .collect::<String>();
+            eprintln!("{kind:?} {code} {utterance} {text}");
+            assert!(
+                words.iter().all(|word| text.contains(word)),
+                "{kind:?} {code} {utterance} {text}"
+            );
+        }
+    }
     Ok(())
 }

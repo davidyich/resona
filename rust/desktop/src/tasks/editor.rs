@@ -884,11 +884,9 @@ impl Resona {
                 .shadow(p.floating_shadow());
         if form.remove {
             let name = string(&form.original, "title");
-            let question = if l == Language::Ru {
-                format!("Удалить задачу «{name}»?")
-            } else {
-                format!("Delete “{name}”?")
-            };
+            let question = l
+                .t("Удалить задачу «{}»?", "Delete “{}”?")
+                .replace("{}", name);
             modal = modal
                 .child(
                     div()

@@ -9,7 +9,7 @@ mod rating;
 pub(crate) mod status;
 pub use crate::dictation::engine::dictation_worker;
 use crate::{
-    Resona,
+    Language, Resona,
     detail::Tab,
     dictation::{
         Submission,
@@ -73,11 +73,59 @@ struct Request {
     cloud: Option<Arc<openai::Consent>>,
 }
 
+/// Read the previous Telegram choice until the shared picker is edited.
+/// Never merge a legacy preset with a selection made in the new picker.
+pub(crate) fn speech_languages(settings: &Value) -> &str {
+    let codes = settings["language"]
+        .as_str()
+        .filter(|s| resona_library::valid_speech_languages(s))
+        .unwrap_or("auto");
+    if settings["dictation"] == "tinyasr" && !codes.contains(',') {
+        return match resona_library::tinyasr_languages(settings) {
+            "inherit" => codes,
+            preset => preset,
+        };
+    }
+    codes
+}
+
+/// In automatic mode show the actual candidates of the Telegram pack.
+/// Keep "auto" for the meeting model and for recommendations.
+pub(crate) fn checked_languages(settings: &Value) -> &str {
+    match speech_languages(settings) {
+        "auto" if settings["dictation"] == "tinyasr" => "ru,en,uk",
+        codes => codes,
+    }
+}
+
+fn tinyasr_language(settings: &Value) -> &'static str {
+    match speech_languages(settings) {
+        "ru" => "ru",
+        "en" => "en",
+        "uk" => "uk",
+        "ru,en" => "ru,en",
+        "en,uk" => "en,uk",
+        "ru,uk" => "ru,uk",
+        _ => "auto",
+    }
+}
+
 fn config(settings: &Value, store: ModelStore, kind: Kind) -> Config {
+    let model = selected(settings, kind);
+    // Both live drafts and final passes are keyed by this configuration.
+    let codes = speech_languages(settings);
+    let language = if kind == Kind::Dictation && model == ModelId::Tinyasr {
+        tinyasr_language(settings)
+    } else if codes.contains(',') {
+        // transcribe.cpp accepts one language hint or automatic detection.
+        "auto"
+    } else {
+        codes
+    };
     Config {
         store,
-        model: selected(settings, kind),
-        language: settings["language"].as_str().unwrap_or("auto").into(),
+        model,
+        language: language.into(),
         silence: settings["silence"] != false,
     }
 }
@@ -181,31 +229,40 @@ pub fn selected(prefs: &Value, kind: Kind) -> ModelId {
     } else {
         "meeting"
     };
+    let codes = speech_languages(prefs);
     prefs[field]
         .as_str()
         .and_then(|v| v.parse::<ModelId>().ok())
-        .filter(|id| id.supports(kind))
+        .filter(|id| id.supports(kind) && id.supports_language(codes))
         .unwrap_or_else(|| {
-            ModelId::recommended(
-                kind,
-                prefs["language"].as_str().unwrap_or("auto"),
-                prefs["uiLanguage"].as_str().unwrap_or("en"),
-            )
+            ModelId::recommended(kind, codes, prefs["uiLanguage"].as_str().unwrap_or("en"))
         })
 }
 
 pub(crate) fn model_choices(prefs: &Value, kind: Kind) -> Vec<ModelId> {
     use ModelId::*;
-    let preferred = ModelId::recommended(
-        kind,
-        prefs["language"].as_str().unwrap_or("auto"),
-        prefs["uiLanguage"].as_str().unwrap_or("en"),
-    );
+    let codes = speech_languages(prefs);
+    let ui = prefs["uiLanguage"]
+        .as_str()
+        .and_then(Language::from_code)
+        .unwrap_or(Language::En)
+        .code();
+    let preferred = ModelId::recommended(kind, codes, ui);
     let mut list = if kind == Kind::Dictation {
-        vec![Parakeet, Gigaam4]
+        // Stable sorting puts the language recommendation first and TinyASR next.
+        vec![
+            Tinyasr,
+            Gigaam4,
+            Parakeet,
+            CohereNano,
+            WhisperTurbo,
+            WhisperSmall,
+        ]
     } else {
         vec![Gigaam4, WhisperTurbo, WhisperSmall, Whisper]
     };
+    let coverage = if codes == "auto" { ui } else { codes };
+    list.retain(|id| id.supports_language(coverage));
     list.sort_by_key(|id| *id != preferred);
     list
 }
@@ -265,6 +322,7 @@ fn prepare(
     if let Some(model) = model {
         anyhow::ensure!(
             model.supports(request.kind)
+                && model.supports_language(speech_languages(lib.settings()))
                 && (request.kind != Kind::Dictation || model == request.config.model),
             "Model unavailable for this recording"
         );
@@ -274,6 +332,7 @@ fn prepare(
         let consent = openai::Consent::from_settings(lib.settings())
             .filter(|_| lib.is_writable() && !lib.is_preview())
             .ok_or_else(|| anyhow::anyhow!("Select OpenAI and add an API key to transcribe."))?;
+        request.config.language = speech_languages(lib.settings()).into();
         request.cloud = Some(Arc::new(consent));
     }
     let previous = entry.segments.clone();
@@ -640,11 +699,8 @@ impl Resona {
                             app.tab = Tab::Transcript;
                             app.editing = None;
                         }
-                        if let Some(submit) = submit {
-                            app.insert_dictation(submit, &text);
-                        }
                         if dictation {
-                            app.dictation.finish(&id, true, false);
+                            app.saved_dictation(&id, submit, &text);
                         } else {
                             app.auto_analyze(&id, cx);
                         }
@@ -775,10 +831,97 @@ impl Resona {
 
 #[cfg(test)]
 mod tests {
-    use super::{ModelId, ModelStore, Segment, prepare, prepare_text, reset, save};
-    use resona_audio::{Channel, encode};
+    use super::{ModelId, ModelStore, Segment, config, prepare, prepare_text, reset, save};
+    use resona_audio::{Channel, Kind, encode};
     use resona_library::{Entry, Library};
     use serde_json::json;
+
+    #[test]
+    fn shared_speech_selection_survives_reopen_and_migrates_telegram_pairs() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut lib = Library::open_writable(dir.path())?;
+        let store = ModelStore::new(dir.path().join("models"));
+        let cfg = |lib: &Library, kind| config(lib.settings(), store.clone(), kind);
+        lib.update_settings(json!({"dictation":"tinyasr","language":"auto","meeting":"gigaam4"}))?;
+        assert_eq!(super::checked_languages(lib.settings()), "ru,en,uk");
+        assert_eq!(cfg(&lib, Kind::Dictation).language, "auto");
+        lib.update_settings(json!({"tinyasrLanguages":"ru,en"}))?;
+        drop(lib);
+        let mut lib = Library::open_writable(dir.path())?;
+        assert_eq!(cfg(&lib, Kind::Dictation).language, "ru,en");
+        assert_eq!(cfg(&lib, Kind::Meeting).language, "auto");
+        lib.update_settings(json!({"tinyasrLanguages":"inherit","language":"uk"}))?;
+        for kind in [Kind::Dictation, Kind::Meeting, Kind::Note] {
+            assert_eq!(cfg(&lib, kind).language, "uk");
+        }
+        lib.update_settings(json!({"language":"en,uk"}))?;
+        drop(lib);
+        let lib = Library::open_writable(dir.path())?;
+        assert_eq!(cfg(&lib, Kind::Dictation).language, "en,uk");
+        assert_eq!(cfg(&lib, Kind::Note).model, ModelId::WhisperTurbo);
+        Ok(())
+    }
+
+    #[test]
+    fn both_model_lists_cover_the_full_speech_selection() {
+        use ModelId::*;
+        let mut prefs = json!({"dictation":"tinyasr","meeting":"gigaam4"});
+        for (ui, selection, first, meeting) in [
+            ("ru", "ru,en", Gigaam4, Gigaam4),
+            ("en", "ru,en", Parakeet, WhisperTurbo),
+            ("ru", "ru,en,uk", Parakeet, WhisperTurbo),
+            ("ru", "es,pt", CohereNano, WhisperTurbo),
+            ("es", "zh,pt", CohereNano, WhisperTurbo),
+            ("zh", "ru", Gigaam4, Gigaam4),
+            ("zh", "auto", CohereNano, WhisperTurbo),
+        ] {
+            prefs["uiLanguage"] = ui.into();
+            prefs["language"] = selection.into();
+            for (kind, expected) in [(Kind::Dictation, first), (Kind::Meeting, meeting)] {
+                let list = super::model_choices(&prefs, kind);
+                assert_eq!(list[0], expected);
+                assert!(
+                    list.iter()
+                        .all(|model| model.supports_language(if selection == "auto" {
+                            ui
+                        } else {
+                            selection
+                        }))
+                );
+            }
+        }
+        for locale in crate::Language::ALL {
+            prefs["uiLanguage"] = locale.code().into();
+            let codes = resona_library::SPEECH_LANGUAGES;
+            for mask in 1..1usize << codes.len() {
+                let choice = codes
+                    .into_iter()
+                    .enumerate()
+                    .filter_map(|(i, code)| (mask & (1 << i) != 0).then_some(code))
+                    .collect::<Vec<_>>()
+                    .join(",");
+                prefs["language"] = choice.clone().into();
+                for kind in [Kind::Dictation, Kind::Meeting] {
+                    let list = super::model_choices(&prefs, kind);
+                    assert!(!list.is_empty());
+                    assert!(list.contains(&super::selected(&prefs, kind)));
+                    assert!(
+                        list.iter()
+                            .all(|id| id.supports(kind) && id.supports_language(&choice))
+                    );
+                    if kind == Kind::Dictation {
+                        assert!(!list.contains(&Whisper));
+                        assert_eq!(
+                            list.contains(&CohereNano),
+                            CohereNano.supports_language(&choice)
+                        );
+                    } else if choice.contains("zh") {
+                        assert_eq!(list, [WhisperTurbo, WhisperSmall, Whisper]);
+                    }
+                }
+            }
+        }
+    }
 
     fn fixture(lib: &mut Library) -> anyhow::Result<String> {
         fixture_kind(lib, "dictation")

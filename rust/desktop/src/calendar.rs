@@ -1,5 +1,6 @@
 mod editor;
 mod grid;
+mod locale;
 mod period_picker;
 mod recurrence;
 mod schedules;
@@ -16,6 +17,8 @@ use editor::EventEditor;
 use gpui::{prelude::*, *};
 use grid::{GridSection, reveal_day};
 use jiff::{Span, Zoned, civil::Date, tz::TimeZone};
+pub(crate) use locale::{date_label, month_year, numeric_date, weekday, weekday_name};
+use locale::{month, period};
 use period_picker::{Period, PeriodPicker};
 use recurrence::{Item, Kind, date_time, midnight, occurrences};
 pub(crate) use recurrence::{day_offset, local, monday};
@@ -38,9 +41,9 @@ fn calendar_tile(
     label: String,
     tone: Hsla,
     solid: Hsla,
-    compact: bool,
+    slot_height: Option<f32>,
 ) -> Stateful<Div> {
-    let (fill, hover) = if compact {
+    let (fill, hover) = if slot_height.is_some_and(|height| height < 15.) {
         (tone.opacity(0.52), tone.opacity(0.72))
     } else if p.glass {
         let alpha = if p.ink.l > 0.5 { 0.15 } else { 0.11 };
@@ -48,8 +51,21 @@ fn calendar_tile(
     } else {
         (solid, solid.blend(tone.opacity(0.07)))
     };
+    // The hour grid is painted inside the window, above the OS backdrop.
+    // Keep the filter through hover and focus, but skip all-day summaries
+    // above the grid so they don't pick up colors from the toolbar.
+    let surface = |tint: Hsla| {
+        if !p.glass || slot_height.is_none() {
+            tint.into()
+        } else if cfg!(feature = "dock-filter") {
+            crate::style::backdrop(14., tint)
+        } else {
+            p.bg.blend(tint).into()
+        }
+    };
+    let hover = surface(hover);
     p.control(id, label)
-        .bg(fill)
+        .bg(surface(fill))
         .text_color(tone)
         .hover(move |d| d.bg(hover).text_color(tone))
         .focus_visible(move |d| d.bg(hover).text_color(tone).shadow(vec![p.hairline()]))
@@ -130,134 +146,78 @@ impl Calendar {
     }
 }
 
-pub(crate) fn weekday(day: Date, l: Language) -> &'static str {
-    let i = day.weekday().to_monday_zero_offset() as usize;
-    l.t(
-        ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"][i],
-        ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][i],
-    )
-}
-
-pub(crate) fn month(date: Date, l: Language, alone: bool) -> &'static str {
-    let i = (date.month() - 1) as usize;
-    let ru = if alone {
-        [
-            "Январь",
-            "Февраль",
-            "Март",
-            "Апрель",
-            "Май",
-            "Июнь",
-            "Июль",
-            "Август",
-            "Сентябрь",
-            "Октябрь",
-            "Ноябрь",
-            "Декабрь",
-        ]
-    } else {
-        [
-            "января",
-            "февраля",
-            "марта",
-            "апреля",
-            "мая",
-            "июня",
-            "июля",
-            "августа",
-            "сентября",
-            "октября",
-            "ноября",
-            "декабря",
-        ]
-    };
-    l.t(
-        ru[i],
-        [
-            "January",
-            "February",
-            "March",
-            "April",
-            "May",
-            "June",
-            "July",
-            "August",
-            "September",
-            "October",
-            "November",
-            "December",
-        ][i],
-    )
-}
-
-fn period(first: Date, last: Date, today: Date, l: Language, compact: bool) -> String {
-    let one = |d: Date, year: bool| {
-        if compact {
-            if l == Language::Ru {
-                format!("{:02}.{:02}", d.day(), d.month())
-            } else {
-                format!("{}/{}", d.month(), d.day())
-            }
-        } else {
-            let m = month(d, l, false);
-            let day = d.day();
-            let y = d.year();
-            if l == Language::Ru {
-                format!(
-                    "{day} {m}{}",
-                    if year {
-                        format!(" {y} г.")
-                    } else {
-                        String::new()
-                    }
-                )
-            } else {
-                format!(
-                    "{m} {day}{}",
-                    if year {
-                        format!(", {y}")
-                    } else {
-                        String::new()
-                    }
-                )
-            }
-        }
-    };
-    if first == last {
-        return one(first, first.year() != today.year());
-    }
-    if first.month() != last.month() {
-        return format!(
-            "{}–{}",
-            one(first, first.year() != last.year()),
-            one(
-                last,
-                last.year() != today.year() || first.year() != last.year()
-            )
-        );
-    }
-    if l == Language::Ru {
-        return format!("{}–{}", first.day(), one(last, last.year() != today.year()));
-    }
-    let year = if !compact && first.year() != today.year() {
-        format!(", {}", first.year())
-    } else {
-        String::new()
-    };
-    format!("{}–{}{year}", one(first, false), last.day())
-}
-
 struct Lane<'a> {
     item: &'a Item,
     start: i64,
     end: i64,
     index: usize,
     columns: usize,
+    left: f32,
+    width: f32,
+}
+
+// Keep one width for an entire overlap group, even when a recording begins
+// halfway through an event. Only recording-only columns can shrink to icons.
+fn size_lanes(group: &mut [Lane<'_>], columns: usize, week_width: Option<f32>) {
+    if group.is_empty() {
+        return;
+    }
+    let equal = 1. / columns as f32;
+    for lane in group.iter_mut() {
+        lane.columns = columns;
+        lane.left = lane.index as f32 * equal;
+        lane.width = equal;
+    }
+    let Some(width) = week_width else { return };
+    if columns < 2 || width * equal >= 96. || !group.iter().any(|l| l.item.kind == Kind::Event) {
+        return;
+    }
+    let mut recordings = vec![true; columns];
+    for lane in group.iter() {
+        recordings[lane.index] &= lane.item.kind == Kind::Meeting;
+    }
+    let count = recordings.iter().filter(|&&r| r).count();
+    // Reserve room for a 13px glyph and the gutters. Extremely crowded
+    // groups already have less space per column, so keep their equal split.
+    let rail = 26. / width;
+    if count == 0 || rail >= equal {
+        return;
+    }
+    let text = (1. - rail * count as f32) / (columns - count) as f32;
+    let mut left = 0.;
+    let mut right = 1. - rail * count as f32;
+    let positions: Vec<_> = recordings
+        .into_iter()
+        .map(|recording| {
+            let (offset, size) = if recording {
+                (&mut right, rail)
+            } else {
+                (&mut left, text)
+            };
+            let start = *offset;
+            *offset += size;
+            (start, size)
+        })
+        .collect();
+    for lane in group {
+        (lane.left, lane.width) = positions[lane.index];
+    }
+}
+
+fn active_event_title(events: &[Value], tz: &TimeZone, at: i64) -> Option<String> {
+    let day = date_time(tz, at)?.date();
+    occurrences(events, tz, day, day_offset(day, 1))
+        .into_iter()
+        .filter(|item| item.start <= at && at < item.end)
+        // Prefer a just-started meeting over a wider block on the calendar.
+        // Exact ties keep the original event order.
+        .min_by_key(|item| (std::cmp::Reverse(item.start), item.end))
+        .map(|item| item.title)
 }
 
 // Half-open intervals, clipped before sorting so adjacent short meetings
 // occupy one column. Each connected group has its own column count.
-fn lanes(items: &[Item], day: Range<i64>) -> Vec<Lane<'_>> {
+fn lanes(items: &[Item], day: Range<i64>, week_width: Option<f32>) -> Vec<Lane<'_>> {
     let mut result = items
         .iter()
         .filter(|item| item.overlaps(&day))
@@ -267,6 +227,8 @@ fn lanes(items: &[Item], day: Range<i64>) -> Vec<Lane<'_>> {
             end: item.end.min(day.end),
             index: 0,
             columns: 1,
+            left: 0.,
+            width: 1.,
         })
         .collect::<Vec<_>>();
     result.sort_by_key(|item| (item.start, std::cmp::Reverse(item.end)));
@@ -275,9 +237,7 @@ fn lanes(items: &[Item], day: Range<i64>) -> Vec<Lane<'_>> {
     let mut latest = i64::MIN;
     for i in 0..result.len() {
         if result[i].start >= latest {
-            for entry in &mut result[group..i] {
-                entry.columns = ends.len();
-            }
+            size_lanes(&mut result[group..i], ends.len(), week_width);
             ends.clear();
             group = i;
         }
@@ -293,9 +253,7 @@ fn lanes(items: &[Item], day: Range<i64>) -> Vec<Lane<'_>> {
         }
         latest = latest.max(current.end);
     }
-    for entry in &mut result[group..] {
-        entry.columns = ends.len();
-    }
+    size_lanes(&mut result[group..], ends.len(), week_width);
     result
 }
 
@@ -406,6 +364,13 @@ impl Resona {
                     cx.notify();
                 }))
         };
+        let month = self.period_trigger(Period::Month, date, cx).flex_1();
+        let year = self.period_trigger(Period::Year, date, cx);
+        let fields = if l == Language::Zh {
+            [year.w(px(82.)), month]
+        } else {
+            [month, year.w(px(66.))]
+        };
         let mut picker = div()
             .id("date-picker")
             .when(!self.calendar.period_picker.is_open(), |d| {
@@ -439,8 +404,7 @@ impl Resona {
                         .items_center()
                         .gap(px(4.))
                         .child(arrow(false))
-                        .child(self.period_trigger(Period::Month, date, cx).flex_1())
-                        .child(self.period_trigger(Period::Year, date, cx).w(px(66.)))
+                        .children(fields)
                         .child(arrow(true)),
                 ),
             )
@@ -738,7 +702,7 @@ impl Resona {
                         accessible,
                         p.ink,
                         p.bg.blend(p.active),
-                        false,
+                        None,
                     )
                     .tooltip(crate::appearance::hint(hint, p))
                     .flex_1()
@@ -787,7 +751,10 @@ impl Resona {
                         .h(px(1.))
                         .bg(p.ink.opacity(0.08))
                 }));
-            for (slot, lane) in lanes(&items, range.clone()).into_iter().enumerate() {
+            for (slot, lane) in lanes(&items, range.clone(), week.then_some(day_width))
+                .into_iter()
+                .enumerate()
+            {
                 column = column.child(self.calendar_slot(
                     lane,
                     &range,
@@ -943,6 +910,14 @@ impl Resona {
             .map_or(&[], Vec::as_slice)
     }
 
+    pub(crate) fn calendar_event_title(&self, at: i64) -> Option<String> {
+        let events = self.calendar_events();
+        if events.is_empty() {
+            return None;
+        }
+        active_event_title(events, &TimeZone::system(), at)
+    }
+
     fn calendar_items(&self, first: Date, to: Date, tz: &TimeZone) -> Vec<Item> {
         self.calendar_items_for(first, to, tz, &self.profile.library.entries())
     }
@@ -1081,7 +1056,10 @@ impl Resona {
                     })
                     .font_weight(FontWeight::NORMAL)
                     .h(px(30.))
-                    .w(px(if l == Language::Ru { 68. } else { 54. }))
+                    .w(px(match l {
+                        Language::Ru | Language::Es | Language::Pt => 68.,
+                        Language::En | Language::Zh => 54.,
+                    }))
                     .rounded(px(6.))
             }),
         );
@@ -1250,9 +1228,11 @@ impl Resona {
         } else {
             label.clone()
         };
-        let width = day_width / (lane.columns as f32) - 6.;
+        let width = day_width * lane.width - 6.;
         let icon_only = width < 39.;
-        let wrap = height >= 54. && item.title.trim().contains(char::is_whitespace);
+        let tight_title = item.kind == Kind::Event && !icon_only && width < 76.;
+        let wrap =
+            height >= 54. && (tight_title || item.title.trim().contains(char::is_whitespace));
         let mut title = div().flex().items_center().w_full().min_w_0().gap(px(4.));
         if imported {
             title = title.child(icon(include_bytes!("../art/Upload.svg"), 13.).flex_none());
@@ -1266,7 +1246,7 @@ impl Resona {
                     title =
                         title.child(icon(include_bytes!("../art/FileText.svg"), 13.).flex_none())
                 }
-                Kind::Event if item.instance.is_some() => {
+                Kind::Event if item.instance.is_some() && !tight_title => {
                     title =
                         title.child(icon(include_bytes!("calendar/Repeat2.svg"), 12.).flex_none())
                 }
@@ -1293,6 +1273,8 @@ impl Resona {
         #[cfg(test)]
         let slot = if item.kind == Kind::Meeting {
             self.appearance.observe("calendar-meeting", slot)
+        } else if item.kind == Kind::Event && !icon_only {
+            self.appearance.observe("calendar-titled-event", slot)
         } else {
             slot
         };
@@ -1308,10 +1290,10 @@ impl Resona {
             .top(px(start * HOUR / 60.))
             .h(px(height))
             .px(px(3.))
-            .left(relative(lane.index as f32 / lane.columns as f32))
-            .w(relative(1. / lane.columns as f32))
+            .left(relative(lane.left))
+            .w(relative(lane.width))
             .child(
-                calendar_tile(p, id, label, tone, fill, height < 15.)
+                calendar_tile(p, id, label, tone, fill, Some(height))
                     .tooltip(crate::appearance::hint(hint, p))
                     .size_full()
                     .flex_col()
@@ -1323,7 +1305,9 @@ impl Resona {
                     .line_height(px(15.))
                     .rounded(px(8.))
                     .when(height >= 15., |d| {
-                        d.when(!icon_only, |d| d.pl(px(7.)).pr(px(5.))).child(title)
+                        d.when(tight_title, |d| d.px(px(4.)))
+                            .when(!icon_only && !tight_title, |d| d.pl(px(7.)).pr(px(5.)))
+                            .child(title)
                     })
                     .when(height >= 34., |d| d.py(px(3.)))
                     .when(height >= 34. && width >= 48., |d| {

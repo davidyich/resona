@@ -78,7 +78,10 @@ fn hidden_probe_never_commits_a_draft_key() -> Result<()> {
             let patch = app.cleanup_patch(cx).unwrap();
             ensure!(patch["dictationCleanup"] == true && patch["cleanupModel"] == "sample-model");
             ensure!(patch.get("keys").is_none());
-            for (lang, dark) in [(Language::Ru, true), (Language::En, false)] {
+            for (lang, dark) in Language::ALL
+                .into_iter()
+                .flat_map(|lang| [(lang, true), (lang, false)])
+            {
                 for width in [720., 480.] {
                     root.update(cx, |app, cx| {
                         app.lang = lang;
@@ -94,6 +97,8 @@ fn hidden_probe_never_commits_a_draft_key() -> Result<()> {
                     win.refresh();
                     win.draw(cx).clear(cx);
                     let app = root.read(cx);
+                    let form = app.dictation.cleanup.as_ref().unwrap();
+                    ensure!(form.prompt.read(cx).value() == super::cleanup::standard(lang));
                     let picker = app.appearance.observed_bounds("cleanup-picker", 0).unwrap();
                     let model = app.appearance.observed_bounds("cleanup-model", 1).unwrap();
                     ensure!(

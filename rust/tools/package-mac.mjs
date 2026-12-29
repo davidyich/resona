@@ -67,7 +67,7 @@ const manifest = JSON.parse(readFileSync(join(root, 'rust/crates/audio/src/speec
 const speech = input ? resolve(input) : join(root, 'node_modules/@transcribe-cpp/darwin-arm64-metal')
 const target = 'aarch64-apple-darwin'
 const helpers = ['keys', 'capture', 'ffmpeg', 'libresona_window.dylib']
-const programs = [productName, 'resona-cli', 'resona-read']
+const programs = [productName, 'resona-cli', 'resona-read', 'resona-tinyasr']
 const notices = [...noticeNames, 'GPUI-LICENSE-APACHE', 'GPUI-Apple-LICENSE-APACHE']
 const run = (binary, ...args) => execFileSync(binary, args, { cwd: root, stdio: 'inherit' })
 const copy = (src, dest) => {
@@ -487,6 +487,8 @@ if (option === '--check-inputs') {
     'resona',
     '-p',
     'resona-cli',
+    '-p',
+    'resona-tinyasr',
     '--features',
     features.join(','),
   )

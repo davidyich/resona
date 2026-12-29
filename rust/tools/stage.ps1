@@ -17,7 +17,7 @@ if ($Channel -eq 'Test') {
     try {node scripts/icons.mjs; if ($LASTEXITCODE) {throw 'Failed to prepare Resona icons'}}
     finally {Pop-Location}
 }
-$build = @('build','--locked','--manifest-path',$manifest,'--target-dir',"$root/rust/target",'-p','resona','-p','resona-cli')
+$build = @('build','--locked','--manifest-path',$manifest,'--target-dir',"$root/rust/target",'-p','resona','-p','resona-cli','-p','resona-tinyasr')
 . "$PSScriptRoot/windows-clock.ps1"
 $backend = Get-ResonaWindowsBackend $root -StockClock:$StockClock
 $build += @('--config',$backend,'--features','resona/dock-filter')
@@ -32,7 +32,7 @@ if (-not (Test-Path "$speech/contract.json") -or -not (Test-Path "$bin/capture.e
     throw 'Build the platform helpers with npm run native and install the locked speech package first.'
 }
 New-Item -ItemType Directory -Force "$destination/bin" | Out-Null
-foreach ($program in 'resona.exe','resona-cli.exe','resona-read.exe') {
+foreach ($program in 'resona.exe','resona-cli.exe','resona-read.exe','resona-tinyasr.exe') {
     Copy-Item -LiteralPath "$root/rust/target/$configuration/$program" -Destination $destination -Force
 }
 foreach ($file in 'ffmpeg.exe','zlib1.dll','capture.exe','keys.exe','resona_window.dll') {

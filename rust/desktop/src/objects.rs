@@ -30,9 +30,7 @@ use index_cache as cache;
 use palette::ObjectCardColors;
 use resona_library::{
     Entry,
-    objects::{
-        default_icon, groups, topic_enabled, topic_key, topic_type_key, type_catalog, type_label,
-    },
+    objects::{default_icon, groups, topic_enabled, topic_key, topic_type_key, type_catalog},
 };
 use serde_json::{Value, json};
 use std::{cell::Cell, collections::HashSet, rc::Rc, time::Instant};
@@ -129,11 +127,7 @@ fn source_time(topic: &Value, entry: &Entry) -> Option<f64> {
         .filter(|_| segment && !entry.segments.is_empty() && topic["file"].is_null())
 }
 fn day_label(day: jiff::civil::Date, l: Language) -> String {
-    let locale = match l {
-        Language::Ru => resona_assistant::Locale::Ru,
-        Language::En => resona_assistant::Locale::En,
-    };
-    resona_assistant::day_label(day, locale)
+    crate::calendar::date_label(day, l, true, false)
 }
 fn extra<'a>(e: &'a Entry, key: &str) -> &'a Value {
     e.extra.get(key).unwrap_or(&Value::Null)
@@ -276,7 +270,10 @@ impl Resona {
     fn object_label(&self, topic: &Value) -> String {
         topic["customType"]
             .as_str()
-            .unwrap_or_else(|| type_label(string(&topic["type"]), self.lang == Language::Ru, false))
+            .unwrap_or_else(|| {
+                let key = string(&topic["type"]);
+                self.lang.object_type(key, false)
+            })
             .into()
     }
     pub(crate) fn object_color(&self, name: &str) -> Hsla {

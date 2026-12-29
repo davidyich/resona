@@ -42,6 +42,55 @@ fn routes_choices_and_restarts_match_beta16() -> Result<()> {
 }
 
 #[test]
+fn onboarding_uses_the_chosen_interface_language_after_restart() -> Result<()> {
+    for (lang, expected) in [
+        (Language::Es, "cohereNano"),
+        (Language::Pt, "cohereNano"),
+        (Language::Zh, "cohereNano"),
+    ] {
+        let temp = tempfile::tempdir()?;
+        let args = [
+            format!("--user-data-dir={}", temp.path().display()),
+            "--lang=ru".into(),
+        ];
+        let mut profile = crate::Profile::load_with_args(args.clone())?;
+        profile.start_setup(Some(Goal::Combined), lang)?;
+        drop(profile);
+        let restored = crate::Profile::load_with_args(args)?;
+        assert_eq!(restored.lang, lang);
+        let prefs = restored.library.settings();
+        assert_eq!(prefs["uiLanguage"], lang.code());
+        assert_eq!(prefs["dictation"], expected);
+        assert_eq!(
+            models::suggested(false, prefs, |_| false).as_str(),
+            expected
+        );
+        assert_eq!(
+            models::suggested(true, prefs, |_| false).as_str(),
+            "whisperTurbo"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn setup_does_not_suggest_an_installed_model_outside_the_selected_languages() {
+    let prefs = json!({
+        "uiLanguage":"ru", "language":"zh",
+        "dictation":"gigaam4", "meeting":"gigaam4"
+    });
+    let installed = |id| id == super::ModelId::Gigaam4;
+    assert_eq!(
+        models::suggested(false, &prefs, installed).as_str(),
+        "cohereNano"
+    );
+    assert_eq!(
+        models::suggested(true, &prefs, installed).as_str(),
+        "whisperTurbo"
+    );
+}
+
+#[test]
 fn access_and_trial_data_do_not_leak_into_resume() -> Result<()> {
     let temp = tempfile::tempdir()?;
     let args = [

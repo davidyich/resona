@@ -766,14 +766,28 @@ fn creation_summary(created: &[assistant::CreatedItem], l: Language) -> String {
             Language::Ru => format!("Создано {new} задач."),
             Language::En if new == 1 => "Task created.".into(),
             Language::En => format!("Created {new} tasks."),
+            Language::Es if new == 1 => "Tarea creada.".into(),
+            Language::Es => format!("Se crearon {new} tareas."),
+            Language::Pt if new == 1 => "Tarefa criada.".into(),
+            Language::Pt => format!("Foram criadas {new} tarefas."),
+            Language::Zh => format!("已创建 {new} 个任务。"),
         };
     }
     match (l, new, old) {
         (Language::Ru, 0, _) => format!("Записей в библиотеке: {old}."),
         (Language::En, 0, _) => format!("Entries already in the library: {old}."),
+        (Language::Es, 0, _) => format!("Entradas que ya estaban en la biblioteca: {old}."),
+        (Language::Pt, 0, _) => format!("Entradas que já estavam na biblioteca: {old}."),
+        (Language::Zh, 0, _) => format!("资料库中已有 {old} 个条目。"),
         (Language::Ru, _, 0) => format!("Создано записей: {new}."),
         (Language::En, _, 0) => format!("Entries created: {new}."),
+        (Language::Es, _, 0) => format!("Entradas creadas: {new}."),
+        (Language::Pt, _, 0) => format!("Entradas criadas: {new}."),
+        (Language::Zh, _, 0) => format!("已创建 {new} 个条目。"),
         (Language::Ru, _, _) => format!("Создано записей: {new}. Уже в библиотеке: {old}."),
         (Language::En, _, _) => format!("Entries created: {new}. Already in the library: {old}."),
+        (Language::Es, _, _) => format!("Entradas creadas: {new}. Ya en la biblioteca: {old}."),
+        (Language::Pt, _, _) => format!("Entradas criadas: {new}. Já na biblioteca: {old}."),
+        (Language::Zh, _, _) => format!("已创建 {new} 个条目，资料库中已有 {old} 个条目。"),
     }
 }

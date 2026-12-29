@@ -42,6 +42,55 @@ impl Sim {
 }
 
 #[test]
+fn hands_free_stop_keeps_the_field_from_the_second_shortcut() {
+    let mut sim = Sim::new();
+    sim.send("ready");
+    sim.send("toggle 1");
+    sim.send("toggle 2");
+    let mut events = sim.keys.poll().into_iter();
+    assert_eq!(events.next(), Some(Event::Ready));
+    assert!(matches!(
+        events.next().unwrap().action(None),
+        Action::Start {
+            hands_free: true,
+            ..
+        }
+    ));
+    let Action::Stop(Some(target)) = events.next().unwrap().action(Some(true)) else {
+        panic!("lost the stop field");
+    };
+    sim.keys.insert(target, Insertion::Instant, "text").unwrap();
+    assert_eq!(sim.read(), "2 instant dGV4dA==\n");
+}
+
+#[test]
+fn release_selects_a_field_only_when_it_finishes_a_hold() {
+    let mut sim = Sim::new();
+    let _ = sim.target(1);
+    for (serial, hands_free) in [(2, true), (3, false)] {
+        sim.send(&format!("up {serial}"));
+        let action = sim.keys.poll().pop().unwrap().action(Some(hands_free));
+        if hands_free {
+            assert_eq!(action, Action::Ignore);
+        } else {
+            assert!(matches!(action, Action::Stop(Some(t)) if t.id == serial));
+        }
+    }
+}
+
+#[test]
+fn overlay_stop_confirms_a_click_only_to_the_original_helper() {
+    let mut sim = Sim::new();
+    let target = sim.target(1);
+    sim.keys.overlay_stop(&target).unwrap();
+    assert_eq!(sim.read(), format!("overlay 1 {}\n", std::process::id()));
+    let mut other = Sim::new();
+    let _ = other.target(1);
+    assert!(other.keys.overlay_stop(&target).is_err());
+    assert!(other.output.try_recv().is_err());
+}
+
+#[test]
 fn hold_can_become_hands_free_and_either_binding_finishes_it() {
     let mut sim = Sim::new();
     let Action::Start {
@@ -58,14 +107,15 @@ fn hold_can_become_hands_free_and_either_binding_finishes_it() {
         Action::HandsFree
     );
     assert_eq!(events.next().unwrap().action(Some(true)), Action::Ignore);
-    assert_eq!(Event::Down(sim.target(3)).action(Some(true)), Action::Stop);
-    assert_eq!(
-        Event::Toggle(sim.target(4)).action(Some(true)),
-        Action::Stop
+    assert!(
+        matches!(Event::Down(sim.target(3)).action(Some(true)), Action::Stop(Some(t)) if t.id == 3)
     );
-    assert_eq!(Event::Up.action(Some(false)), Action::Stop);
-    assert_eq!(Event::Closed.action(Some(true)), Action::Stop);
-    assert_eq!(Event::Cancel.action(Some(false)), Action::Stop);
+    assert!(
+        matches!(Event::Toggle(sim.target(4)).action(Some(true)), Action::Stop(Some(t)) if t.id == 4)
+    );
+    assert_eq!(Event::Up(None).action(Some(false)), Action::Stop(None));
+    assert_eq!(Event::Closed.action(Some(true)), Action::Stop(None));
+    assert_eq!(Event::Cancel.action(Some(false)), Action::Stop(None));
 }
 
 #[test]
@@ -96,6 +146,33 @@ fn only_the_current_capture_can_complete_and_timeout_cancels_the_native_session(
 }
 
 #[test]
+fn delivery_receipts_match_the_stop_target_and_helper_generation() {
+    let mut sim = Sim::new();
+    let target = sim.target(12);
+    let receipt = sim.keys.insert(target, Insertion::Instant, "x").unwrap();
+    sim.read();
+    sim.send("delivery 0 sent");
+    sim.send("delivery 12 invalid");
+    sim.send("delivery 12 sent extra");
+    assert!(sim.keys.poll().is_empty());
+    sim.send("delivery 12 sent");
+    assert_eq!(sim.keys.poll(), [Event::Delivery(receipt, Ok(()))]);
+    for (reason, issue) in [
+        ("focus", InsertionIssue::Focus),
+        ("modifier", InsertionIssue::Modifier),
+        ("clipboard", InsertionIssue::Clipboard),
+        ("delivery", InsertionIssue::Delivery),
+    ] {
+        sim.send(&format!("delivery 12 {reason}"));
+        assert_eq!(sim.keys.poll(), [Event::Delivery(receipt, Err(issue))]);
+    }
+    let mut restarted = Sim::new();
+    let _ = restarted.target(12);
+    restarted.send("delivery 12 sent");
+    assert_ne!(restarted.keys.poll(), [Event::Delivery(receipt, Ok(()))]);
+}
+
+#[test]
 fn insert_is_single_line_utf8_bound_to_one_helper_and_backpressured() {
     for mode in [Insertion::Instant, Insertion::Animated] {
         let mut sim = Sim::new();
@@ -120,8 +197,16 @@ fn insert_is_single_line_utf8_bound_to_one_helper_and_backpressured() {
             sim.keys.insert(target, mode, "busy"),
             Err(Error::Miss)
         ));
-        sim.send("miss");
-        assert_eq!(sim.keys.poll(), [Event::Miss]);
+        for (msg, issue) in [
+            ("miss", InsertionIssue::Focus),
+            ("miss focus", InsertionIssue::Focus),
+            ("miss modifier", InsertionIssue::Modifier),
+            ("miss clipboard", InsertionIssue::Clipboard),
+            ("miss delivery", InsertionIssue::Delivery),
+        ] {
+            sim.send(msg);
+            assert_eq!(sim.keys.poll(), [Event::Miss(issue)]);
+        }
         let old = sim.target(3);
         let mut restarted = Sim::new();
         let _ = restarted.target(3);

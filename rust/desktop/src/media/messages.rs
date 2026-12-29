@@ -67,6 +67,10 @@ pub(crate) fn localized(lang: Language, message: String) -> String {
             "Не удалось завершить распознавание. Повторите расшифровку.",
             "Recognition did not finish. Retry transcription.",
         ),
+        "The selected model does not support this speech language" => (
+            "Выбранная модель не поддерживает этот язык.",
+            "The selected model does not support this language.",
+        ),
         "GigaAM v3 E2E RNNT supports Russian" => (
             "GigaAM v3 E2E RNNT поддерживает русский язык.",
             "GigaAM v3 E2E RNNT supports Russian.",
@@ -80,10 +84,10 @@ pub(crate) fn localized(lang: Language, message: String) -> String {
             "Download a model in Voice settings and start transcription.",
         ),
         _ => {
-            if let Some(detail) = source.strip_prefix("Audio storage failed: ")
-                && matches!(lang, Language::Ru)
-            {
-                return format!("Не удалось сохранить звук. {detail}");
+            if let Some(detail) = source.strip_prefix("Audio storage failed: ") {
+                return lang
+                    .t("Не удалось сохранить звук. {}", "Audio storage failed. {}")
+                    .replace("{}", detail);
             }
             return message;
         }

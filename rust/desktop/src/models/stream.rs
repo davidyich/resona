@@ -21,7 +21,7 @@ pub(super) struct Body<'a> {
 impl<'a> Body<'a> {
     pub(super) fn open(
         client: ureq::Agent,
-        url: String,
+        urls: Vec<String>,
         cancel: &'a AtomicBool,
     ) -> io::Result<Self> {
         // Two bounded, reusable buffers overlap the next read and hashing the
@@ -31,28 +31,38 @@ impl<'a> Body<'a> {
         thread::Builder::new()
             .name("model-download".into())
             .spawn(move || {
-                let response = match client.get(&url).call() {
-                    Ok(response) => response,
-                    Err(error) => {
-                        let _ = send.send(Err(io::Error::other(error)));
-                        return;
-                    }
+                // Open each member only once the previous one has reached EOF.
+                // Only the final EOF is visible to the atomic installer.
+                let Ok(mut buffer) = buffers.recv() else {
+                    return;
                 };
-                let mut reader = response.into_body().into_reader();
-                while let Ok(mut buffer) = buffers.recv() {
-                    buffer.resize(64 * 1024, 0);
-                    let bytes = match reader.read(&mut buffer) {
-                        Ok(bytes) => bytes,
+                for url in urls {
+                    let response = match client.get(&url).call() {
+                        Ok(response) => response,
                         Err(error) => {
-                            let _ = send.send(Err(error));
+                            let _ = send.send(Err(io::Error::other(error)));
                             return;
                         }
                     };
-                    buffer.truncate(bytes);
-                    if send.send(Ok(buffer)).is_err() || bytes == 0 {
-                        return;
+                    let mut reader = response.into_body().into_reader();
+                    loop {
+                        buffer.resize(64 * 1024, 0);
+                        match reader.read(&mut buffer) {
+                            Ok(0) => break,
+                            Ok(bytes) => buffer.truncate(bytes),
+                            Err(error) => {
+                                let _ = send.send(Err(error));
+                                return;
+                            }
+                        }
+                        if send.send(Ok(buffer)).is_err() {
+                            return;
+                        }
+                        let Ok(next) = buffers.recv() else { return };
+                        buffer = next;
                     }
                 }
+                let _ = send.send(Ok(Vec::new()));
             })?;
         let _ = recycle.send(Vec::new());
         let _ = recycle.send(Vec::new());

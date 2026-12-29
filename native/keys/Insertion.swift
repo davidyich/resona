@@ -44,6 +44,7 @@ final class InsertionTarget {
     private var replacement: AXUIElement?
     private let atPress: Int
     private var pending = false
+    private var rejectedFocus = false
 
     private init(pid: pid_t, window: AXUIElement, interaction: Int) {
         self.pid = pid
@@ -58,11 +59,12 @@ final class InsertionTarget {
         guard let window = elementAttribute(application, kAXFocusedWindowAttribute) else { return nil }
         let target = Self(pid: pid, window: window, interaction: interaction)
         if !target.bindEditor() {
+            guard !target.rejectedFocus else { return nil }
             if target.requestedFocus == nil {
                 requestAccessibility(application, pid: pid)
             }
             target.pending = true
-            target.retryCapture(window, until: .now() + 0.25)
+            target.retryCapture(window, until: .now() + 0.65)
         }
         return target
     }
@@ -77,7 +79,7 @@ final class InsertionTarget {
         return true
     }
 
-    // A cold renderer can take seconds. Never extend the target's 250 ms deadline.
+    // A cold renderer can take seconds. Keep the focus deadline bounded.
     private static let enhanced = "AXEnhancedUserInterface"
     private static var requestedApp: AXUIElement?
 
@@ -117,7 +119,7 @@ final class InsertionTarget {
                   NSWorkspace.shared.frontmostApplication?.processIdentifier == self.pid,
                   elementAttribute(AXUIElementCreateApplication(self.pid), kAXFocusedWindowAttribute) == window
                 else { return }
-            if !self.bindEditor() {
+            if !self.bindEditor() && !self.rejectedFocus {
                 self.pending = true
                 self.retryCapture(window, until: deadline)
             }
@@ -131,9 +133,13 @@ final class InsertionTarget {
     }
 
     private func editable(_ node: AXUIElement) -> Bool {
-        guard let role = attribute(node, kAXRoleAttribute) as? String,
-              attribute(node, kAXSubroleAttribute) as? String != kAXSecureTextFieldSubrole,
-              attribute(node, kAXEnabledAttribute) as? Bool != false else { return false }
+        // Never retry a protected or disabled field against a later focus.
+        if attribute(node, kAXSubroleAttribute) as? String == kAXSecureTextFieldSubrole
+            || attribute(node, kAXEnabledAttribute) as? Bool == false {
+            rejectedFocus = true
+            return false
+        }
+        guard let role = attribute(node, kAXRoleAttribute) as? String else { return false }
         if role == kAXTextAreaRole || role == kAXTextFieldRole { return true }
         // A custom editor can expose a writable selection instead of a text
         // role. Check its capability without reading or changing the text.
@@ -214,7 +220,7 @@ final class InsertionTarget {
         if active != window { return .changed }
         if pending { return .unavailable }
         guard let field else { return .changed }
-        guard let current = focused() else { return .unavailable }
+        guard let current = focused() else { return rejectedFocus ? .changed : .unavailable }
         if current == field && replacement == nil { return .same }
         // A host can rebuild its editor between Fn-down and insertion.
         // Never follow focus to another live field, even with a matching ID.
@@ -263,7 +269,7 @@ final class TextInsertion {
             let character = String(text[index..<end])
             guard let down = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: true),
                   let up = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: false) else {
-                send("miss"); return
+                send("miss delivery"); return
             }
             down.flags = []
             up.flags = []
@@ -281,7 +287,7 @@ final class TextInsertion {
         func paste() {
             guard let down = CGEvent(keyboardEventSource: nil, virtualKey: 9, keyDown: true),
                   let up = CGEvent(keyboardEventSource: nil, virtualKey: 9, keyDown: false) else {
-                send("miss"); return
+                send("miss delivery"); return
             }
             let board = NSPasteboard.general
             let before = board.changeCount
@@ -289,16 +295,17 @@ final class TextInsertion {
             for item in board.pasteboardItems ?? [] {
                 let copy = NSPasteboardItem()
                 for type in item.types {
-                    guard let bytes = item.data(forType: type) else { send("miss"); return }
+                    guard let bytes = item.data(forType: type) else { send("miss clipboard"); return }
                     copy.setData(bytes, forType: type)
                 }
                 previous.append(copy)
             }
-            guard valid(), !modifiersHeld(), before == board.changeCount else { send("miss"); return }
+            guard valid(), !modifiersHeld() else { send("miss"); return }
+            guard before == board.changeCount else { send("miss clipboard"); return }
             board.clearContents()
             guard board.setString(text, forType: .string) else {
                 if !previous.isEmpty { board.writeObjects(previous) }
-                send("miss"); return
+                send("miss clipboard"); return
             }
             let change = board.changeCount
             self.restoreClipboard = {
@@ -330,7 +337,10 @@ final class TextInsertion {
             let focus = target.focus(interaction: interaction)
             guard focus != .changed else { send("miss"); return }
             if focus == .unavailable || modifiersHeld() {
-                guard waits < 15 else { send("miss"); return }
+                guard waits < (focus == .unavailable ? 35 : 100) else {
+                    send(focus == .unavailable ? "miss focus" : "miss modifier")
+                    return
+                }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) { begin(waits + 1) }
             } else if animated && !text.contains(where: { $0.isNewline }) {
                 letter(text.startIndex)

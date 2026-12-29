@@ -1,4 +1,5 @@
 mod import;
+mod reference;
 use super::{Backend, Models, Result, SpeechError, native::Runtime};
 use crate::Kind;
 use serde::{Deserialize, Serialize};
@@ -15,6 +16,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub(super) const SPEECH_LANGUAGES: &[&str] = &["ru", "en", "uk", "es", "pt", "zh"];
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ModelId {
@@ -24,8 +27,10 @@ pub enum ModelId {
     WhisperTurbo,
     WhisperSmall,
     Parakeet,
+    CohereNano,
     Gigaam,
     Gigaam4,
+    Tinyasr,
     Openai,
 }
 
@@ -45,8 +50,10 @@ impl ModelId {
             Self::WhisperTurbo => "whisperTurbo",
             Self::WhisperSmall => "whisperSmall",
             Self::Parakeet => "parakeet",
+            Self::CohereNano => "cohereNano",
             Self::Gigaam => "gigaam",
             Self::Gigaam4 => "gigaam4",
+            Self::Tinyasr => "tinyasr",
             Self::Openai => "openai",
         }
     }
@@ -54,10 +61,27 @@ impl ModelId {
     pub fn supports(self, kind: Kind) -> bool {
         match self {
             Self::Silero | Self::Sortformer => false,
-            Self::Parakeet => kind == Kind::Dictation,
-            Self::Gigaam | Self::Gigaam4 => true,
-            _ => kind != Kind::Dictation,
+            Self::Parakeet | Self::Tinyasr | Self::CohereNano => kind == Kind::Dictation,
+            Self::Openai | Self::Whisper => kind != Kind::Dictation,
+            Self::Gigaam | Self::Gigaam4 | Self::WhisperTurbo | Self::WhisperSmall => true,
         }
+    }
+
+    /// Coverage of the languages exposed in Resona. A model must cover every
+    /// code in a selection. This is separate from forcing a native hint.
+    pub fn supports_language(self, language: &str) -> bool {
+        let supported: &[&str] = match self {
+            Self::Silero | Self::Sortformer => return false,
+            Self::Gigaam => &["ru"],
+            Self::Gigaam4 => &["ru", "en"],
+            Self::Tinyasr => &["ru", "en", "uk"],
+            Self::Parakeet => &["ru", "en", "uk", "es", "pt"],
+            Self::CohereNano => &["en", "es", "pt", "zh"],
+            Self::Whisper | Self::WhisperTurbo | Self::WhisperSmall | Self::Openai => {
+                SPEECH_LANGUAGES
+            }
+        };
+        language == "auto" || language.split(',').all(|code| supported.contains(&code))
     }
 
     pub fn recommended(kind: Kind, language: &str, ui_language: &str) -> Self {
@@ -66,9 +90,18 @@ impl ModelId {
         } else {
             language
         };
-        if effective == "ru" {
+        if effective == "ru"
+            || (ui_language == "ru"
+                && effective.split(',').any(|code| code == "ru")
+                && Self::Gigaam4.supports_language(effective))
+        {
             Self::Gigaam4
-        } else if kind == Kind::Dictation {
+        } else if kind == Kind::Dictation
+            && !Self::Gigaam4.supports_language(effective)
+            && let Some(id) = reference::recommended(effective)
+        {
+            id
+        } else if kind == Kind::Dictation && Self::Parakeet.supports_language(effective) {
             Self::Parakeet
         } else {
             Self::WhisperTurbo
@@ -87,6 +120,23 @@ impl ModelId {
     ) -> Self {
         let preferred = Self::recommended(kind, language, ui_language);
         let installed = |id| models.iter().any(|m| m.id == id && m.installed);
+        if !self.supports(kind) || !self.supports_language(language) {
+            // A manual language change can invalidate even a pinned model.
+            // Prefer a compatible local download; never opt into cloud here.
+            return [
+                preferred,
+                Self::Gigaam4,
+                Self::Parakeet,
+                Self::CohereNano,
+                Self::Tinyasr,
+                Self::WhisperTurbo,
+                Self::WhisperSmall,
+                Self::Whisper,
+            ]
+            .into_iter()
+            .find(|&id| id.supports(kind) && id.supports_language(language) && installed(id))
+            .unwrap_or(preferred);
+        }
         if chosen || self == Self::Openai || (installed(self) && !installed(preferred)) {
             self
         } else {
@@ -105,7 +155,9 @@ impl ModelId {
         cuda: bool,
         requested: Option<Backend>,
     ) -> Backend {
-        if self == Self::Gigaam4 {
+        if self == Self::Tinyasr {
+            Backend::Cpu
+        } else if self == Self::Gigaam4 {
             Backend::gigaam4(kind, windows, cuda, requested)
         } else {
             Backend::Auto
@@ -120,9 +172,11 @@ pub struct ModelSpec {
     pub bytes: u64,
     pub sha256: String,
     pub url: String,
+    /// Ordered gzip members. Size and digest cover the complete installation.
+    #[serde(default)]
+    pub append: Vec<String>,
 }
 
-// Same immutable repositories, revisions, filenames and hashes as speech/models.ts.
 static CATALOG: LazyLock<Vec<ModelSpec>> = LazyLock::new(|| {
     serde_json::from_str(include_str!("models.json")).expect("static model specifications")
 });
@@ -183,7 +237,11 @@ fn local(dir: &Path, spec: &ModelSpec, verify: Option<&AtomicBool>) -> Result<Op
     let mut file = File::open(&path)?;
     let mut magic = [0; 4];
     file.read_exact(&mut magic)?;
-    if &magic != b"GGUF" {
+    let valid = match spec.id {
+        ModelId::Tinyasr => magic.starts_with(&[0x1f, 0x8b, 8]),
+        _ => &magic == b"GGUF",
+    };
+    if !valid {
         return Ok(None);
     }
     if let Some(cancel) = verify {
@@ -384,7 +442,7 @@ impl ModelStore {
             .collect()
     }
 
-    /// Cheap inventory, matching the desktop size and GGUF magic checks.
+    /// Cheap inventory based on the file size and format signature.
     pub fn list(&self) -> Result<Vec<ModelInfo>> {
         self.inventory(None)
     }
@@ -414,7 +472,7 @@ impl ModelStore {
         })
     }
 
-    /// The caller supplies the response body for the revision-pinned spec URL.
+    /// The caller supplies the concatenated bodies in catalog order.
     /// No partial, oversized, canceled or unverified file can replace the model.
     pub fn install_from(
         &self,

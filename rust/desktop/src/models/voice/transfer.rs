@@ -9,7 +9,7 @@ fn rate(bytes: u64, l: Language) -> String {
     } else {
         let n = format!("{:.1}", bytes as f64 / 1000.);
         let n = n.trim_end_matches(".0");
-        let n = if l == Language::Ru {
+        let n = if matches!(l, Language::Ru | Language::Es | Language::Pt) {
             n.replace('.', ",")
         } else {
             n.to_owned()

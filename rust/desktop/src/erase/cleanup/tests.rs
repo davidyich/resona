@@ -20,6 +20,7 @@ fn initialized(root: &Path) -> Result<Profile> {
     fs::write(profile.models().join("model.bin"), b"fixture")?;
     fs::write(profile.path().join("tasks-view.json"), b"list")?;
     fs::write(profile.path().join("setupGuide.json"), b"resume")?;
+    fs::write(profile.path().join(crate::models::DICTATION_HINT), b"")?;
     fs::write(profile.path().join("personal.txt"), b"not managed")?;
     fs::write(profile.library.root().join("import.wav"), b"not managed")?;
     #[cfg(feature = "test-channel")]

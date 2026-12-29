@@ -370,6 +370,7 @@ pub(crate) struct Panel {
     scroll: Option<ScrollHandle>,
     key: Option<ElementId>,
     right: bool,
+    animated: bool,
     limit: Option<Pixels>,
     exit_view: Option<motion::ExitView>,
 }
@@ -384,6 +385,7 @@ impl Panel {
             scroll: None,
             key: None,
             right: false,
+            animated: true,
             limit: None,
             exit_view: None,
         }
@@ -438,6 +440,13 @@ impl Panel {
         self
     }
 
+    /// Keep dense, independently updated rows at native scale from frame one.
+    pub fn immediate(mut self) -> Self {
+        self.animated = false;
+        self.exit_view = None;
+        self
+    }
+
     pub fn limit(mut self, height: Pixels) -> Self {
         self.limit = Some(height);
         self
@@ -471,6 +480,7 @@ impl Panel {
             scroll: _,
             key: _,
             right,
+            animated,
             limit,
             exit_view: _,
         } = self;
@@ -487,9 +497,11 @@ impl Panel {
             .max_w(width)
             .max_h(limit.unwrap_or(height).min(height));
         #[cfg(not(feature = "dock-filter"))]
-        let (surface, list) = motion::surface(list, amount);
+        let (surface, list) = motion::surface(list, if animated { amount } else { 1. });
         #[cfg(feature = "dock-filter")]
-        let surface = {
+        let surface = if !animated {
+            div().relative()
+        } else {
             let _ = amount;
             let id = Element::id(&list).expect("picker id");
             crate::motion::popup(
