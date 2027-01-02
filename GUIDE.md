@@ -155,7 +155,13 @@ Use **Dictation prompt** to customize corrections. The provider receives the pro
 
 **Control your Mac and all apps** describes what the permission allows. This broad access lets an app see windows and keystrokes. Resona uses it for dictation in other apps. It detects your global shortcut, identifies the focused text field and inserts the text there. The warning alone does not mean someone has connected to your Mac remotely.
 
-In macOS 27.3 and later, look for **System & App Protection Override**. While Resona listens for your shortcut, macOS may show a [persistent activity indicator](https://support.apple.com/en-us/148830) even when you’re silent. Resona can’t hide it. In macOS 27.0–27.2, look for **Device Control and Data Access**. Earlier versions call it **Accessibility**.
+In macOS 27.3 and later, look for **System & App Protection Override**. While Resona listens for your shortcut, macOS may show a [persistent activity indicator](https://support.apple.com/en-us/148830) even when you’re silent. You can change how it appears in System Settings. In macOS 27.0–27.2, look for **Device Control and Data Access**. Earlier versions call it **Accessibility**.
+
+**How to hide the large indicator and keep dictating**
+
+In macOS 27.3, go to **System Settings → Privacy & Security → System & App Protection Override**. Click **ⓘ** next to **Resona**, turn off **Live Activity** and click **Done**. Enter an administrator password if prompted.
+
+Resona keeps its permission. A smaller icon may remain in the menu bar. This setting applies to each app separately. If another app triggers the Live Activity, Resona may still appear in its list.
 
 **How to use Resona without this access**
 
