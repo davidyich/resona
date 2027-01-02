@@ -29,7 +29,7 @@
   <a href="#documentation">All documentation</a>
 </p>
 
-**macOS 13+ on Apple silicon** · The app is self-signed and hasn’t been notarized by Apple. [Opening Resona for the first time](INSTALL.md#gatekeeper).
+**macOS 13+ on Apple silicon** · The app is self-signed and hasn’t been notarized by Apple. [Opening Resona for the first time](INSTALL.md#gatekeeper). [Why Resona asks to control your Mac and how to use it without that access](GUIDE.md#permission-to-control-your-mac).
 
 **Windows 11 x64** · The packages are unsigned. Local transcription requires the [Visual C++ runtime](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170).
 

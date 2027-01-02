@@ -29,7 +29,7 @@
   <a href="#документация">Вся документация</a>
 </p>
 
-**macOS 13 и новее на Apple Silicon** · У приложения самоподписанный сертификат, нотарификации Apple нет. [Как открыть Resona в первый раз](INSTALL.ru.md#gatekeeper).
+**macOS 13 и новее на Apple Silicon** · У приложения самоподписанный сертификат, нотарификации Apple нет. [Как открыть Resona в первый раз](INSTALL.ru.md#gatekeeper). [Зачем Resona просит управлять Mac и как обойтись без этого доступа](GUIDE.ru.md#доступ-к-управлению-mac).
 
 **Windows 11 x64** · У пакетов нет цифровой подписи. Для локальной расшифровки нужен [Visual C++ Redistributable](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170).
 

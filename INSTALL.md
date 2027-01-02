@@ -11,6 +11,7 @@ Resona runs on Windows 11 x64 and Apple Silicon Macs with macOS 13 or later. Rec
 - [Windows x64](#windows-x64)
 - [Apple Silicon Mac](#apple-silicon-mac)
   - [Gatekeeper](#gatekeeper)
+  - [Permissions and dictation](#permissions-and-dictation)
 - [First launch](#first-launch)
 - [Speech models](#speech-models)
 - [Optional GitHub sync](#optional-github-sync)
@@ -77,24 +78,23 @@ Use a Mac with an **M-series processor** and **macOS 13 or later**. Open the **D
 
 ### Gatekeeper
 
-If Resona opens, continue to permissions below. Version 0.3.8 uses a persistent self-signed certificate. Apple has not notarized the app, so macOS may say it cannot verify Resona when you first open it.
+If you see **“Resona” Was Not Opened** and Apple couldn’t verify the app was free of malware, that’s Gatekeeper checking the download. This build uses a local signing certificate and hasn’t been notarized by Apple. Before continuing, check that you downloaded it from the [official releases page](https://github.com/davidyich/resona/releases) and compare its SHA-256 with `SHA256SUMS.txt` for the same version. If you don’t trust the source, the checksums differ or macOS says the app is damaged or will harm your Mac, don’t open it.
 
-1. Make sure the package came from the [0.3.8 release](https://github.com/davidyich/resona/releases/tag/rust-v0.3.8). In the warning that Apple cannot verify the app, click **Done**.
-2. Open **Apple menu → System Settings → Privacy & Security**. Scroll down to **Security** and find the message about **Resona** being blocked.
-3. Click **Open Anyway**. Use Touch ID or your Mac password if prompted. When the warning appears again, click **Open**.
-4. If the button is missing, try opening **Resona** from **Applications** again and return to this settings pane right away.
+1. Click **Done** in the warning. The app stays in Applications.
+2. Open **System Settings → Privacy & Security**. Scroll down to **Security** and find the message about **Resona** being blocked.
+3. Click **Open Anyway**. Some versions show **Open** first. Use Touch ID or your Mac password if prompted.
+4. In the next dialog, check that the app is **Resona** and click **Open**. If macOS also asks whether to open an app downloaded from the internet, confirm that prompt for **Resona** too. The first step allows an exception for this copy. The next confirms the launch.
 
-The exception applies only to Resona. You can leave Gatekeeper enabled and do not need to install a certificate. If macOS says the app is damaged or will harm your computer, stop and see [Apple’s instructions](https://support.apple.com/en-us/102445).
+The button in System Settings [appears for about an hour](https://support.apple.com/en-us/guide/mac-help/mchleab3a043/mac). If it’s missing, try opening Resona from Applications again and go straight back to settings. On a managed Mac, you may need help from your administrator. macOS remembers [the exception for this app](https://support.apple.com/en-us/102445). You can leave Gatekeeper enabled and don’t need to install a certificate.
 
 ### Permissions and dictation
 
-1. In **Dictation only**, allow **Microphone** access. To insert text in other apps, turn on Resona in the section the guide opens. Allow **Input Monitoring** if prompted separately. **Screen & System Audio Recording** is only needed for other participants’ audio in meetings. Older macOS versions call it **Screen Recording**.
-2. Return to Resona and check the status. Restart the application if macOS asks you to do so.
-3. In macOS **Keyboard** settings, set **Press fn key to** or the Globe-key action to **Do Nothing**. By default, hold **Fn** while speaking and release it to finish dictation. For hands-free dictation, press **Fn + Space**, release both keys, and press **Fn** again to finish. Pressing **Fn + Space** again also stops hands-free dictation. Configure hold and hands-free shortcuts separately in **Settings → System**.
+1. Allow **Microphone** to record your voice. Meeting audio from other participants needs separate **Screen & System Audio Recording** access. Older macOS versions call it **Screen Recording**.
+2. To dictate in Resona only, choose **Set up later** on the text insertion step. In macOS 27.3 and later, **System & App Protection Override** is for global shortcuts and automatic insertion. [How to limit or revoke access and dictate without it](GUIDE.md#permission-to-control-your-mac).
+3. If you choose automatic insertion, macOS may also ask for **Input Monitoring** to detect shortcuts. Return to Resona for an automatic check. In **Settings → System**, **Working** means Resona is listening for the shortcut.
+4. If you use Fn, open macOS **Keyboard** settings and set **Press fn key to** or the Globe-key action to **Do Nothing**. By default, hold **Fn** while speaking and release it to finish dictation. For hands-free dictation, press **Fn + Space**, release both keys, and press **Fn** again to finish. Pressing **Fn + Space** again also stops hands-free dictation. Configure hold and hands-free shortcuts separately in **Settings → System**.
 
-In macOS 27.0–27.2, the dictation permission is called **Device Control and Data Access**. Earlier versions call it **Accessibility**. In **Settings → System**, the **Dictation in any app** switch takes effect immediately. **Working** means the shortcut listener is active.
-
-Use the copy in **Applications** and eject the installer disk. Using the same signing identity across updates helps macOS recognize the app and retain its permissions. When you switch from an ad hoc build or another signature, macOS may keep the switch on for the older app signature. If the switch is on but Resona still lacks access, click **Already enabled in macOS?** beside the affected permission, then **Reset and request**. Resona checks again and resets only its own permission for that section if access is still denied. Allow the copy in Applications, then return to Resona for an automatic check. Restart if macOS asks.
+If access appears to be on after an update but Resona can’t use it, check that you opened the copy in Applications and ejected the installer disk. macOS may remember a grant for an older signature. In the setup guide, go to the affected permission, choose **Reset permission…** and confirm with **Reset and request**. Resona checks again and resets only its own permission for that section if access is still denied. Restart the app if macOS asks.
 
 ## First launch
 
@@ -189,7 +189,7 @@ To reset the app, open **Settings → Data → Delete data → Erase all data** 
 ## If something does not work
 
 - For missing microphone or system audio, open **Settings → System**, check permissions, and repeat the audio test while sound is playing.
-- For dictation, check the selected model and shortcut in **Settings → Voice** and **Settings → System**. **Dictations → Dictate here** tests recognition without relying on the global shortcut.
+- For dictation, check the selected model and shortcut in **Settings → Voice** and **Settings → System**. **Dictations → Dictate** tests recognition without relying on the global shortcut.
 - If a model download fails, retry it from **Settings → Voice**. The unfinished download is removed; completed models remain installed.
 - For a sync error, open **Settings → Data → GitHub sync**, check the repository, token, and archive password, then select **Test connection**.
 

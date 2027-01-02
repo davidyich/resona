@@ -9,7 +9,7 @@ Resona starts in Russian on a Russian-language system and in English elsewhere. 
 To type by voice, choose **Dictation only** on first launch. This turns off meeting recording, voice notes, Calendar, Tasks, advanced objects, and Dictionary. Enable any of them later under **Settings → Features**. If you already use Resona, go to **Settings → System → Step-by-step setup → Dictation**.
 
 1. On Mac, grant microphone access when asked. **System default** is selected on the microphone step unless you already chose a device. Click **Test microphone** and say a few words. The check saves no audio.
-2. To type in other apps on Mac, grant access and return to Resona. Follow the Fn instructions, then click either shortcut to change it. If you need to restart, the guide remembers your step.
+2. On Mac, choose **Set up later** to dictate in Resona only. For automatic insertion into other apps, read [why Resona asks to control your Mac](#permission-to-control-your-mac). If you grant access, return to Resona and set up your shortcuts. The guide remembers your step if you restart.
 3. Confirm the model and download size. **GigaAM v4** is the default for Russian. If the model is already on your device, click **Next**.
 4. Click **Dictate**, say a short phrase and click **Finish**. Recording stops automatically after 15 seconds. The text appears here and the recording is saved in your library.
 
@@ -19,11 +19,11 @@ On Windows, choose a microphone or keep **System default**. Reinstalling the app
 
 On Windows, **Settings → System → Check audio** checks the microphone and system audio without saving a recording. If both work, leave Windows settings as they are. If the microphone is unavailable, enable microphone access for desktop apps through the offered system-settings link. This is a shared Windows setting; Resona may not have a separate entry. System audio uses WASAPI and needs no screen-recording permission. If it is silent, play music; if the source cannot open, check the Windows output device in Sound settings. Windows may prevent dictation from inserting text into an app running with higher privileges.
 
-On a Mac, allow the microphone, device control for dictation insertion, and Screen & System Audio Recording for meeting audio. Resona saves audio, not screen images. **Settings → System** opens the relevant system settings and provides checks. After changing access, restart Resona if macOS asks you to. If you use Fn for dictation, set the Fn or Globe key action to **Do Nothing** in macOS Keyboard settings. Switch off **Dictation in any app** to hide both dictation shortcuts.
+On a Mac, the microphone captures your voice. **Screen & System Audio Recording** captures other participants’ audio. Resona saves only the audio. Check access in **Settings → System**. If you use Fn for dictation, set the Fn or Globe key action to **Do Nothing** in macOS Keyboard settings.
 
-In macOS 27.0–27.2, the dictation permission is called **Device Control and Data Access**. Earlier versions call it **Accessibility**. In **Settings → System**, the **Dictation in any app** switch takes effect immediately. **Working** means the shortcut listener is active.
+If macOS blocks the app from opening, see [Opening Resona for the first time](INSTALL.md#gatekeeper). Allowing Resona to open does not give it permission to control other apps.
 
-Use the copy in **Applications** and eject the installer disk. Using the same signing identity across updates helps macOS recognize the app and retain its permissions. When you switch from an ad hoc build or another signature, macOS may keep the switch on for the older app signature. If the switch is on but Resona still lacks access, click **Already enabled in macOS?** beside the affected permission, then **Reset and request**. Resona checks again and resets only its own permission for that section if access is still denied. Allow the copy in Applications, then return to Resona for an automatic check. Restart if macOS asks.
+If access appears to be on after an update but Resona can’t use it, check that you opened the copy in Applications and ejected the installer disk. macOS may remember a grant for an older signature. In the setup guide, go to the affected permission, choose **Reset permission…** and confirm with **Reset and request**. Resona checks again and resets only its own permission for that section if access is still denied. Restart the app if macOS asks.
 
 Choose speech models and confirm the download size with **Download**. You can skip model setup, cancel a download, or return to **Settings → Voice**. Local models need no API key. Model downloads show progress and speed, and Resona checks their size and SHA-256. The **Check** button beside a model tests a built-in synthetic phrase. Checking OpenAI API sends that test phrase to OpenAI.
 
@@ -141,7 +141,7 @@ You can dictate into another app while recording a meeting. If the meeting micro
 
 If a meeting or voice note is already using the microphone, dictation takes a copy of that microphone stream. Pausing or stopping the main recording also ends that dictation.
 
-The panel at the bottom of the screen shows microphone activity and recognition progress. After stopping, Resona inserts the result into the focused text field when possible. If focus changed or insertion failed, the text is kept in **Dictations**. Click the text to copy it, or use the playback control to listen when audio is available. **Dictate here** lets you check the microphone and model without a global shortcut. If the model detects no speech, the panel shows **No speech detected**.
+The panel at the bottom of the screen shows microphone activity and recognition progress. After stopping, Resona inserts the result into the focused text field when possible. If focus changed or insertion failed, the text is kept in **Dictations**. Click the text to copy it, or use the playback control to listen when audio is available. **Dictate** lets you check the microphone and model without a global shortcut. If the model detects no speech, the panel shows **No speech detected**.
 
 Under **Settings → Voice → Dictation insertion**, choose **Instantly** or **Gradually, letter by letter**. By default, Resona pastes the finished text in one operation. The setting controls insertion speed. Recognition takes the same time. Gradual insertion stops if you type or switch fields. The complete text remains in **Dictations**.
 
@@ -150,6 +150,22 @@ To add another phrase in ChatGPT or another editor, leave the cursor in the same
 In **Settings → Analysis → Dictation cleanup**, enable **Polish dictation with AI** to correct punctuation and small recognition errors. Cleanup is off by default. Choose a provider and a fast model, enter your API key and click **Test** to measure response time on a sample phrase. Save the settings to use it for dictation.
 
 Use **Dictation prompt** to customize corrections. The provider receives the prompt and the dictated text. The original stays in **Dictations**. Resona waits up to one second and inserts the uncorrected text if the response is slow, fails or does not pass validation. Dictations longer than 2,000 characters or 300 words skip cleanup. Provider charges apply.
+
+### Permission to control your Mac
+
+**Control your Mac and all apps** describes what the permission allows. This broad access lets an app see windows and keystrokes. Resona uses it for dictation in other apps. It detects your global shortcut, identifies the focused text field and inserts the text there. The warning alone does not mean someone has connected to your Mac remotely.
+
+In macOS 27.3 and later, look for **System & App Protection Override**. While Resona listens for your shortcut, macOS may show a [persistent activity indicator](https://support.apple.com/en-us/148830) even when you’re silent. Resona can’t hide it. In macOS 27.0–27.2, look for **Device Control and Data Access**. Earlier versions call it **Accessibility**.
+
+**How to use Resona without this access**
+
+1. Choose **Set up later** during setup. In Resona, go to **Settings → System** and turn off **Dictation in any app**. Resona will stop listening for dictation shortcuts.
+2. If you already granted access, go to **System Settings → Privacy & Security → System & App Protection Override**, select **Resona** and click **−**. On earlier versions, turn off the switch next to Resona. Restart the app if macOS asks.
+3. Open **Dictations**, click **Dictate**, say a phrase and finish dictating. Click the text to copy it and paste it with **⌘V**. You can also record meetings and transcribe files without this permission.
+
+**If you want automatic insertion**
+
+Turn on **Dictation in any app** and open the permission settings from Resona. If macOS offers [Choose Apps](https://support.apple.com/en-us/149699), start with just the apps you want to dictate into. Global shortcuts or insertion may not work with limited access. Return to Resona, then test insertion in the target app. If you prefer to keep access limited, copy and paste manually.
 
 ## Teach Resona your vocabulary
 
